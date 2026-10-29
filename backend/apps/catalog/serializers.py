@@ -1,6 +1,8 @@
 """Serializadores del catálogo, fichas detalladas, atributos dinámicos y contactos seguros."""
 from __future__ import annotations
 
+from typing import Any
+
 from rest_framework import serializers
 
 from apps.catalog.models import (
@@ -119,6 +121,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
     allowed_actions = serializers.SerializerMethodField()
     environmental_badge = serializers.SerializerMethodField()
     monthly_from_eur = serializers.SerializerMethodField()
+    price_indicator = serializers.SerializerMethodField()
 
     class Meta:
         model = VehicleListing
@@ -134,6 +137,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "year",
             "price_eur",
             "monthly_from_eur",
+            "price_indicator",
             "mileage_km",
             "power_cv",
             "fuel_type",
@@ -184,6 +188,19 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             regional_cfg = get_published_section("regional")
             self.context["_regional_cfg"] = regional_cfg
         return compute_quick_monthly_from_eur(obj.price_eur, regional_cfg)
+
+    def get_price_indicator(self, obj: VehicleListing) -> dict[str, Any]:
+        from apps.catalog.calculators import compute_market_price_indicator
+
+        return compute_market_price_indicator(
+            category_slug=obj.category.slug,
+            power_cv=obj.power_cv,
+            year=obj.year,
+            mileage_km=obj.mileage_km,
+            fuel_type=obj.fuel_type,
+            transmission=obj.transmission,
+            price_eur=obj.price_eur,
+        )
 
 
 class VehicleListingDetailSerializer(VehicleListingListSerializer):

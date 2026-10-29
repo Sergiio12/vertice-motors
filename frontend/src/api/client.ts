@@ -65,6 +65,15 @@ function normalizePathOnly(rawUrl: string): string {
   return qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
 }
 
+function extractRawQuery(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf("?");
+  return qIdx >= 0 ? rawUrl.slice(qIdx + 1) : "";
+}
+
+function bytesToUrlSafeBase64(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 async function negotiateCryptoChannel(): Promise<ActiveCryptoChannel | null> {
   if (channelUnavailableInMockEnv) return null;
   if (activeChannel && Date.now() < activeChannel.expiresAtMs - 30_000) {
@@ -181,6 +190,33 @@ async function sealJsonBody(
   });
 }
 
+async function sealEncryptedQueryHeader(
+  channel: ActiveCryptoChannel,
+  method: string,
+  pathOnly: string,
+  rawQuery: string
+): Promise<string> {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(new ArrayBuffer(12)));
+  const ts = Math.floor(Date.now() / 1000);
+  const nonce = randomHexNonce(16);
+  const aad = new TextEncoder().encode(`QUERY:${method.toUpperCase()}:${pathOnly}:${ts}:${nonce}`);
+  const plainBytes = new TextEncoder().encode(rawQuery);
+  const ctBuf = await globalThis.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    channel.aesKey,
+    plainBytes
+  );
+  const envelopeJson = JSON.stringify({
+    v: 1,
+    alg: "A256GCM",
+    iv: bytesToBase64(iv),
+    ts,
+    nonce,
+    ct: bytesToBase64(new Uint8Array(ctBuf)),
+  });
+  return bytesToUrlSafeBase64(new TextEncoder().encode(envelopeJson));
+}
+
 async function unsealJsonResponse(
   channel: ActiveCryptoChannel,
   statusCode: number,
@@ -268,7 +304,19 @@ export async function apiRequest<T>(
     pathOnly !== "/api/v1/auth/csrf/";
 
   const channel = shouldUseChannel ? await negotiateCryptoChannel() : null;
+  const rawQuery = extractRawQuery(path);
+  let wireUrl = path;
   let wireBody: BodyInit | undefined;
+
+  if (channel && rawQuery) {
+    headers["X-Vertice-Encrypted-Query"] = await sealEncryptedQueryHeader(
+      channel,
+      method,
+      pathOnly,
+      rawQuery
+    );
+    wireUrl = pathOnly;
+  }
 
   if (options.body === undefined) {
     wireBody = undefined;
@@ -278,7 +326,7 @@ export async function apiRequest<T>(
       headers["X-Vertice-Channel"] = channel.channelId;
       headers["X-Vertice-Accept-Encrypted"] = "1";
     }
-  } else if (channel && (method === "POST" || method === "PUT" || method === "PATCH")) {
+  } else if (channel && (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE")) {
     wireBody = await sealJsonBody(channel, method, pathOnly, options.body);
     headers["X-Vertice-Channel"] = channel.channelId;
     headers["X-Vertice-Encrypted"] = "1";
@@ -296,7 +344,7 @@ export async function apiRequest<T>(
     headers["X-Vertice-Accept-Encrypted"] = "1";
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(wireUrl, {
     method,
     credentials: "same-origin",
     headers,

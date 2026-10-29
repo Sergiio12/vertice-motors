@@ -1803,5 +1803,188 @@ class PublicListingTradeInQuoteView(APIView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+class PublicListingSimilarView(APIView):
+    """Devuelve hasta 3 vehículos publicados similares ordenados por afinidad real en servidor."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        from apps.catalog.calculators import recommend_similar_listings
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category", "brand"),
+            slug=slug,
+        )
+        pairs = recommend_similar_listings(listing=listing, limit=3)
+        fav_ids = _user_favorited_ids(request)
+        results = []
+        for cand, reason_es in pairs:
+            serialized = dict(
+                VehicleListingListSerializer(
+                    cand,
+                    context={"request": request, "favorited_ids": fav_ids},
+                ).data
+            )
+            serialized["affinity_reason_es"] = reason_es
+            results.append(serialized)
+        return Response({"results": results}, status=status.HTTP_200_OK)
+
+
+class PublicCatalogPulseView(APIView):
+    """Métricas agregadas y oportunidades con rebaja reciente calculadas 100 % en servidor para portada."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, _request):
+        from django.db.models import Count, F, Min
+
+        from apps.accounts.models import User
+        from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
+        from apps.catalog.models import ListingPriceHistory
+
+        published_qs = VehicleListing.objects.filter(status="published", category__is_active=True)
+        published_total = published_qs.count()
+        min_price_val = published_qs.aggregate(m=Min("price_eur"))["m"] or 0
+        min_monthly_from_eur = compute_quick_monthly_from_eur(int(min_price_val)) if min_price_val else 0
+
+        q_zero = build_dgt_badge_q("0")
+        q_eco = build_dgt_badge_q("ECO")
+        dgt_eco_zero_count = (
+            published_qs.filter(q_zero | q_eco).count() if (q_zero is not None and q_eco is not None) else 0
+        )
+        verified_dealers_count = User.objects.filter(
+            seller_type="dealer",
+            dealer_verified=True,
+            is_active=True,
+        ).count()
+
+        drops_qs = (
+            ListingPriceHistory.objects.filter(
+                listing__status="published",
+                listing__category__is_active=True,
+                new_price_eur__lt=F("previous_price_eur"),
+            )
+            .select_related("listing", "listing__brand")
+            .order_by("-created_at")
+        )
+        seen_ids: set[int] = set()
+        highlights = []
+        for entry in drops_qs[:12]:
+            if entry.listing_id in seen_ids:
+                continue
+            seen_ids.add(entry.listing_id)
+            highlights.append(
+                {
+                    "slug": entry.listing.slug,
+                    "title": entry.listing.title,
+                    "brand_name": entry.listing.brand.name,
+                    "previous_price_eur": entry.previous_price_eur,
+                    "new_price_eur": entry.new_price_eur,
+                    "drop_eur": int(entry.previous_price_eur) - int(entry.new_price_eur),
+                }
+            )
+            if len(highlights) >= 3:
+                break
+
+        cats_agg = (
+            VehicleCategory.objects.filter(is_active=True)
+            .annotate(
+                published_count=Count("listings", filter=Q(listings__status="published")),
+                from_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
+            )
+            .order_by("display_order", "name")
+        )
+        categories_summary = [
+            {
+                "slug": c.slug,
+                "name": c.name,
+                "published_count": int(c.published_count or 0),
+                "from_price_eur": int(c.from_price_eur or 0),
+            }
+            for c in cats_agg
+        ]
+
+        return Response(
+            {
+                "published_total": published_total,
+                "verified_dealers_count": verified_dealers_count,
+                "dgt_eco_zero_count": dgt_eco_zero_count,
+                "min_monthly_from_eur": min_monthly_from_eur,
+                "recent_price_drops_count": len(seen_ids),
+                "price_drop_highlights": highlights,
+                "categories_summary": categories_summary,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class SellerDashboardSummaryView(APIView):
+    """Resumen ejecutivo comercial 100 % Backend para el vendedor autenticado (particular o concesionario)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from django.db.models import Sum
+
+        from apps.catalog.models import ViewingAppointment
+
+        own_qs = VehicleListing.objects.filter(owner=request.user)
+        published_count = own_qs.filter(status="published").count()
+        pending_moderation_count = own_qs.filter(status="pending_moderation").count()
+        draft_count = own_qs.filter(status="draft").count()
+        sold_count = own_qs.filter(status="sold").count()
+        total_portfolio_eur = int(
+            own_qs.filter(status__in=["published", "pending_moderation"]).aggregate(s=Sum("price_eur"))["s"] or 0
+        )
+
+        favorites_received_count = Favorite.objects.filter(listing__owner=request.user).count()
+        unanswered_inquiries_count = SellerContactRequest.objects.filter(
+            listing__owner=request.user,
+            status="new",
+        ).count()
+        pending_appointments_count = ViewingAppointment.objects.filter(
+            listing__owner=request.user,
+            status="pending",
+        ).count()
+
+        tips: list[str] = []
+        if unanswered_inquiries_count > 0:
+            tips.append(
+                f"Tienes {unanswered_inquiries_count} consulta(s) de interesados sin responder: contestar rápido multiplica tus opciones de cerrar la venta."
+            )
+        if pending_appointments_count > 0:
+            tips.append(
+                f"Tienes {pending_appointments_count} solicitud(es) de visita o prueba pendientes de confirmar en tu agenda."
+            )
+        if pending_moderation_count > 0:
+            tips.append(
+                f"{pending_moderation_count} anuncio(s) están en revisión de calidad y seguridad; te avisaremos en cuanto se publiquen."
+            )
+        if published_count == 0 and draft_count == 0:
+            tips.append(
+                "Aún no tienes vehículos activos. Pulsa «Nuevo anuncio» y usa el tasador automático para publicar en menos de 2 minutos."
+            )
+        if not tips:
+            tips.append(
+                "Tus anuncios están al día y sin mensajes pendientes. Mantén fotografías luminosas para atraer más favoritos."
+            )
+
+        return Response(
+            {
+                "published_count": published_count,
+                "pending_moderation_count": pending_moderation_count,
+                "draft_count": draft_count,
+                "sold_count": sold_count,
+                "total_portfolio_eur": total_portfolio_eur,
+                "favorites_received_count": favorites_received_count,
+                "unanswered_inquiries_count": unanswered_inquiries_count,
+                "pending_appointments_count": pending_appointments_count,
+                "action_tips_es": tips,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+
 
 

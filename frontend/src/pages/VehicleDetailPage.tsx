@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { TransferCostCalculator } from "../components/TransferCostCalculator";
 import { FinancingSimulator } from "../components/FinancingSimulator";
+import { VehicleCard } from "../components/VehicleCard";
 import type {
   AnnualOwnershipCostResponse,
   SafePurchaseDossierResponse,
@@ -73,6 +74,9 @@ export const VehicleDetailPage: React.FC = () => {
   const [tradeQuote, setTradeQuote] = useState<TradeInUpgradeQuoteResponse | null>(null);
   const [loadingTradeIn, setLoadingTradeIn] = useState(false);
 
+  // Alternativas similares recomendadas por el servidor
+  const [similarVehicles, setSimilarVehicles] = useState<VehicleListing[]>([]);
+
   useEffect(() => {
     if (user) {
       setSenderName((prev) => prev || user.full_name);
@@ -85,11 +89,20 @@ export const VehicleDetailPage: React.FC = () => {
     if (!slug) return;
     setLoading(true);
     setNotFound(false);
+    setSimilarVehicles([]);
     void (async () => {
       try {
         const res = await apiRequest<VehicleListing>(`/api/v1/catalog/listings/${slug}/`);
         setVehicle(res);
         setActiveImage(res.images?.[0]?.image_url || res.primary_image);
+        try {
+          const simRes = await apiRequest<{ results?: VehicleListing[] }>(
+            `/api/v1/catalog/listings/${slug}/similar/`
+          );
+          setSimilarVehicles(simRes.results ?? []);
+        } catch {
+          setSimilarVehicles([]);
+        }
       } catch {
         setNotFound(true);
       } finally {
@@ -773,11 +786,33 @@ export const VehicleDetailPage: React.FC = () => {
               fontSize: "2rem",
               fontWeight: 700,
               color: "var(--vm-accent-ink)",
-              marginBottom: "12px",
+              marginBottom: "8px",
             }}
           >
             {formatPrice(vehicle.price_eur)}
           </div>
+
+          {vehicle.price_indicator && (
+            <div
+              style={{
+                marginBottom: "14px",
+                padding: "10px 12px",
+                borderRadius: "var(--vm-radius-md)",
+                backgroundColor: "var(--vm-bg-elevated)",
+                border: "1px solid var(--vm-border-subtle)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                <span className="vm-badge vm-badge-accent">{vehicle.price_indicator.label}</span>
+                <span className="vm-mono" style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                  Ref. segmento: {formatPrice(vehicle.price_indicator.reference_eur)}
+                </span>
+              </div>
+              <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+                {vehicle.price_indicator.explanation_es}
+              </div>
+            </div>
+          )}
 
           <div
             style={{
@@ -1207,6 +1242,40 @@ export const VehicleDetailPage: React.FC = () => {
           )}
         </aside>
       </div>
+
+      {similarVehicles.length > 0 && (
+        <section style={{ marginTop: "var(--vm-space-7)" }}>
+          <div style={{ marginBottom: "var(--vm-space-4)" }}>
+            <h2 style={{ marginTop: 0, marginBottom: "4px" }}>
+              Alternativas similares que también pueden encajarte
+            </h2>
+            <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
+              Seleccionadas automáticamente por nuestro servidor según marca, categoría y presupuesto.
+            </p>
+          </div>
+          <div className="vm-vehicle-grid">
+            {similarVehicles.map((candidate) => (
+              <div key={candidate.public_id} style={{ display: "grid", gap: "8px" }}>
+                <VehicleCard vehicle={candidate} />
+                {candidate.affinity_reason_es && (
+                  <div
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--vm-text-secondary)",
+                      padding: "6px 10px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-surface)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    {candidate.affinity_reason_es}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

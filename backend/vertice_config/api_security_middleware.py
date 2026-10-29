@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from typing import Any
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
@@ -17,6 +19,7 @@ from vertice_config.crypto import (
     perform_server_ecdh_handshake,
     seal_api_envelope,
     unseal_api_envelope,
+    unseal_encrypted_query_string,
 )
 
 FORBIDDEN_OBJECT_KEYS = {
@@ -86,7 +89,25 @@ class ApiPerimeterAndCryptoMiddleware:
 
         channel_id = str(request.headers.get("X-Vertice-Channel", "")).strip()
         is_encrypted_req = str(request.headers.get("X-Vertice-Encrypted", "")).strip() == "1"
+        enc_query_hdr = str(request.headers.get("X-Vertice-Encrypted-Query", "")).strip()
         wants_encrypted_resp = str(request.headers.get("X-Vertice-Accept-Encrypted", "")).strip() == "1"
+
+        if enc_query_hdr:
+            try:
+                decrypted_qs = unseal_encrypted_query_string(
+                    channel_id=channel_id,
+                    method=request.method,
+                    path=path,
+                    encoded_header=enc_query_hdr,
+                )
+                request.META["QUERY_STRING"] = decrypted_qs
+                if hasattr(request, "_get"):
+                    delattr(request, "_get")
+            except EnvelopeSecurityError as exc:
+                return JsonResponse(
+                    {"error": {"code": exc.code, "message": exc.message}},
+                    status=exc.status_code,
+                )
 
         if getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False) and path not in EXEMPT_FROM_MANDATORY_CHANNEL:
             if not channel_id:
@@ -196,6 +217,26 @@ def channel_handshake_view(request):
             {"error": {"code": "method_not_allowed", "message": "Método no permitido."}},
             status=405,
         )
+
+    rate_limit = int(getattr(settings, "API_HANDSHAKE_RATE_LIMIT_PER_MIN", 180))
+    if rate_limit > 0:
+        raw_ip = str(request.META.get("REMOTE_ADDR", "local"))
+        minute_slot = int(time.time() // 60)
+        ip_digest = hashlib.sha256(f"{settings.SECRET_KEY[:16]}:{raw_ip}".encode()).hexdigest()[:24]
+        rl_key = f"vertice:hs_rl:{ip_digest}:{minute_slot}"
+        current = int(cache.get(rl_key, 0)) + 1
+        cache.set(rl_key, current, timeout=70)
+        if current > rate_limit:
+            return JsonResponse(
+                {
+                    "error": {
+                        "code": "handshake_rate_limited",
+                        "message": "Demasiadas negociaciones criptográficas desde este origen. Espere unos segundos.",
+                    }
+                },
+                status=429,
+            )
+
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
         pub_b64 = str(body.get("clientPublicKeySpkiB64", ""))

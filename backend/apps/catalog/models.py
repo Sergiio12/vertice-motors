@@ -134,7 +134,7 @@ class VehicleListing(models.Model):
     cover_image_url = models.CharField(max_length=280, blank=True, default="")
     is_featured = models.BooleanField(default=False, db_index=True)
     status = models.CharField(max_length=24, choices=STATUS_CHOICES, default="draft", db_index=True)
-    moderation_notes = models.CharField(max_length=400, blank=True, default="")
+    moderation_notes = EncryptedTextField(blank=True, default="", crypto_context="listing_moderation_notes")
 
     published_at = models.DateTimeField(null=True, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)

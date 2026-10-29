@@ -91,11 +91,14 @@ Al pulsar sobre la foto o el botón **«Ver ficha»** de cualquier vehículo ver
 - **Memoria descriptiva:** explicación redactada por el vendedor sobre el estado, revisiones, extras e historial.
 - **Evolución verificada de precio:** si el vehículo ha bajado o cambiado de precio desde que se publicó, verás la fecha y el importe anterior con total transparencia.
 
-### Zona derecha (precio, anunciante y acciones rápidas)
-- **Precio al contado, etiqueta ambiental oficial de la DGT y sellos de confianza** (por ejemplo, *Etiqueta CERO Emisiones*, *Etiqueta ECO*, *Etiqueta C*, *Nacional*, *Único propietario*). Justo debajo verás explicado en lenguaje sencillo si ese vehículo puede entrar y aparcar sin restricciones en las Zonas de Bajas Emisiones (ZBE) de las ciudades españolas.
+### Zona derecha (precio, termómetro de mercado, anunciante y acciones rápidas)
+- **Precio al contado, termómetro orientativo de mercado, etiqueta ambiental oficial de la DGT y sellos de confianza** (por ejemplo, *Etiqueta CERO Emisiones*, *Etiqueta ECO*, *Etiqueta C*, *Nacional*, *Único propietario*):
+  - Debajo del precio verás una etiqueta automática calculada por nuestro servidor (**«Precio excelente»**, **«Buen precio»**, **«Precio en mercado»** o **«Unidad exclusiva»**) que compara ese coche o moto con la media orientativa de unidades de características similares en España, explicándote en lenguaje sencillo por qué es una buena oportunidad.
+  - También verás explicado si ese vehículo puede entrar y aparcar sin restricciones en las Zonas de Bajas Emisiones (ZBE) de las ciudades españolas.
 - **Hoja Informativa de Compra Segura («Ver hoja de compra segura»):** al pulsar este botón, nuestro servidor genera al instante una guía personalizada para ese vehículo con su precio final llave en mano, su cuota mensual orientativa y los **6 pasos legales y mecánicos** que debes comprobar antes de pagar (informe oficial DGT, ITV, contrato o factura y seguro).
 - **Identificación del vendedor:** indica claramente si vende un **Particular** o un **Profesional / Concesionario**. Si es un concesionario con sello **«Concesionario verificado»**, puedes pulsar sobre su nombre para visitar su exposición completa.
 - **Botones de acción:** guardar en favoritos, añadir al comparador, enviar consulta escrita o reservar cita previa.
+- **Alternativas similares recomendadas:** al final de la ficha, nuestro servidor te sugiere automáticamente otros vehículos publicados de la misma categoría, marca o presupuesto parecido explicándote por qué pueden encajarte.
 
 ---
 
@@ -261,5 +264,11 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Pulsa el icono del **Sol / Luna** en la esquina superior derecha para cambiar al instante entre fondo oscuro y fondo claro.
 - **«El sistema me pide confirmar mi contraseña otra vez al descargar mis datos o cambiar ajustes importantes»**
   Es una medida de protección llamada *confirmación de identidad reciente*: evita que alguien que pase cerca de tu ordenador abierto pueda descargar tus datos privados o cambiar configuraciones delicadas sin saber tu contraseña.
+- **«¿Qué significa la etiqueta "Precio excelente" o "Buen precio" que veo en un vehículo?»**
+  Es nuestro *termómetro orientativo de mercado*: el servidor compara automáticamente el año, los kilómetros, la potencia y el tipo de motor de ese vehículo con referencias similares del mercado español para indicarte de un vistazo si tiene un precio especialmente competitivo.
+- **«En la portada veo "Oportunidades con rebaja reciente de precio": ¿cómo funciona?»**
+  Cada vez que un vendedor baja el precio de un vehículo publicado, el sistema registra de forma transparente el precio anterior y el ahorro logrado, destacando automáticamente las mejores bajadas recientes en la portada.
+- **«Soy vendedor: ¿dónde veo de un vistazo cómo van mis anuncios?»**
+  En **Mi cuenta → Mis anuncios** tienes en la parte superior tu **Resumen comercial de actividad** con el valor total de tus vehículos publicados, cuántas personas los han guardado en favoritos, cuántas consultas o citas tienes pendientes de contestar y consejos prácticos para vender antes.
 - **«¿Los gastos de transferencia y la cuota mensual me obligan a contratar financiación?»**
   No. Son herramientas informativas gratuitas calculadas con precisión por nuestro servidor para que conozcas el coste real orientativo antes de hablar con el vendedor.

@@ -209,6 +209,48 @@ export interface ListingPriceHistoryItem {
   created_at: string;
 }
 
+export interface MarketPriceIndicator {
+  tier: "great_deal" | "good_price" | "market_fair" | "collector_spec";
+  label: string;
+  reference_eur: number;
+  deviation_pct: number;
+  explanation_es: string;
+}
+
+export interface CatalogPulseResponse {
+  published_total: number;
+  verified_dealers_count: number;
+  dgt_eco_zero_count: number;
+  min_monthly_from_eur: number | null;
+  recent_price_drops_count: number;
+  price_drop_highlights: {
+    slug: string;
+    title: string;
+    brand_name: string;
+    previous_price_eur: number;
+    new_price_eur: number;
+    drop_eur: number;
+  }[];
+  categories_summary: {
+    slug: string;
+    name: string;
+    published_count: number;
+    from_price_eur: number | null;
+  }[];
+}
+
+export interface SellerDashboardSummaryResponse {
+  published_count: number;
+  pending_moderation_count: number;
+  draft_count: number;
+  sold_count: number;
+  total_portfolio_eur: number;
+  favorites_received_count: number;
+  unanswered_inquiries_count: number;
+  pending_appointments_count: number;
+  action_tips_es: string[];
+}
+
 export interface VehicleListing {
   public_id: string;
   slug: string;
@@ -221,6 +263,8 @@ export interface VehicleListing {
   year: number;
   price_eur: number;
   monthly_from_eur?: number;
+  price_indicator?: MarketPriceIndicator;
+  affinity_reason_es?: string;
   mileage_km: number;
   power_cv: number;
   fuel_type: string;

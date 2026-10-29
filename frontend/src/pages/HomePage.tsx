@@ -4,16 +4,17 @@ import { ArrowRight, Calculator, Calendar, CheckCircle2, ChevronDown, Search, Sh
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
-import type { FaqItem, PaginatedResponse, VehicleListing } from "../types/domain";
+import type { CatalogPulseResponse, FaqItem, PaginatedResponse, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 
 export const HomePage: React.FC = () => {
-  const { config, metadata, isFeatureEnabled, uiLabel } = usePlatform();
+  const { config, metadata, isFeatureEnabled, formatPrice, uiLabel } = usePlatform();
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const home = config.sections.homepage;
   const [featured, setFeatured] = useState<VehicleListing[]>([]);
+  const [pulse, setPulse] = useState<CatalogPulseResponse | null>(null);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [openFaqId, setOpenFaqId] = useState<number | null>(null);
 
@@ -30,6 +31,12 @@ export const HomePage: React.FC = () => {
         setFeatured(res.results);
       } catch {
         setFeatured([]);
+      }
+      try {
+        const pulseRes = await apiRequest<CatalogPulseResponse>("/api/v1/catalog/pulse/");
+        setPulse(pulseRes);
+      } catch {
+        setPulse(null);
       }
       try {
         const faqRes = await apiRequest<{ results: FaqItem[] }>("/api/v1/cms/faqs/");
@@ -273,6 +280,119 @@ export const HomePage: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Accesos directos intuitivos por necesidad cotidiana */}
+              <div style={{ paddingTop: "var(--vm-space-4)" }}>
+                <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)", marginBottom: "10px", fontWeight: 600 }}>
+                  Encuentra rápido según lo que necesitas hoy:
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  <Link to="/catalogo?environmental_badge=ECO" className="vm-btn vm-btn-secondary vm-btn-sm">
+                    Circular libre por ciudad (Etiqueta ECO / CERO)
+                  </Link>
+                  <Link to="/catalogo?max_monthly_eur=350" className="vm-btn vm-btn-secondary vm-btn-sm">
+                    Cuota cómoda hasta 350 €/mes
+                  </Link>
+                  <Link to="/catalogo?category=motos" className="vm-btn vm-btn-secondary vm-btn-sm">
+                    Motos revisadas listas para estrenar
+                  </Link>
+                  <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
+                    Exposiciones de concesionarios verificados
+                  </Link>
+                </div>
+              </div>
+
+              {pulse && typeof pulse.published_total === "number" && (
+                <div
+                  style={{
+                    marginTop: "var(--vm-space-4)",
+                    padding: "16px",
+                    borderRadius: "var(--vm-radius-lg)",
+                    backgroundColor: "var(--vm-bg-surface)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "grid",
+                    gap: "14px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                      gap: "12px",
+                    }}
+                  >
+                    <div>
+                      <div className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                        {pulse.published_total}
+                      </div>
+                      <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                        Vehículos verificados disponibles
+                      </div>
+                    </div>
+                    <div>
+                      <div className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                        {pulse.dgt_eco_zero_count ?? 0}
+                      </div>
+                      <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                        Unidades con distintivo DGT CERO o ECO
+                      </div>
+                    </div>
+                    {pulse.min_monthly_from_eur ? (
+                      <div>
+                        <div className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                          Desde {formatPrice(pulse.min_monthly_from_eur)}/mes
+                        </div>
+                        <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                          Financiación orientativa sin compromiso
+                        </div>
+                      </div>
+                    ) : null}
+                    <div>
+                      <div className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                        {pulse.verified_dealers_count ?? 0}
+                      </div>
+                      <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                        Concesionarios oficiales y especialistas
+                      </div>
+                    </div>
+                  </div>
+
+                  {(pulse.price_drop_highlights ?? []).length > 0 && (
+                    <div style={{ borderTop: "1px solid var(--vm-border-subtle)", paddingTop: "12px" }}>
+                      <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "8px" }}>
+                        Oportunidades con rebaja reciente de precio
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "10px" }}>
+                        {(pulse.price_drop_highlights ?? []).map((item) => (
+                          <Link
+                            key={item.slug}
+                            to={`/vehiculo/${item.slug}`}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "var(--vm-radius-md)",
+                              backgroundColor: "var(--vm-bg-elevated)",
+                              border: "1px solid var(--vm-border-subtle)",
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>{item.title}</div>
+                              <div className="vm-mono" style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                                Antes {formatPrice(item.previous_price_eur)} · Ahora{" "}
+                                <strong style={{ color: "var(--vm-accent-ink)" }}>{formatPrice(item.new_price_eur)}</strong>
+                              </div>
+                            </div>
+                            <span className="vm-badge vm-badge-accent">-{formatPrice(item.drop_eur)}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </section>
         );

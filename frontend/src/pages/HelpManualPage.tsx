@@ -86,8 +86,8 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Conoce el precio real llave en mano y lo que cuesta mantener el vehículo sin hacer una sola cuenta: nuestro servidor lo calcula todo por ti.",
     steps: [
       "En el «Catálogo», pulsa «Calcular mi presupuesto mensual» para saber qué precio máximo puedes permitirte según tu cuota cómoda y tu comunidad autónoma.",
-      "Dentro de la ficha de cualquier vehículo verás el simulador de cuota mensual (TIN/TAE) y los gastos oficiales de cambio de nombre (ITP autonómico + tasa DGT).",
-      "Pulsa «Calcular gasto anual de mantenimiento» para conocer el gasto orientativo en combustible o electricidad, impuesto municipal, revisiones e ITV.",
+      "Dentro de la ficha de cualquier vehículo verás el termómetro de mercado («Precio excelente», «Buen precio» o «Precio en mercado»), el simulador de cuota mensual y los gastos de cambio de nombre (ITP + DGT).",
+      "Pulsa «Calcular gasto anual de mantenimiento» para conocer el gasto orientativo en combustible o electricidad, impuesto municipal, revisiones e ITV, o consulta al final de la ficha las alternativas similares recomendadas.",
       "Si ya tienes coche o moto, pulsa «Entregar mi vehículo actual como parte de pago» para ver cuánto descuenta y en cuánto se queda la diferencia.",
     ],
     ctaLabel: "Explorar vehículos disponibles",
@@ -105,7 +105,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Pulsa «Acceder» arriba a la derecha, elige «Crear cuenta», selecciona el perfil «Quiero vender vehículos» y completa tus datos básicos.",
       "Dentro de «Mi cuenta», pulsa «Nuevo anuncio», indica marca, modelo, año, kilómetros y potencia; si dudas sobre el valor, pulsa «Calcular precio recomendado y título» para que nuestro servidor te sugiera el precio ideal y el titular.",
       "Sube las fotografías de tu vehículo (la plataforma limpia automáticamente datos ocultos de ubicación de tu cámara para proteger tu privacidad).",
-      "Pulsa «Enviar a revisión» para que el equipo verifique el anuncio y quede visible públicamente. Desde esa misma pantalla podrás pausarlo o marcarlo como vendido cuando cierres el trato.",
+      "Pulsa «Enviar a revisión» para que el equipo verifique el anuncio y quede visible públicamente. Arriba verás siempre tu resumen comercial con favoritos recibidos, consultas pendientes y consejos prácticos para vender antes.",
     ],
     ctaLabel: "Publicar o gestionar mis anuncios",
     ctaHref: "/mi-cuenta?tab=listings",
@@ -135,7 +135,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
     summary:
       "Toda la comunicación viaja cifrada y tienes control total sobre tus dispositivos abiertos y tus datos personales.",
     steps: [
-      "Tus mensajes, teléfonos y datos sensibles viajan protegidos mediante canal cifrado extremo a extremo y se guardan cifrados en base de datos.",
+      "Tus búsquedas, filtros, mensajes, teléfonos y datos sensibles viajan protegidos mediante canal cifrado extremo a extremo y se guardan cifrados en base de datos.",
       "En «Mi cuenta → Perfil y sesiones» puedes ver desde qué ordenadores o móviles tienes sesión abierta y cerrarlos con un solo clic.",
       "Desde esa misma pestaña puedes descargar una copia completa de tus datos (derecho RGPD) o dar de baja tu cuenta cuando quieras.",
       "Si detectas cualquier anuncio sospechoso, pulsa «Reportar incidencia en anuncio» dentro de su ficha para que moderación lo revise de inmediato.",

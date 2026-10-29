@@ -4,7 +4,11 @@ import { Download, LogOut, Plus, Upload } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
-import type { ValuationEstimateResponse, VehicleListing } from "../types/domain";
+import type {
+  SellerDashboardSummaryResponse,
+  ValuationEstimateResponse,
+  VehicleListing,
+} from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 import { ReauthModal } from "../components/ReauthModal";
 
@@ -79,7 +83,7 @@ export const AccountPortalPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const canSell = hasPerm("marketplace.create_listings");
+  const canSell = hasPerm("marketplace.create_listings") || user?.role_slug === "seller";
   const defaultTab: PortalTab = canSell ? "listings" : "favorites";
   const tabParam = searchParams.get("tab") as PortalTab | null;
   const activeTab: PortalTab =
@@ -90,6 +94,7 @@ export const AccountPortalPage: React.FC = () => {
   const setActiveTab = (next: PortalTab) => setSearchParams({ tab: next });
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
+  const [sellerSummary, setSellerSummary] = useState<SellerDashboardSummaryResponse | null>(null);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
@@ -154,15 +159,17 @@ export const AccountPortalPage: React.FC = () => {
       setUnreadCount(notifRes.unread_count ?? 0);
       setSavedAlerts(alertRes.results ?? []);
 
-      if (user.permissions.includes("marketplace.create_listings")) {
-        const [listRes, inqRes, apptRes] = await Promise.all([
+      if (user.permissions.includes("marketplace.create_listings") || user.role_slug === "seller") {
+        const [listRes, inqRes, apptRes, sumRes] = await Promise.all([
           apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/"),
           apiRequest<{ results: InquiryItem[] }>("/api/v1/seller/inquiries/"),
           apiRequest<{ results: AppointmentItem[] }>("/api/v1/seller/appointments/"),
+          apiRequest<SellerDashboardSummaryResponse>("/api/v1/seller/dashboard-summary/").catch(() => null),
         ]);
         setMyListings(listRes.results ?? []);
         setInquiries(inqRes.results ?? []);
         setSellerAppointments(apptRes.results ?? []);
+        setSellerSummary(sumRes);
       }
     } catch {
       // Silenciado ante expiración
@@ -490,6 +497,68 @@ export const AccountPortalPage: React.FC = () => {
 
       {activeTab === "listings" && canSell && (
         <section>
+          {sellerSummary && typeof sellerSummary.published_count === "number" && (
+            <div
+              className="vm-panel"
+              style={{
+                marginBottom: "20px",
+                display: "grid",
+                gap: "14px",
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px" }}>
+                <h2 style={{ fontSize: "1.125rem", margin: 0 }}>Resumen comercial de tu actividad</h2>
+                <span className="vm-mono" style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                  Valor en escaparate: <strong style={{ color: "var(--vm-accent-ink)" }}>{formatPrice(sellerSummary.total_portfolio_eur ?? 0)}</strong>
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                    {sellerSummary.published_count}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Anuncios publicados</div>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                    {sellerSummary.favorites_received_count ?? 0}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Guardados en favoritos</div>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                    {sellerSummary.unanswered_inquiries_count ?? 0}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Consultas por responder</div>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                    {sellerSummary.pending_appointments_count ?? 0}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Citas por confirmar</div>
+                </div>
+              </div>
+
+              {(sellerSummary.action_tips_es ?? []).length > 0 && (
+                <div style={{ borderTop: "1px solid var(--vm-border-subtle)", paddingTop: "10px", display: "grid", gap: "6px" }}>
+                  <div style={{ fontSize: "0.825rem", fontWeight: 600 }}>Consejos prácticos para vender antes:</div>
+                  <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                    {(sellerSummary.action_tips_es ?? []).map((tip, idx) => (
+                      <li key={idx}>{tip}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
           <div
             style={{
               display: "flex",

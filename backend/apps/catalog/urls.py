@@ -4,6 +4,7 @@ from apps.catalog import views
 
 urlpatterns = [
     path("catalog/metadata/", views.CatalogMetadataView.as_view(), name="catalog-metadata"),
+    path("catalog/pulse/", views.PublicCatalogPulseView.as_view(), name="catalog-pulse"),
     path("catalog/dealers/", views.PublicDealerListView.as_view(), name="catalog-dealers"),
     path("catalog/dealers/<slug:dealer_slug>/", views.PublicDealerDetailView.as_view(), name="catalog-dealer-detail"),
     path("catalog/listings/", views.PublicListingCollectionView.as_view(), name="catalog-listings"),
@@ -11,6 +12,7 @@ urlpatterns = [
     path("catalog/valuation-estimate/", views.PublicValuationEstimateView.as_view(), name="catalog-valuation-estimate"),
     path("catalog/affordability/", views.PublicAffordabilityCalculatorView.as_view(), name="catalog-affordability"),
     path("catalog/listings/<slug:slug>/", views.PublicListingDetailView.as_view(), name="catalog-listing-detail"),
+    path("catalog/listings/<slug:slug>/similar/", views.PublicListingSimilarView.as_view(), name="catalog-listing-similar"),
     path("catalog/listings/<slug:slug>/quote/", views.PublicListingQuoteView.as_view(), name="catalog-listing-quote"),
     path("catalog/listings/<slug:slug>/dossier/", views.PublicListingSafeDossierView.as_view(), name="catalog-listing-dossier"),
     path("catalog/listings/<slug:slug>/ownership-cost/", views.PublicListingOwnershipCostView.as_view(), name="catalog-listing-ownership-cost"),
@@ -20,6 +22,7 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/report/", views.PublicListingReportCreateView.as_view(), name="catalog-listing-report"),
     path("favorites/", views.FavoriteListToggleView.as_view(), name="favorites-list-toggle"),
     path("appointments/mine/", views.MyAppointmentListView.as_view(), name="appointments-mine"),
+    path("seller/dashboard-summary/", views.SellerDashboardSummaryView.as_view(), name="seller-dashboard-summary"),
     path("seller/listings/", views.SellerListingListCreateView.as_view(), name="seller-listings"),
     path("seller/listings/import-csv/", views.SellerListingCsvImportView.as_view(), name="seller-listings-import-csv"),
     path("seller/listings/export-csv/", views.SellerListingCsvExportView.as_view(), name="seller-listings-export-csv"),

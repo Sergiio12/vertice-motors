@@ -312,3 +312,59 @@ def seal_api_envelope(*, channel_id: str, status_code: int, path: str, plaintext
         "ct": base64.b64encode(ct).decode("ascii"),
     }
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
+def unseal_encrypted_query_string(*, channel_id: str, method: str, path: str, encoded_header: str) -> str:
+    """Descifra parámetros de consulta (`GET ?...`) encapsulados en `X-Vertice-Encrypted-Query` con anti-replay."""
+    aes_key = get_channel_aes_key(channel_id)
+    try:
+        padded = encoded_header + ("=" * ((4 - len(encoded_header) % 4) % 4))
+        raw_json = base64.urlsafe_b64decode(padded.encode("ascii"))
+        envelope = json.loads(raw_json.decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise EnvelopeSecurityError("invalid_encrypted_query", "Cabecera de consulta cifrada inválida.") from exc
+
+    if not isinstance(envelope, dict) or envelope.get("v") != 1 or envelope.get("alg") != "A256GCM":
+        raise EnvelopeSecurityError("unsupported_query_envelope", "Algoritmo de consulta cifrada no soportado.")
+
+    try:
+        ts = int(envelope["ts"])
+        nonce = str(envelope["nonce"]).strip()
+        iv = base64.b64decode(str(envelope["iv"]), validate=True)
+        ct = base64.b64decode(str(envelope["ct"]), validate=True)
+    except Exception as exc:  # noqa: BLE001
+        raise EnvelopeSecurityError("malformed_query_envelope", "Campos criptográficos de consulta incompletos.") from exc
+
+    if len(iv) != 12 or not (8 <= len(nonce) <= 64):
+        raise EnvelopeSecurityError("invalid_iv_or_nonce", "IV o nonce de consulta fuera de especificación.")
+
+    if abs(int(time.time()) - ts) > REPLAY_WINDOW_SECONDS:
+        raise EnvelopeSecurityError(
+            "envelope_timestamp_expired",
+            "Marca temporal de consulta cifrada fuera de la ventana de seguridad.",
+            status_code=401,
+        )
+
+    replay_key = f"vertice:replay:{channel_id}:{nonce}"
+    if not cache.add(replay_key, "1", timeout=REPLAY_WINDOW_SECONDS * 2):
+        raise EnvelopeSecurityError(
+            "replay_detected",
+            "Intento de repetición (replay) de consulta cifrada bloqueado.",
+            status_code=401,
+        )
+
+    aad = f"QUERY:{method.upper()}:{path}:{ts}:{nonce}".encode()
+    try:
+        decrypted_qs = AESGCM(aes_key).decrypt(iv, ct, aad).decode("utf-8")
+    except InvalidTag as exc:
+        raise EnvelopeSecurityError(
+            "query_decryption_failed",
+            "Integridad o autenticidad AES-256-GCM de consulta rechazada.",
+            status_code=400,
+        ) from exc
+
+    if "\x00" in decrypted_qs or "%00" in decrypted_qs.lower() or len(decrypted_qs) > 8192:
+        raise EnvelopeSecurityError("malicious_query_blocked", "Consulta cifrada rechazada por el cortafuegos.")
+
+    return decrypted_qs
+

@@ -104,9 +104,24 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
                 </div>
               ) : null}
             </div>
-            <span className="vm-mono" style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-              {vehicle.year}
-            </span>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px" }}>
+              <span className="vm-mono" style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                {vehicle.year}
+              </span>
+              {vehicle.price_indicator ? (
+                <span
+                  className={`vm-badge ${
+                    vehicle.price_indicator.tier === "great_deal" || vehicle.price_indicator.tier === "good_price"
+                      ? "vm-badge-accent"
+                      : ""
+                  }`}
+                  title={vehicle.price_indicator.explanation_es}
+                  style={{ fontSize: "0.72rem" }}
+                >
+                  {vehicle.price_indicator.label}
+                </span>
+              ) : null}
+            </div>
           </div>
 
           <h3 style={{ fontSize: "1.125rem", marginBottom: "10px" }}>

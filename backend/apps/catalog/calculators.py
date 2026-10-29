@@ -755,3 +755,128 @@ def calculate_trade_in_upgrade_quote(
     }
 
 
+def compute_market_price_indicator(
+    *,
+    category_slug: str,
+    power_cv: int,
+    year: int,
+    mileage_km: int,
+    fuel_type: str,
+    transmission: str,
+    price_eur: int,
+) -> dict[str, Any]:
+    """
+    Termómetro comercial 100 % Backend y O(1) sin consultas adicionales:
+    Clasifica cada vehículo frente a su curva de referencia en España en lenguaje llano.
+    """
+    age = max(0, 2026 - int(year or 2022))
+    clean_cv = max(15, int(power_cv or 110))
+    clean_km = max(0, int(mileage_km or 0))
+    norm_cat = _norm_token(category_slug)
+    norm_fuel = _norm_token(fuel_type)
+    norm_trans = _norm_token(transmission)
+
+    unit_per_cv = Decimal("145") if norm_cat == "motos" else Decimal("235")
+    if "electric" in norm_fuel or "hibrid" in norm_fuel:
+        unit_per_cv *= Decimal("1.08")
+    if "automat" in norm_trans and norm_cat != "motos":
+        unit_per_cv *= Decimal("1.05")
+
+    age_factor = max(Decimal("0.22"), Decimal("1.00") - (Decimal(str(age)) * Decimal("0.075")))
+    km_factor = max(Decimal("0.35"), Decimal("1.00") - ((Decimal(str(clean_km)) / Decimal("15000")) * Decimal("0.035")))
+    ref_dec = Decimal(str(clean_cv)) * unit_per_cv * age_factor * km_factor
+    reference_eur = max(1200, _round_int(ref_dec / Decimal("100")) * 100)
+
+    dev_dec = ((Decimal(str(max(1, int(price_eur)))) - Decimal(str(reference_eur))) / Decimal(str(reference_eur))) * Decimal("100")
+    deviation_pct = float(dev_dec.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+    if deviation_pct <= -10.0:
+        abs_pct = str(abs(round(deviation_pct, 1))).replace(".", ",")
+        return {
+            "tier": "great_deal",
+            "label": "Precio excelente",
+            "reference_eur": reference_eur,
+            "deviation_pct": deviation_pct,
+            "explanation_es": f"Situado un {abs_pct} % por debajo de la referencia orientativa para su potencia, año y kilometraje.",
+        }
+    if deviation_pct <= -2.5:
+        abs_pct = str(abs(round(deviation_pct, 1))).replace(".", ",")
+        return {
+            "tier": "good_price",
+            "label": "Buen precio",
+            "reference_eur": reference_eur,
+            "deviation_pct": deviation_pct,
+            "explanation_es": f"Importe competitivo (un {abs_pct} % inferior a la media estimada de su segmento).",
+        }
+    if deviation_pct <= 12.0:
+        return {
+            "tier": "fair_price",
+            "label": "Precio en mercado",
+            "reference_eur": reference_eur,
+            "deviation_pct": deviation_pct,
+            "explanation_es": "Alineado con las referencias habituales para su año, potencia y kilometraje.",
+        }
+    return {
+        "tier": "premium_spec",
+        "label": "Unidad exclusiva",
+        "reference_eur": reference_eur,
+        "deviation_pct": deviation_pct,
+        "explanation_es": "Unidad especial, baja producción o equipamiento superior a la serie estándar.",
+    }
+
+
+def recommend_similar_listings(*, listing: VehicleListing, limit: int = 3) -> list[ tuple[VehicleListing, str] ]:
+    """Selecciona y puntúa en servidor hasta `limit` alternativas publicadas afines sin exponer borradores."""
+    target_badge = compute_dgt_environmental_badge(
+        category_slug=listing.category.slug,
+        fuel_type=listing.fuel_type,
+        year=listing.year,
+    )["code"]
+    candidates = list(
+        VehicleListing.objects.filter(status="published", category__is_active=True)
+        .exclude(pk=listing.pk)
+        .select_related("category", "brand", "owner")
+        .prefetch_related("images")[:30]
+    )
+    scored: list[tuple[int, int, VehicleListing, str]] = []
+    base_price = max(1, int(listing.price_eur))
+
+    for cand in candidates:
+        score = 0
+        reasons: list[str] = []
+        if cand.category_id == listing.category_id:
+            score += 45
+            reasons.append("misma categoría")
+        if cand.brand_id == listing.brand_id:
+            score += 18
+            reasons.append(f"misma marca ({cand.brand.name})")
+
+        price_diff_ratio = abs(int(cand.price_eur) - base_price) / base_price
+        if price_diff_ratio <= 0.30:
+            score += 25
+            reasons.append("presupuesto muy similar")
+        elif price_diff_ratio <= 0.55:
+            score += 12
+            reasons.append("rango de precio cercano")
+
+        cand_badge = compute_dgt_environmental_badge(
+            category_slug=cand.category.slug,
+            fuel_type=cand.fuel_type,
+            year=cand.year,
+        )["code"]
+        if cand_badge == target_badge and cand_badge != "SIN_DISTINTIVO":
+            score += 15
+            reasons.append(f"etiqueta DGT {cand_badge}")
+
+        reason_text = (
+            "Alternativa seleccionada por " + ", ".join(reasons[:3]) + "."
+            if reasons
+            else "Alternativa verificada disponible actualmente en catálogo."
+        )
+        scored.append((score, -abs(int(cand.price_eur) - base_price), cand, reason_text))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [(item[2], item[3]) for item in scored[: max(1, limit)]]
+
+
+
