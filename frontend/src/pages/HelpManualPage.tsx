@@ -85,8 +85,8 @@ const MANUAL_TOPICS: ManualTopic[] = [
     summary:
       "Conoce el precio real llave en mano y lo que cuesta mantener el vehículo sin hacer una sola cuenta: nuestro servidor lo calcula todo por ti.",
     steps: [
-      "En el «Catálogo», pulsa «Calcular mi presupuesto mensual» para saber qué precio máximo puedes permitirte según tu cuota cómoda y tu comunidad autónoma.",
-      "Dentro de la ficha de cualquier vehículo verás el termómetro de mercado («Precio excelente», «Buen precio» o «Precio en mercado»), el simulador de cuota mensual y los gastos de cambio de nombre (ITP + DGT).",
+      "En el «Catálogo» puedes escribir con tus propias palabras qué buscas (por ejemplo, «SUV híbrido automático en Madrid hasta 450 euros al mes») y pulsar «Buscar con mis palabras» o usar «Calcular mi presupuesto mensual».",
+      "Dentro de la ficha de cualquier vehículo verás el termómetro de mercado («Precio excelente», «Buen precio» o «Precio en mercado»), los gastos de cambio de nombre (ITP + DGT) y el botón «Comparar plazos de un vistazo (36, 60 y 84 meses)» para ver lado a lado cuánto pagas al mes y cuánto ahorras en intereses.",
       "Pulsa «Calcular gasto anual de mantenimiento» para conocer el gasto orientativo en combustible o electricidad, impuesto municipal, revisiones e ITV, o consulta al final de la ficha las alternativas similares recomendadas.",
       "Si ya tienes coche o moto, pulsa «Entregar mi vehículo actual como parte de pago» para ver cuánto descuenta y en cuánto se queda la diferencia.",
     ],

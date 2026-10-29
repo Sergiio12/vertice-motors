@@ -274,6 +274,24 @@ def get_channel_aes_key(channel_id: str, *, client_fingerprint: str = "") -> byt
     return base64.b64decode(cached_b64)
 
 
+def consume_channel_operation(channel_id: str) -> None:
+    """Limita el número de operaciones por canal efímero ECDH forzando rotación Forward Secrecy."""
+    if not channel_id:
+        return
+    max_ops = max(1, int(getattr(settings, "API_CHANNEL_MAX_OPS", 250) or 250))
+    ops_key = f"vertice:crypto_channel_ops:{channel_id}"
+    current_ops = int(cache.get(ops_key, 0) or 0) + 1
+    if current_ops > max_ops:
+        cache.delete(f"vertice:crypto_channel:{channel_id}")
+        cache.delete(ops_key)
+        raise EnvelopeSecurityError(
+            "channel_ratchet_required",
+            "Ciclo de secreto hacia adelante completado. Negocie nuevas claves efímeras ECDH.",
+            status_code=401,
+        )
+    cache.set(ops_key, current_ops, timeout=CHANNEL_TTL_SECONDS)
+
+
 def unseal_api_envelope(
     *,
     channel_id: str,

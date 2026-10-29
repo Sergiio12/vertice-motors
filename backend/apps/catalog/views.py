@@ -2127,6 +2127,65 @@ class PublicListingAvailableSlotsView(APIView):
         return Response({"slots": compute_available_appointment_slots(listing)}, status=status.HTTP_200_OK)
 
 
+class PublicListingFinancingScenariosView(APIView):
+    """Comparativa instantánea 100 % Backend de cuotas y TAE a 36, 60 y 84 meses."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        from apps.catalog.calculators import compute_financing_term_scenarios
+
+        listing = get_object_or_404(VehicleListing, slug=slug, status="published")
+        try:
+            dp_pct = int(request.query_params.get("down_payment_pct", 20))
+        except (TypeError, ValueError):
+            dp_pct = 20
+        return Response(
+            compute_financing_term_scenarios(price_eur=listing.price_eur, down_payment_pct=dp_pct),
+            status=status.HTTP_200_OK,
+        )
+
+
+class PublicSmartSearchView(APIView):
+    """Buscador en lenguaje cotidiano 100 % Backend para compradores sin conocimientos técnicos."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from apps.catalog.calculators import parse_and_execute_smart_search
+
+        query_es = str(request.data.get("query_es", "")).strip()
+        if len(query_es) < 3:
+            return Response(
+                {
+                    "error": {
+                        "code": "query_too_short",
+                        "message": "Escribe con tus palabras qué tipo de vehículo o presupuesto estás buscando.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        parsed = parse_and_execute_smart_search(query_es)
+        fav_ids = _user_favorited_ids(request)
+        serialized = VehicleListingListSerializer(
+            parsed["matched_listings"],
+            many=True,
+            context={"request": request, "favorited_ids": fav_ids},
+        ).data
+        return Response(
+            {
+                "query_es": parsed["query_es"],
+                "understood_filters": parsed["understood_filters"],
+                "catalog_params": parsed["catalog_params"],
+                "detected_chips": parsed["detected_chips"],
+                "interpretation_es": parsed["interpretation_es"],
+                "results": serialized,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+
 
 
 

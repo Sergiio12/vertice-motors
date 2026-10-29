@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
-import type { ServerVehicleQuoteResponse } from "../types/domain";
+import type {
+  FinancingScenariosResponse,
+  FinancingTermScenario,
+  ServerVehicleQuoteResponse,
+} from "../types/domain";
 
 interface FinancingSimulatorProps {
   slug: string;
@@ -17,6 +21,8 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
   const [months, setMonths] = useState<number>(60);
   const [quote, setQuote] = useState<ServerVehicleQuoteResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [scenarios, setScenarios] = useState<FinancingTermScenario[] | null>(null);
+  const [loadingScenarios, setLoadingScenarios] = useState<boolean>(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -153,6 +159,79 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
           {formatPrice(fin.opening_fee_eur)}). Simulación orientativa y no vinculante calculada por el servidor de VÉRTICE Motors.
         </p>
       )}
+
+      <div style={{ marginTop: "14px" }}>
+        <button
+          type="button"
+          disabled={loadingScenarios}
+          onClick={async () => {
+            if (scenarios) {
+              setScenarios(null);
+              return;
+            }
+            setLoadingScenarios(true);
+            try {
+              const res = await apiRequest<FinancingScenariosResponse>(
+                `/api/v1/catalog/listings/${slug}/financing-scenarios/?down_payment_pct=${downPaymentPct}`
+              );
+              setScenarios(Array.isArray(res.scenarios) ? res.scenarios : null);
+            } catch {
+              setScenarios(null);
+            } finally {
+              setLoadingScenarios(false);
+            }
+          }}
+          className="vm-btn vm-btn-secondary vm-btn-sm"
+        >
+          {scenarios
+            ? "Ocultar comparativa de plazos"
+            : "Comparar plazos de un vistazo (36, 60 y 84 meses)"}
+        </button>
+
+        {scenarios && scenarios.length > 0 && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "12px",
+              marginTop: "12px",
+            }}
+          >
+            {scenarios.map((sc) => (
+              <div
+                key={sc.months}
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "6px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                  <strong>{sc.months} meses</strong>
+                  <span className="vm-badge vm-badge-accent">{sc.badge_es}</span>
+                </div>
+                <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                  {formatPrice(sc.monthly_installment_eur)}/mes
+                </div>
+                <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                  TAE {sc.tae_pct}% · Coste total crédito: {formatPrice(sc.total_cost_of_credit_eur)}
+                </div>
+                <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>{sc.tip_es}</p>
+                <button
+                  type="button"
+                  className={`vm-btn vm-btn-sm ${months === sc.months ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                  onClick={() => setMonths(sc.months)}
+                >
+                  {months === sc.months ? "Plazo seleccionado" : `Elegir ${sc.months} meses`}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 };

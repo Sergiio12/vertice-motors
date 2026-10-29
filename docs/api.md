@@ -65,6 +65,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/auth/sessions/revoke-others/` | Autenticado | Cierra todas las sesiones del usuario salvo la actual. |
 | `POST /api/v1/auth/account/delete/` | Autenticado + Reautenticación | Baja lógica auditada, anonimización de credenciales, retirada de anuncios y revocación total de sesiones. |
 | `GET /api/v1/auth/gdpr/export/` | Autenticado + Reautenticación | Archivo JSON estructurado de acceso y portabilidad RGPD (Art. 15 y 20), auditado y libre de secretos internos. |
+| `POST /api/v1/catalog/smart-search/` | Público | Buscador 100 % Backend en lenguaje cotidiano español: interpreta categoría, marca, etiqueta DGT/motorización, cambio, provincia y presupuesto mensual o de contado, ejecutando la consulta SQL verificada. |
+| `GET /api/v1/catalog/listings/<slug>/financing-scenarios/` | Público | Comparativa instantánea 100 % Backend de escenarios de financiación a `36`, `60` y `84` meses con cuota exacta `Decimal`, coste total del crédito y TAE oficial. |
 | `GET /api/v1/catalog/listings/<slug>/inspection-guide/` | Público | Guía personalizada 100 % Backend de puntos mecánicos a revisar en persona y preguntas rápidas sugeridas en 1 clic según motorización, categoría, edad y kilometraje. |
 | `GET /api/v1/catalog/listings/<slug>/available-slots/` | Público | Generador 100 % Backend de próximos tramos horarios libres reales en `Europe/Madrid`, excluyendo domingos y citas pendientes o confirmadas. |
 | `GET /api/v1/inquiries/mine/` | Autenticado | Bandeja personal del comprador con las consultas enviadas y las respuestas descifradas de cada vendedor (`status_label` en español llano), estrictamente aislada por usuario. |

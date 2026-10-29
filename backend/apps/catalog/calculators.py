@@ -1261,6 +1261,220 @@ def compute_available_appointment_slots(listing: Any, *, count: int = 6) -> list
     return slots
 
 
+def compute_financing_term_scenarios(*, price_eur: int, down_payment_pct: int = 20) -> dict[str, Any]:
+    """
+    Calcula 100 % en servidor tres escenarios comparables de plazo (36, 60 y 84 meses)
+    con cuota exacta Decimal, coste total del crédito y TAE real mediante solver Newton-Raphson.
+    """
+    clean_dp = max(0, min(80, int(down_payment_pct or 20)))
+    plan_specs = [
+        (36, "Menos intereses totales", "Ideal si quieres terminar de pagarlo pronto ahorrando intereses."),
+        (60, "Equilibrio recomendado", "La opción más elegida entre cuota cómoda y coste total."),
+        (84, "Cuota mensual más baja", "Pensado para reducir al máximo el pago de cada mes."),
+    ]
+    scenarios: list[dict[str, Any]] = []
+    for term_months, badge_es, tip_es in plan_specs:
+        q = calculate_vehicle_quote(
+            price_eur=price_eur,
+            down_payment_pct=clean_dp,
+            months=term_months,
+        )["financing"]
+        total_credit_cost = int(q["total_interest_eur"]) + int(q["opening_fee_eur"])
+        scenarios.append(
+            {
+                "months": term_months,
+                "badge_es": badge_es,
+                "tip_es": tip_es,
+                "down_payment_eur": int(q["down_payment_eur"]),
+                "principal_eur": int(q["principal_eur"]),
+                "monthly_installment_eur": int(q["monthly_installment_eur"]),
+                "tae_pct": float(q["tae_pct"]),
+                "tin_pct": float(q["tin_pct"]),
+                "total_cost_of_credit_eur": total_credit_cost,
+                "total_owed_eur": int(q["total_owed_eur"]),
+            }
+        )
+    return {
+        "price_eur": int(price_eur),
+        "down_payment_pct": clean_dp,
+        "scenarios": scenarios,
+    }
+
+
+def _strip_accents(value: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", value.lower()) if unicodedata.category(c) != "Mn"
+    )
+
+
+def parse_and_execute_smart_search(query_es: str, *, limit: int = 12) -> dict[str, Any]:
+    """
+    Traduce 100 % en servidor una petición en lenguaje cotidiano español en filtros SQL verificados
+    para usuarios sin conocimientos técnicos ni manejo de menús complejos.
+    """
+    import re
+
+    from apps.catalog.models import Brand
+
+    raw_text = str(query_es or "").strip()[:300]
+    norm = _strip_accents(raw_text)
+
+    understood: dict[str, Any] = {}
+    chips: list[str] = []
+
+    # 1. Categoría
+    if any(w in norm for w in ("moto", "motocicleta", "scooter", "naked", "trail")):
+        understood["category"] = "motos"
+        chips.append("Motocicletas")
+    elif any(w in norm for w in ("suv", "todocamino", "4x4", "todoterreno")):
+        understood["category"] = "suv-4x4"
+        chips.append("SUV y 4x4")
+    elif any(w in norm for w in ("furgoneta", "comercial", "industrial")):
+        understood["category"] = "industriales"
+        chips.append("Comerciales")
+    elif any(w in norm for w in ("coche", "berlina", "compacto", "coupe", "deportivo", "familiar")):
+        understood["category"] = "coches"
+        chips.append("Coches")
+
+    # 2. Marca reconocida en BD
+    for b in Brand.objects.filter(is_active=True):
+        b_norm = _strip_accents(b.name)
+        if re.search(rf"\b{re.escape(b_norm)}\b", norm):
+            understood["brand"] = b.slug
+            chips.append(f"Marca: {b.name}")
+            break
+
+    # 3. Transmisión
+    if "automatic" in norm:
+        understood["transmission"] = "automatico"
+        chips.append("Cambio automático")
+    elif "manual" in norm:
+        understood["transmission"] = "manual"
+        chips.append("Cambio manual")
+
+    # 4. Motorización / Distintivo DGT
+    has_ev = any(w in norm for w in ("electric", "cero emisiones", "etiqueta 0", "etiqueta cero"))
+    has_hyb = any(w in norm for w in ("hibrid", "etiqueta eco", "eco"))
+    if has_ev and has_hyb:
+        understood["eco_or_zero"] = True
+        chips.append("Eléctrico o Híbrido (CERO/ECO)")
+    elif has_ev:
+        understood["environmental_badge"] = "0"
+        chips.append("Etiqueta DGT CERO")
+    elif has_hyb:
+        understood["environmental_badge"] = "ECO"
+        chips.append("Etiqueta DGT ECO")
+    elif "diesel" in norm:
+        understood["fuel_type"] = "diesel"
+        chips.append("Diésel")
+    elif "gasolina" in norm:
+        understood["fuel_type"] = "gasolina"
+        chips.append("Gasolina")
+
+    # 5. Provincia española frecuente
+    provinces = [
+        ("madrid", "Madrid"),
+        ("barcelona", "Barcelona"),
+        ("valencia", "Valencia"),
+        ("sevilla", "Sevilla"),
+        ("malaga", "Málaga"),
+        ("albacete", "Albacete"),
+        ("caceres", "Cáceres"),
+        ("badajoz", "Badajoz"),
+        ("zaragoza", "Zaragoza"),
+        ("bilbao", "Bizkaia"),
+        ("vizcaya", "Bizkaia"),
+        ("alicante", "Alicante"),
+        ("murcia", "Murcia"),
+    ]
+    for p_norm, p_canon in provinces:
+        if re.search(rf"\b{p_norm}\b", norm):
+            understood["province"] = p_canon
+            chips.append(f"Ubicación: {p_canon}")
+            break
+
+    # 6. Presupuesto mensual o precio de contado
+    monthly_match = re.search(r"(\d[\d\.]*)\s*(?:€|eur|euros)?\s*(?:al\s+mes|/\s*mes|mensuales)", norm)
+    if monthly_match:
+        m_val = int(monthly_match.group(1).replace(".", ""))
+        if 80 <= m_val <= 5000:
+            understood["max_monthly_eur"] = m_val
+            chips.append(f"Hasta {m_val:,} €/mes".replace(",", "."))
+    else:
+        price_match = re.search(
+            r"(?:menos\s+de|hasta|maximo|por\s+debajo\s+de)\s+(\d[\d\.]*)\s*(?:mil\b|k\b|€|eur|euros)?",
+            norm,
+        )
+        if price_match:
+            raw_num = price_match.group(1).replace(".", "")
+            p_val = int(raw_num)
+            if p_val < 500 and ("mil" in price_match.group(0) or "k" in price_match.group(0)):
+                p_val *= 1000
+            if 1500 <= p_val <= 1_000_000:
+                understood["max_price"] = p_val
+                chips.append(f"Hasta {p_val:,} €".replace(",", "."))
+
+    # Ejecución SQL verificada
+    qs = VehicleListing.objects.filter(status="published").select_related("category", "brand", "owner").prefetch_related("images")
+    if "category" in understood:
+        qs = qs.filter(category__slug=understood["category"])
+    if "brand" in understood:
+        qs = qs.filter(brand__slug=understood["brand"])
+    if "transmission" in understood:
+        qs = qs.filter(transmission__icontains="auto" if understood["transmission"] == "automatico" else "manual")
+    if understood.get("eco_or_zero"):
+        q0 = build_dgt_badge_q("0")
+        qeco = build_dgt_badge_q("ECO")
+        if q0 is not None and qeco is not None:
+            qs = qs.filter(q0 | qeco)
+    elif "environmental_badge" in understood:
+        qdgt = build_dgt_badge_q(understood["environmental_badge"])
+        if qdgt is not None:
+            qs = qs.filter(qdgt)
+    elif "fuel_type" in understood:
+        qs = qs.filter(fuel_type__icontains=understood["fuel_type"])
+    if "province" in understood:
+        qs = qs.filter(Q(province__iexact=understood["province"]) | Q(city__iexact=understood["province"]))
+    if "max_price" in understood:
+        qs = qs.filter(price_eur__lte=understood["max_price"])
+    if "max_monthly_eur" in understood:
+        max_p = compute_max_price_for_quick_monthly_eur(understood["max_monthly_eur"])
+        qs = qs.filter(price_eur__lte=max_p)
+
+    if not chips and raw_text:
+        qs = qs.filter(
+            Q(title__icontains=raw_text)
+            | Q(brand__name__icontains=raw_text)
+            | Q(model_name__icontains=raw_text)
+        )
+        chips.append(f"Texto: {raw_text}")
+
+    items = list(qs.order_by("-is_featured", "price_eur")[: max(1, min(24, int(limit or 12)))])
+
+    # Convertir filtros aplicables a URL de catálogo
+    url_filters: dict[str, Any] = {
+        k: v for k, v in understood.items() if k != "eco_or_zero"
+    }
+    if understood.get("eco_or_zero") and "environmental_badge" not in url_filters:
+        url_filters["environmental_badge"] = "0"
+
+    interpretation = (
+        f"Hemos traducido tu búsqueda en {len(chips)} criterios claros ({', '.join(chips)}) "
+        f"y encontrado {len(items)} {'vehículo disponible' if len(items) == 1 else 'vehículos disponibles'}."
+        if chips
+        else "Mostrando los vehículos destacados disponibles en catálogo."
+    )
+    return {
+        "query_es": raw_text,
+        "understood_filters": understood,
+        "catalog_params": url_filters,
+        "detected_chips": chips,
+        "interpretation_es": interpretation,
+        "matched_listings": items,
+    }
+
+
+
 
 
 

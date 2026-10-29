@@ -223,6 +223,14 @@ async function unsealJsonResponse(
   pathOnly: string,
   envelope: { iv: string; ts: number; ct: string }
 ): Promise<unknown> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(envelope.ts) || Math.abs(nowSec - envelope.ts) > 120) {
+    throw new ApiRequestError(
+      502,
+      "response_replay_expired",
+      "Respuesta bloqueada por seguridad: la marca temporal criptográfica está fuera de la ventana anti-replay."
+    );
+  }
   const aad = new TextEncoder().encode(`RESP:${statusCode}:${pathOnly}:${envelope.ts}`);
   const ivBytes = base64ToBytes(envelope.iv);
   const ctBytes = base64ToBytes(envelope.ct);
@@ -411,7 +419,10 @@ export async function apiRequest<T>(
         ? (parsed as { error: { code?: string; message?: string; details?: Record<string, unknown> } }).error
         : null;
 
-    if (errObj?.code === "channel_expired" && !options._retriedChannel) {
+    if (
+      (errObj?.code === "channel_expired" || errObj?.code === "channel_ratchet_required") &&
+      !options._retriedChannel
+    ) {
       activeChannel = null;
       return apiRequest<T>(path, { ...options, _retriedChannel: true });
     }

@@ -530,6 +530,35 @@ export interface AvailableAppointmentSlot {
   label_es: string;
 }
 
+export interface SmartSearchResponse {
+  query_es: string;
+  understood_filters: Record<string, string | number | boolean>;
+  catalog_params: Record<string, string | number>;
+  detected_chips: string[];
+  interpretation_es: string;
+  results: VehicleListing[];
+}
+
+export interface FinancingTermScenario {
+  months: number;
+  badge_es: string;
+  tip_es: string;
+  down_payment_eur: number;
+  principal_eur: number;
+  monthly_installment_eur: number;
+  tae_pct: number;
+  tin_pct: number;
+  total_cost_of_credit_eur: number;
+  total_owed_eur: number;
+}
+
+export interface FinancingScenariosResponse {
+  price_eur: number;
+  down_payment_pct: number;
+  scenarios: FinancingTermScenario[];
+}
+
+
 
 
 

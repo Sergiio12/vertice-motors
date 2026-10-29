@@ -273,6 +273,10 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Cada vez que un vendedor baja el precio de un vehículo publicado, el sistema registra de forma transparente el precio anterior y el ahorro logrado, destacando automáticamente las mejores bajadas recientes en la portada.
 - **«Soy vendedor: ¿dónde veo de un vistazo cómo van mis anuncios?»**
   En **Mi cuenta → Mis anuncios** tienes en la parte superior tu **Resumen comercial de actividad** con el valor total de tus vehículos publicados, cuántas personas los han guardado en favoritos, cuántas consultas o citas tienes pendientes de contestar y consejos prácticos para vender antes.
+- **«No quiero complicarme con muchos menús de filtros: ¿puedo escribir directamente lo que busco?»**
+  Sí. En la parte superior del **Catálogo** tienes un cuadro para escribir con tus propias palabras (por ejemplo: *«SUV híbrido automático en Madrid hasta 450 euros al mes»*). Al pulsar **«Buscar con mis palabras»**, el servidor traduce automáticamente tu frase en criterios exactos y te enseña al instante los vehículos disponibles.
+- **«¿Cómo sé si me compensa financiar a 3 años, 5 años o 7 años?»**
+  Dentro del simulador de financiación de cualquier vehículo pulsa **«Comparar plazos de un vistazo (36, 60 y 84 meses)»**: verás las tres opciones juntas con su cuota mensual y el coste total de intereses para elegir la que mejor encaje contigo en un clic.
 - **«No entiendo de mecánica: ¿cómo sé qué debo mirar o preguntar cuando voy a ver un coche o una moto?»**
   Dentro de la ficha de cualquier vehículo publicado pulsa **«Qué revisar en este vehículo antes de comprar»**. Nuestro servidor analiza si es eléctrico, híbrido, diésel, gasolina o motocicleta, además de sus kilómetros y antigüedad, y te explica en palabras sencillas qué puntos conviene revisar. Además, encima del recuadro de mensaje tienes **preguntas rápidas sugeridas**: pulsa cualquiera y se escribirá sola para enviársela al vendedor.
 - **«Quiero reservar una visita o prueba sin chocar con horarios ya ocupados por otra persona»**

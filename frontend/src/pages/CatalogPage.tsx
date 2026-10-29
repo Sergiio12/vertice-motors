@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import type {
   AffordabilityBudgetResponse,
   PaginatedResponse,
+  SmartSearchResponse,
   VehicleAdvisorResponse,
   VehicleListing,
 } from "../types/domain";
@@ -45,6 +46,11 @@ export const CatalogPage: React.FC = () => {
   const [advZbe, setAdvZbe] = useState(true);
   const [advLoading, setAdvLoading] = useState(false);
   const [advResult, setAdvResult] = useState<VehicleAdvisorResponse | null>(null);
+
+  // Buscador en lenguaje cotidiano para usuarios sin conocimientos técnicos (100 % Backend)
+  const [smartQueryEs, setSmartQueryEs] = useState("");
+  const [smartLoading, setSmartLoading] = useState(false);
+  const [smartResult, setSmartResult] = useState<SmartSearchResponse | null>(null);
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
@@ -216,6 +222,113 @@ export const CatalogPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Buscador fácil con tus propias palabras (100 % Backend) */}
+      <section className="vm-panel" style={{ marginBottom: "var(--vm-space-4)" }}>
+        <h2 style={{ fontSize: "1.05rem", margin: "0 0 8px" }}>
+          Busca escribiendo con tus propias palabras
+        </h2>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (smartQueryEs.trim().length < 3) return;
+            setSmartLoading(true);
+            try {
+              const res = await apiRequest<SmartSearchResponse>("/api/v1/catalog/smart-search/", {
+                method: "POST",
+                body: { query_es: smartQueryEs.trim() },
+              });
+              setSmartResult(res);
+            } catch {
+              setSmartResult(null);
+            } finally {
+              setSmartLoading(false);
+            }
+          }}
+          style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}
+        >
+          <input
+            type="search"
+            className="vm-input"
+            aria-label="Escribe con tus palabras qué vehículo buscas"
+            placeholder="Escribe como hablarías: ej. SUV híbrido automático en Madrid hasta 450 euros al mes..."
+            value={smartQueryEs}
+            onChange={(e) => setSmartQueryEs(e.target.value)}
+            style={{ flex: "1 1 320px" }}
+          />
+          <button type="submit" disabled={smartLoading} className="vm-btn vm-btn-primary vm-btn-sm">
+            {smartLoading ? "Analizando búsqueda..." : "Buscar con mis palabras"}
+          </button>
+          {smartResult && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={() => {
+                setSmartResult(null);
+                setSmartQueryEs("");
+              }}
+            >
+              Cerrar resultado guiado
+            </button>
+          )}
+        </form>
+
+        {smartResult && (
+          <div style={{ marginTop: "14px", display: "grid", gap: "12px" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "10px",
+              }}
+            >
+              <p style={{ margin: 0, fontWeight: 600 }}>{smartResult.interpretation_es}</p>
+              {Object.keys(smartResult.catalog_params ?? {}).length > 0 && (
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={() => {
+                    const next = new URLSearchParams();
+                    for (const [k, v] of Object.entries(smartResult.catalog_params)) {
+                      next.set(k, String(v));
+                    }
+                    setSearchParams(next);
+                    setSmartResult(null);
+                  }}
+                >
+                  Aplicar estos filtros al catálogo
+                </button>
+              )}
+            </div>
+
+            {Array.isArray(smartResult.detected_chips) && smartResult.detected_chips.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                {smartResult.detected_chips.map((chip) => (
+                  <span key={chip} className="vm-badge vm-badge-accent">
+                    {chip}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {Array.isArray(smartResult.results) && smartResult.results.length > 0 && (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(290px, 1fr))",
+                  gap: "var(--vm-space-4)",
+                }}
+              >
+                {smartResult.results.map((item) => (
+                  <VehicleCard key={item.public_id} vehicle={item} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Pestañas rápidas de categoría */}
       <div

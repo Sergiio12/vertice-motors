@@ -16,6 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from vertice_config.crypto import (
     EnvelopeSecurityError,
     compute_client_channel_fingerprint,
+    consume_channel_operation,
     get_channel_aes_key,
     perform_server_ecdh_handshake,
     seal_api_envelope,
@@ -96,6 +97,20 @@ class ApiPerimeterAndCryptoMiddleware:
             remote_addr=str(request.META.get("REMOTE_ADDR", "")),
             user_agent=str(request.META.get("HTTP_USER_AGENT", "")),
         )
+        strict_channel_mode = (
+            bool(getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False))
+            and path not in EXEMPT_FROM_MANDATORY_CHANNEL
+        )
+
+        if channel_id and path not in EXEMPT_FROM_MANDATORY_CHANNEL:
+            try:
+                get_channel_aes_key(channel_id, client_fingerprint=client_fp)
+                consume_channel_operation(channel_id)
+            except EnvelopeSecurityError as exc:
+                return JsonResponse(
+                    {"error": {"code": exc.code, "message": exc.message}},
+                    status=exc.status_code,
+                )
 
         if enc_query_hdr:
             try:
@@ -114,11 +129,6 @@ class ApiPerimeterAndCryptoMiddleware:
                     {"error": {"code": exc.code, "message": exc.message}},
                     status=exc.status_code,
                 )
-
-        strict_channel_mode = (
-            bool(getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False))
-            and path not in EXEMPT_FROM_MANDATORY_CHANNEL
-        )
 
         if strict_channel_mode:
             if not channel_id:
