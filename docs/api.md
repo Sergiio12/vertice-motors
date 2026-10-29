@@ -21,8 +21,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 
 | Método y ruta | Descripción |
 | :--- | :--- |
-| `GET /api/v1/health/` | Comprobación de disponibilidad para balanceadores y Docker healthcheck. |
-| `GET /api/v1/config/public/` | Devuelve las secciones públicas publicadas (`visual_identity`, `homepage`, `content_pages`, `forms_flows`, `feature_flags`, `seo`, `regional`, `operational_public`). Si se invoca con `?preview=1` por un administrador con `config.view_admin` y MFA activo, entrega el borrador en curso. |
+| `GET /api/v1/health/` · `GET /api/v1/health/ready/` | Sondas de disponibilidad (*liveness*) y preparación profunda (*readiness*: base de datos + caché). |
+| `GET /api/v1/config/public/` | Devuelve las secciones públicas publicadas con soporte `ETag` / `If-None-Match` (`HTTP 304`). Con `?preview=1` por un administrador con `config.view_admin` y MFA activo, entrega el borrador en curso (`no-store`). |
 | `GET /api/v1/catalog/metadata/` | Categorías activas, marcas, modelos y definiciones de atributos dinámicos. |
 | `GET /api/v1/catalog/listings/` | Búsqueda paginada y filtrable (`q`, `category`, `brand`, `fuel_type`, `transmission`, `seller_type`, `province`, `min_price`, `max_price`, `min_year`, `max_mileage`, `featured`, `include_sold`, `ordering`, `page`). |
 | `GET /api/v1/catalog/listings/<slug>/` | Ficha técnica completa, galería fotográfica, etiquetas comerciales, atributos dinámicos y estado de disponibilidad. |
@@ -37,7 +37,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | :--- | :--- | :--- |
 | `POST /api/v1/auth/register/` | Público (`user_registration` activo) | Registro validado de cuenta `buyer` o `seller` (límite `auth_register`). |
 | `POST /api/v1/auth/login/` | Público | Inicio de sesión; indica `mfaRequired: true` cuando el rol exige segundo factor (límite `auth_login`). |
-| `POST /api/v1/auth/mfa/verify/` | Sesión pre-MFA | Verifica código TOTP de 6 dígitos y eleva la sesión a MFA verificada (límite `auth_mfa`). |
+| `POST /api/v1/auth/mfa/verify/` | Sesión pre-MFA | Verifica código TOTP de 6 dígitos o `backup_code` Argon2id de un solo uso y eleva la sesión a MFA verificada. |
+| `GET /api/v1/auth/mfa/backup-codes/` · `POST /api/v1/auth/mfa/backup-codes/regenerate/` | Autenticado (+ Reautenticación para regenerar) | Consulta recuento restante o emite 8 nuevos códigos MFA de emergencia de un solo uso. |
 | `POST /api/v1/auth/reauthenticate/` | Autenticado | Confirma contraseña (+ TOTP si aplica) para abrir ventana temporal de operaciones críticas. |
 | `POST /api/v1/auth/logout/` | Autenticado | Revoca la sesión actual y destruye la cookie de sesión. |
 | `PATCH /api/v1/auth/profile/` | Autenticado | Actualiza nombre, teléfono, ciudad, nombre comercial y preferencia de comunicaciones. |
@@ -50,13 +51,17 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `GET/PATCH /api/v1/seller/listings/<public_id>/` | Propietario o moderador | Edición controlada de anuncio propio. |
 | `POST /api/v1/seller/listings/<public_id>/transition/` | Según acción | Transiciones `submit_review`, `pause`, `resume`, `mark_sold`, `withdraw`, `approve`, `reject`. |
 | `POST /api/v1/seller/listings/<public_id>/images/` | Propietario + `upload_media` | Subida binaria verificada y recodificada con Pillow. |
-| `GET /api/v1/seller/inquiries/` | Autenticado | Bandeja de consultas recibidas por el vendedor. |
+| `GET /api/v1/seller/inquiries/` · `PATCH /api/v1/seller/inquiries/<pk>/` | Autenticado (propietario del anuncio) | Bandeja de consultas recibidas y respuesta bidireccional auditada (notifica al comprador y encola correo en Outbox). |
+| `POST /api/v1/seller/listings/import-csv/` · `GET /api/v1/seller/listings/export-csv/` | `marketplace.create_listings` | Importación y exportación masiva CSV de inventario con protección contra inyección de fórmulas y control de cuota. |
+| `GET/POST /api/v1/alerts/saved-searches/` · `DELETE /api/v1/alerts/saved-searches/<uuid>/` | Autenticado | Gestión de alertas de búsqueda guardadas para avisos automáticos ante nuevas unidades o bajadas de precio. |
+| `GET /api/v1/notifications/` · `POST /api/v1/notifications/<uuid>/read/` · `POST /api/v1/notifications/read-all/` | Autenticado | Centro de notificaciones en aplicación y marcado individual o masivo de lectura. |
 
 ## 4. Endpoints de administración y gobierno
 
 | Método y ruta | Permiso requerido (+ MFA) | Descripción |
 | :--- | :--- | :--- |
 | `GET /api/v1/admin/config/` | `config.view_admin` | Estado publicado, borrador en curso, metadatos de secciones autorizadas e historial de versiones. |
+| `GET /api/v1/admin/config/diff/` | `config.view_admin` | Comparación campo a campo entre el borrador en curso y la versión publicada vigente (filtrada a secciones autorizadas del rol). |
 | `PATCH /api/v1/admin/config/sections/<key>/` | Permiso específico de la sección | Valida y guarda cambios en borrador sobre una de las 14 áreas. |
 | `POST /api/v1/admin/config/publish/` | `config.publish` + Reautenticación | Publica el borrador actual generando nueva versión inmutable e invalidando caché. |
 | `POST /api/v1/admin/config/discard/` | `config.view_admin` | Descarta cambios no publicados restaurando el borrador al estado vigente. |
@@ -67,5 +72,6 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `GET/POST /api/v1/admin/cms/{pages,faqs}/` | `cms.manage_content` | Administración de páginas públicas y FAQs. |
 | `GET /api/v1/admin/users/` · `PATCH /api/v1/admin/users/<id>/` | `users.view_directory` / `users.manage_accounts` | Directorio y suspensión/cambio de rol (con reautenticación). |
 | `GET/POST /api/v1/admin/roles/` | `users.view_directory` / `users.manage_roles` | Consulta de roles y alta de roles personalizados. |
-| `GET /api/v1/admin/audit-logs/` | `audit.view_logs` | Consulta de eventos de auditoría sanitizados. |
+| `GET /api/v1/admin/analytics/overview/` | `config.view_admin` | Panel ejecutivo de métricas de inventario, demanda comercial, cola transaccional Outbox y estado de integridad criptográfica. |
+| `GET /api/v1/admin/audit-logs/` · `GET /api/v1/admin/audit-logs/verify-integrity/` | `audit.view_logs` | Consulta de eventos de auditoría sanitizados y verificación criptográfica SHA-256 de la cadena histórica completa. |
 | `GET/PUT /api/v1/admin/internal-legal-notice/` | `legal_internal.view_developer_liability_notice` / `edit_developer_liability_notice` | Lectura y actualización versionada del aviso interno reservado exclusivamente a administración autorizada. |

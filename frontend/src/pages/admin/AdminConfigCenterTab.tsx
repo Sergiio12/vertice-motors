@@ -42,6 +42,13 @@ interface AuditLogItem {
   created_at: string;
 }
 
+interface ConfigDiffChange {
+  section: string;
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
 export const AdminConfigCenterTab: React.FC = () => {
   const { enablePreviewMode, refreshPublicConfig } = usePlatform();
   const navigate = useNavigate();
@@ -51,6 +58,7 @@ export const AdminConfigCenterTab: React.FC = () => {
   const [sectionDraft, setSectionDraft] = useState<Record<string, unknown>>({});
   const [publishSummary, setPublishSummary] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [diffChanges, setDiffChanges] = useState<ConfigDiffChange[] | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => Promise<void>) | null>(null);
@@ -413,6 +421,16 @@ export const AdminConfigCenterTab: React.FC = () => {
 
           {hub.hasUnpublishedChanges && (
             <>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await apiRequest<{ changes: ConfigDiffChange[] }>("/api/v1/admin/config/diff/");
+                  setDiffChanges(res.changes);
+                }}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                <span>Comparar diferencias</span>
+              </button>
               <input
                 type="text"
                 aria-label="Resumen de publicación"
@@ -434,6 +452,41 @@ export const AdminConfigCenterTab: React.FC = () => {
           )}
         </div>
       </div>
+
+      {diffChanges && (
+        <section className="vm-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+            <strong>Diferencias borrador frente a versión publicada ({diffChanges.length})</strong>
+            <button type="button" onClick={() => setDiffChanges(null)} className="vm-btn vm-btn-ghost vm-btn-sm">
+              Cerrar comparación
+            </button>
+          </div>
+          {diffChanges.length === 0 ? (
+            <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>Sin cambios pendientes en sus secciones autorizadas.</p>
+          ) : (
+            <div style={{ display: "grid", gap: "8px" }}>
+              {diffChanges.map((ch) => (
+                <div
+                  key={`${ch.section}.${ch.field}`}
+                  style={{
+                    fontSize: "0.875rem",
+                    paddingBottom: "8px",
+                    borderBottom: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <code className="vm-mono" style={{ fontWeight: 700 }}>
+                    {ch.section}.{ch.field}
+                  </code>
+                  : <span className="vm-mono">{JSON.stringify(ch.before)}</span> {"->"}{" "}
+                  <strong className="vm-mono" style={{ color: "var(--vm-accent-ink)" }}>
+                    {JSON.stringify(ch.after)}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {feedback && (
         <div role="alert" className={`vm-alert ${feedback.ok ? "vm-alert-success" : "vm-alert-error"}`}>

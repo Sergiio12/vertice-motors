@@ -11,12 +11,15 @@ from apps.catalog.models import (
     Brand,
     DynamicAttributeDefinition,
     ListingImage,
+    ListingPriceHistory,
     VehicleCategory,
     VehicleListing,
     VehicleModel,
 )
 from apps.cms.models import FaqItem, PublicPage
 from apps.legal_internal.models import DeveloperLiabilityNotice
+from apps.notifications.models import InAppNotification, SavedSearchAlert
+from apps.platform_config.defaults import get_default_config_copy
 from apps.platform_config.services import get_or_bootstrap_state
 
 
@@ -49,8 +52,23 @@ class Command(BaseCommand):
                 },
             )
 
-        # 2. Estado de configuración centralizada y aviso interno restringido
-        get_or_bootstrap_state()
+        # 2. Estado de configuración centralizada (hidratando nuevas claves sin pisar personalización) y aviso interno
+        cfg_state = get_or_bootstrap_state()
+        defaults = get_default_config_copy()
+        state_dirty = False
+        for sec_key, sec_defaults in defaults.items():
+            for payload in (cfg_state.published_config, cfg_state.draft_config):
+                if sec_key not in payload or not isinstance(payload[sec_key], dict):
+                    payload[sec_key] = dict(sec_defaults)
+                    state_dirty = True
+                else:
+                    for fk, fv in sec_defaults.items():
+                        if fk not in payload[sec_key]:
+                            payload[sec_key][fk] = fv
+                            state_dirty = True
+        if state_dirty:
+            cfg_state.save(update_fields=["published_config", "draft_config", "updated_at"])
+
         DeveloperLiabilityNotice.get_or_bootstrap()
 
         # 3. Categorías base y atributos técnicos dinámicos
@@ -558,3 +576,34 @@ class Command(BaseCommand):
                         height=1000,
                         display_order=idx,
                     )
+
+            if not listing.price_history.exists() and slug == "porsche-911-carrera-gts-2024":
+                ListingPriceHistory.objects.create(
+                    listing=listing,
+                    previous_price_eur=174500,
+                    new_price_eur=listing.price_eur,
+                    changed_by=seller,
+                )
+
+        buyer = users_by_role["buyer"]
+        SavedSearchAlert.objects.get_or_create(
+            user=buyer,
+            name="Deportivos y eléctricos Madrid",
+            defaults={
+                "category_slug": "coches",
+                "province": "Madrid",
+                "max_price": 180000,
+                "frequency": "instant",
+                "matches_count": 2,
+                "is_active": True,
+            },
+        )
+        if not InAppNotification.objects.filter(recipient=buyer).exists():
+            InAppNotification.objects.create(
+                recipient=buyer,
+                category="price_drop",
+                title="Bajada de precio: Porsche 911 Carrera GTS Coupé PDK",
+                body="Ajuste verificado de 174.500 € a 168.900 € (-5.600 €).",
+                action_url="/vehiculo/porsche-911-carrera-gts-2024",
+            )
+

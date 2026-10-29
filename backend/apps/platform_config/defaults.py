@@ -258,6 +258,8 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "seller_contact": True,
         "featured_vehicles": True,
         "notifications_center": True,
+        "saved_search_alerts": True,
+        "transfer_cost_calculator": True,
         "promotional_banners": True,
     },
     "communications": {
@@ -302,6 +304,19 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "timezone_display": "Europe/Madrid",
         "default_phone_prefix": "+34",
         "market_country": "ES",
+        "dgt_transfer_fee_eur": 55,
+        "transfer_tax_rates_by_region": {
+            "Madrid": 4.0,
+            "Andalucía": 4.0,
+            "Cataluña": 5.0,
+            "Comunidad Valenciana": 6.0,
+            "Extremadura": 6.0,
+            "Galicia": 8.0,
+            "País Vasco": 4.0,
+            "Castilla y León": 5.0,
+            "Canarias": 5.5,
+            "Otras comunidades": 5.0,
+        },
     },
     "operational": {
         "maintenance_banner_active": False,

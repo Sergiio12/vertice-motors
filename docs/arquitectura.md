@@ -8,21 +8,23 @@
 
 ## 2. Estructura modular del Backend (`backend/`)
 
-- `vertice_config/`: configuración central Django, cabeceras de seguridad HTTP (`SecurityHeadersMiddleware`), manejador unificado de excepciones sin trazas internas (`exceptions.py`), endpoints dinámicos `/robots.txt` y `/sitemap.xml` sincronizados con la configuración SEO publicada.
-- `apps/audit/`: bitácora inmutable `AuditEvent` con sanitización recursiva de campos sensibles (`password`, `secret`, `token`, `cookie`, `mfa`).
+- `vertice_config/`: configuración central Django, cabeceras de seguridad HTTP (`SecurityHeadersMiddleware`), manejador unificado de excepciones sin trazas internas (`exceptions.py`), sondas operativas (`/api/v1/health/` y `/api/v1/health/ready/` con comprobación en vivo de base de datos y caché) y endpoints dinámicos `/robots.txt` y `/sitemap.xml` sincronizados con la configuración SEO publicada.
+- `apps/audit/`: bitácora inmutable `AuditEvent` con sanitización recursiva de campos sensibles y **cadena criptográfica SHA-256 a prueba de manipulaciones** (`previous_hash` + `integrity_hash`, verificable bajo demanda mediante `verify_audit_chain_integrity()`).
 - `apps/accounts/`:
-  - Modelo `User` con identificador público UUID (`public_id`), Argon2id como algoritmo primario de contraseñas, estado de cuenta (`active`, `suspended`, `deleted`), verificación de correo y MFA TOTP (`pyotp`).
-  - Modelo `Role` con jerarquía numérica y matriz de permisos granulares, permitiendo tanto los 5 roles base como la creación de roles personalizados acotados.
+  - Modelo `User` con identificador público UUID (`public_id`), Argon2id como algoritmo primario de contraseñas, estado de cuenta (`active`, `suspended`, `deleted`), verificación de correo, MFA TOTP (`pyotp`) y **códigos MFA de respaldo de un solo uso** (`MfaBackupCode`, almacenados exclusivamente como hashes Argon2id).
+  - Modelo `RoleDefinition` con jerarquía numérica y matriz de permisos granulares, permitiendo tanto los 5 roles base como la creación de roles personalizados acotados.
   - Modelo `UserSession` vinculado a la sesión HTTP para listar dispositivos activos y revocar sesiones de inmediato (`ActiveSessionEnforcementMiddleware`).
 - `apps/platform_config/`:
-  - `PlatformConfigState` mantiene simultáneamente `published_data`, `draft_data` y `published_version`.
+  - `PlatformConfigState` mantiene simultáneamente `published_config`, `draft_config` y `published_version`, exponiendo un motor de comparación estructural (`compute_config_diff`) y negociación HTTP condicional `ETag` / `304 Not Modified`.
   - `PlatformConfigVersion` conserva instantáneas completas inmutables por cada publicación o reversión.
-  - `validators.py` ejecuta validaciones de esquema, cálculo matemático de luminancia relativa WCAG 2.2 AA para colores personalizados, bloqueo de HTML/JavaScript/URLs `javascript:` y coherencia de dependencias entre módulos (`feature_flags`).
+  - `validators.py` ejecuta validaciones de esquema, cálculo matemático de luminancia relativa WCAG 2.2 AA para colores personalizados, bloqueo de HTML/JavaScript/URLs `javascript:`, tipos autonómicos de ITP y coherencia de dependencias entre módulos (`feature_flags`).
 - `apps/catalog/`:
   - `VehicleCategory`, `Brand`, `VehicleModel` y `DynamicAttributeDefinition` permiten incorporar categorías (p. ej., furgonetas, clásicos, quads), marcas y campos técnicos específicos (`number`, `text`, `boolean`, `select`) sin migraciones de base de datos.
-  - `VehicleListing` implementa máquina de estados explícita (`draft`, `pending_moderation`, `published`, `paused`, `sold`, `rejected`, `withdrawn`), control de propiedad a nivel de objeto, subida validada y recodificada de imágenes (`VehicleImage`), favoritos (`Favorite`) y solicitudes de contacto (`SellerInquiry`).
+  - `VehicleListing` implementa máquina de estados explícita, índices compuestos de lectura, precarga `Prefetch(..., to_attr="prefetched_images")` con presupuesto O(1) de consultas SQL (`<= 8` queries para páginas completas), trazabilidad histórica de precios (`ListingPriceHistory`), importación/exportación masiva CSV para profesionales con neutralización de fórmulas (`=`, `+`, `-`, `@`) y consultas bidireccionales (`SellerContactRequest`).
+- `apps/notifications/`:
+  - `SavedSearchAlert` (alertas de búsqueda guardadas por compradores con evaluación automática al aprobar anuncios o bajar precios), `InAppNotification` (centro de notificaciones en aplicación) y `OutboxEvent` (patrón **Transactional Outbox** procesado por el comando `python manage.py process_outbox` con reintentos exponenciales, dead-letter queue y entrega opcional de webhooks firmados `HMAC-SHA256` con validación anti-SSRF).
 - `apps/cms/`: páginas informativas y legales públicas del operador (`PublicPage`) y preguntas frecuentes (`FaqItem`).
-- `apps/legal_internal/`: entidad independiente `InternalLegalNotice` e historial `InternalLegalNoticeVersion`, protegidos en servidor mediante `legal_internal.view_developer_liability_notice` y `legal_internal.edit_developer_liability_notice`.
+- `apps/legal_internal/`: entidad independiente `DeveloperLiabilityNotice` e historial `DeveloperLiabilityNoticeVersion`, protegidos en servidor mediante `legal_internal.view_developer_liability_notice` y `legal_internal.edit_developer_liability_notice`.
 
 ## 3. Estructura modular del Frontend (`frontend/src/`)
 

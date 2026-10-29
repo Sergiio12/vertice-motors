@@ -66,6 +66,7 @@ jobs:
           POSTGRES_PORT: "5432"
         run: |
           python manage.py check
+          python manage.py makemigrations --check --dry-run
           pytest
 
   frontend-quality-and-secops:

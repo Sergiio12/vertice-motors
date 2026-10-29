@@ -1,7 +1,11 @@
 """Endpoints públicos y administrativos del sistema centralizado de configuración."""
 from __future__ import annotations
 
+import hashlib
+import json
+
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import HttpResponseNotModified
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -16,10 +20,12 @@ from apps.audit.services import record_audit_event
 from apps.platform_config.defaults import SECTION_METADATA
 from apps.platform_config.services import (
     build_public_payload,
+    compute_config_diff,
     deep_merge_with_defaults,
     discard_draft,
     get_or_bootstrap_state,
     publish_current_draft,
+    resolve_config_target,
     rollback_published_version,
     save_draft_section,
 )
@@ -52,6 +58,17 @@ class PublicPlatformConfigView(APIView):
                 )
 
         payload = build_public_payload(use_draft=use_draft)
+        if not use_draft:
+            canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            etag = f'"vm-cfg-{hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]}"'
+            if request.META.get("HTTP_IF_NONE_MATCH") == etag:
+                not_mod = HttpResponseNotModified()
+                not_mod["ETag"] = etag
+                return not_mod
+            resp = Response(payload)
+            resp["ETag"] = etag
+            return resp
+
         return Response(payload)
 
 
@@ -311,5 +328,38 @@ class AdminConfigRollbackView(APIView):
             {
                 "rolledBack": True,
                 "publishedVersion": state.published_version,
+            }
+        )
+
+
+class AdminConfigDiffView(APIView):
+    permission_classes = [make_permission_class("config.view_admin")]
+
+    def get(self, request):
+        from_spec = str(request.query_params.get("from", "published")).strip()
+        to_spec = str(request.query_params.get("to", "draft")).strip()
+        state = get_or_bootstrap_state()
+
+        try:
+            source_a = resolve_config_target(state, from_spec)
+            source_b = resolve_config_target(state, to_spec)
+        except ValueError as exc:
+            return Response(
+                {"error": {"code": "invalid_diff_target", "message": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        allowed_sections = {
+            sec_key
+            for sec_key, meta in SECTION_METADATA.items()
+            if request.user.has_platform_perm(meta["permission"])
+        }
+        changes = compute_config_diff(source_a, source_b, allowed_sections=allowed_sections)
+        return Response(
+            {
+                "from": from_spec,
+                "to": to_spec,
+                "totalChanges": len(changes),
+                "changes": changes,
             }
         )

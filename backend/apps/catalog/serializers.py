@@ -7,6 +7,7 @@ from apps.catalog.models import (
     Brand,
     DynamicAttributeDefinition,
     ListingImage,
+    ListingPriceHistory,
     SellerContactRequest,
     VehicleCategory,
     VehicleListing,
@@ -76,6 +77,12 @@ class ListingImageSerializer(serializers.ModelSerializer):
         fields = ["id", "image_url", "alt_text", "width", "height", "display_order"]
 
 
+class ListingPriceHistorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ListingPriceHistory
+        fields = ["previous_price_eur", "new_price_eur", "created_at"]
+
+
 class PublicSellerSummarySerializer(serializers.Serializer):
     display_name = serializers.SerializerMethodField()
     seller_type = serializers.CharField()
@@ -128,9 +135,9 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
         ]
 
     def get_primary_image(self, obj: VehicleListing) -> str:
-        first_img = obj.images.first()
-        if first_img:
-            return first_img.image_url
+        imgs = list(obj.images.all())
+        if imgs:
+            return imgs[0].image_url
         return obj.cover_image_url or "/media/vehicles/porsche-911-gt.jpg"
 
     def get_is_favorited(self, obj: VehicleListing) -> bool:
@@ -140,6 +147,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
 
 class VehicleListingDetailSerializer(VehicleListingListSerializer):
     images = ListingImageSerializer(many=True, read_only=True)
+    price_history = ListingPriceHistorySerializer(many=True, read_only=True)
     seller = PublicSellerSummarySerializer(source="owner", read_only=True)
     is_owner = serializers.SerializerMethodField()
     moderation_notes = serializers.SerializerMethodField()
@@ -149,6 +157,7 @@ class VehicleListingDetailSerializer(VehicleListingListSerializer):
             "color",
             "description",
             "images",
+            "price_history",
             "seller",
             "is_owner",
             "moderation_notes",
@@ -278,6 +287,8 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
             "sender_phone",
             "topic",
             "message",
+            "reply_message",
+            "replied_at",
             "status",
             "created_at",
         ]

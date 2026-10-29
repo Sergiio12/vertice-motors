@@ -197,3 +197,51 @@ def rollback_published_version(*, actor, target_version_number: int) -> Platform
         )
         invalidate_config_cache()
         return state
+
+
+def resolve_config_target(state: PlatformConfigState, spec: str) -> dict[str, dict[str, Any]]:
+    normalized = str(spec or "published").strip().lower()
+    if normalized == "published":
+        return deep_merge_with_defaults(state.published_config)
+    if normalized == "draft":
+        return deep_merge_with_defaults(state.draft_config)
+    if normalized.startswith("v"):
+        normalized = normalized[1:]
+    try:
+        ver_num = int(normalized)
+    except ValueError as exc:
+        raise ValueError("Especificador de versión inválido (use 'published', 'draft' o un número de versión).") from exc
+
+    ver_obj = state.versions.filter(version_number=ver_num).first()
+    if ver_obj is None:
+        raise ValueError(f"La versión v{ver_num} no existe.")
+    return deep_merge_with_defaults(ver_obj.snapshot)
+
+
+def compute_config_diff(
+    source_a: dict[str, dict[str, Any]],
+    source_b: dict[str, dict[str, Any]],
+    *,
+    allowed_sections: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    changes: list[dict[str, Any]] = []
+    for sec_key, meta in sorted(SECTION_METADATA.items(), key=lambda x: x[1]["order"]):
+        if allowed_sections is not None and sec_key not in allowed_sections:
+            continue
+        sec_a = source_a.get(sec_key, {})
+        sec_b = source_b.get(sec_key, {})
+        all_keys = sorted(set(sec_a.keys()) | set(sec_b.keys()))
+        for field in all_keys:
+            val_a = sec_a.get(field)
+            val_b = sec_b.get(field)
+            if val_a != val_b:
+                changes.append(
+                    {
+                        "section": sec_key,
+                        "sectionTitle": meta["title"],
+                        "field": field,
+                        "before": val_a,
+                        "after": val_b,
+                    }
+                )
+    return changes

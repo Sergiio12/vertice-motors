@@ -5,6 +5,7 @@ import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
+import { TransferCostCalculator } from "../components/TransferCostCalculator";
 import type { VehicleListing } from "../types/domain";
 
 export const VehicleDetailPage: React.FC = () => {
@@ -291,6 +292,44 @@ export const VehicleDetailPage: React.FC = () => {
               {vehicle.description}
             </p>
           </section>
+
+          {vehicle.price_history && vehicle.price_history.length > 0 && (
+            <section className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
+              <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>Evolución verificada de precio</h2>
+              <div style={{ display: "grid", gap: "10px", marginTop: "12px" }}>
+                {vehicle.price_history.map((entry, idx) => (
+                  <div
+                    key={`${entry.created_at}-${idx}`}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      paddingBottom: "8px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <span className="vm-mono">
+                      {formatPrice(entry.previous_price_eur)} →{" "}
+                      <strong style={{ color: "var(--vm-accent-ink)" }}>
+                        {formatPrice(entry.new_price_eur)}
+                      </strong>
+                    </span>
+                    <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                      {new Date(entry.created_at).toLocaleDateString("es-ES")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <TransferCostCalculator
+            priceEur={vehicle.price_eur}
+            sellerType={vehicle.seller?.seller_type}
+            defaultRegion={vehicle.province}
+          />
         </div>
 
         {/* Columna comercial: Precio, estado, vendedor y contacto */}

@@ -8,10 +8,10 @@
 
 | Capa | Tecnología verificada | Responsabilidad |
 | :--- | :--- | :--- |
-| **Frontend** | React 19 + TypeScript 5.8 + Vite 8 | Showroom público, catálogo filtrable, comparador, portal de compradores/vendedores y consola administrativa independiente basada en tokens CSS dinámicos y fuentes autoalojadas (`@fontsource`). |
-| **Backend API** | Python 3.11 + Django 5.2 + Django REST Framework 3.18 | Lógica de negocio, RBAC jerárquico, MFA TOTP obligatorio para administración, reautenticación de operaciones críticas, motor versionado de configuración (`borrador -> vista previa -> publicación -> reversión`), esquema extensible de catálogo y auditoría. |
-| **Persistencia** | PostgreSQL 16 (producción / CI) · SQLite 3 (entorno local sin demonio PostgreSQL) | Almacenamiento relacional transaccional + atributos dinámicos validados en JSON. |
-| **Infraestructura** | Docker Compose + Gunicorn + Nginx sin privilegios + GitHub Actions | Contenedores endurecidos sin ejecución `root`, red interna aislada para base de datos, cabeceras CSP/HSTS y pipeline CI/SecOps automatizado. |
+| **Frontend** | React 19 + TypeScript 5.8 + Vite 8 | Showroom público, catálogo filtrable con alertas guardadas, ficha con historial de precios y calculadora autonómica ITP+DGT, comparador, centro de notificaciones, portal de vendedores (importación/exportación CSV y respuestas bidireccionales) y consola administrativa independiente con analítica ejecutiva y comparador de configuración. |
+| **Backend API & Worker** | Python 3.11 + Django 5.2 + Django REST Framework 3.18 | Lógica de negocio, RBAC jerárquico, MFA TOTP + códigos de respaldo Argon2id de un solo uso, reautenticación step-up, motor versionado de configuración (`borrador -> diff -> vista previa -> publicación -> reversión`) con `ETag`/`304`, cola transaccional `OutboxEvent` (`process_outbox`), webhooks firmados HMAC-SHA256 con protección anti-SSRF y cadena criptográfica de auditoría SHA-256. |
+| **Persistencia** | PostgreSQL 16 (producción / CI) · SQLite 3 (entorno local sin demonio PostgreSQL) | Almacenamiento relacional transaccional con índices compuestos de lectura O(1), historial de precios y atributos dinámicos validados en JSON. |
+| **Infraestructura** | Docker Compose (`db`, `api`, `worker`, `web`) + Gunicorn + Nginx sin privilegios + GitHub Actions | Contenedores endurecidos sin ejecución `root`, worker asíncrono escalable horizontalmente, sonda `/api/v1/health/ready/`, red interna aislada para base de datos, cabeceras CSP/HSTS y pipeline CI/SecOps automatizado. |
 
 ---
 

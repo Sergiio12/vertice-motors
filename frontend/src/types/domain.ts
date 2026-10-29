@@ -106,6 +106,8 @@ export interface PublicConfigPayload {
       timezone_display: string;
       default_phone_prefix: string;
       market_country: string;
+      dgt_transfer_fee_eur?: number;
+      transfer_tax_rates_by_region?: Record<string, number>;
     };
     operational_public: {
       maintenance_banner_active: boolean;
@@ -194,6 +196,12 @@ export interface ListingImage {
   display_order: number;
 }
 
+export interface ListingPriceHistoryItem {
+  previous_price_eur: number;
+  new_price_eur: number;
+  created_at: string;
+}
+
 export interface VehicleListing {
   public_id: string;
   slug: string;
@@ -217,6 +225,7 @@ export interface VehicleListing {
   dynamic_attributes: Record<string, string | number | boolean>;
   primary_image: string;
   images?: ListingImage[];
+  price_history?: ListingPriceHistoryItem[];
   is_featured: boolean;
   status: string;
   is_favorited: boolean;

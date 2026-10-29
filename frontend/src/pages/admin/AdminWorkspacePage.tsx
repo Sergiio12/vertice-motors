@@ -6,6 +6,7 @@ import { usePlatform } from "../../context/PlatformContext";
 import type { FaqItem, PublicPageData, UserProfile, VehicleListing } from "../../types/domain";
 import { AdminConfigCenterTab } from "./AdminConfigCenterTab";
 import { AdminInternalNoticeTab } from "./AdminInternalNoticeTab";
+import { AdminAnalyticsTab } from "./AdminAnalyticsTab";
 import { ReauthModal } from "../../components/ReauthModal";
 
 interface RoleItem {
@@ -264,6 +265,15 @@ export const AdminWorkspacePage: React.FC = () => {
             Configuración (14 áreas)
           </button>
         )}
+        {canConfig && (
+          <button
+            type="button"
+            className={`vm-btn vm-btn-sm ${activeTab === "analytics" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onClick={() => setTab("analytics")}
+          >
+            Métricas y escalabilidad
+          </button>
+        )}
         {canModerate && (
           <button
             type="button"
@@ -314,6 +324,7 @@ export const AdminWorkspacePage: React.FC = () => {
       </nav>
 
       {activeTab === "config" && canConfig && <AdminConfigCenterTab />}
+      {activeTab === "analytics" && canConfig && <AdminAnalyticsTab />}
 
       {activeTab === "moderation" && canModerate && (
         <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>

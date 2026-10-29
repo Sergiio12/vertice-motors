@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { LogOut, Plus, Upload } from "lucide-react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Download, LogOut, Plus, Upload } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
 import type { VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
+import { ReauthModal } from "../components/ReauthModal";
 
 interface InquiryItem {
   id: number;
@@ -16,8 +17,34 @@ interface InquiryItem {
   sender_phone: string;
   topic: string;
   message: string;
+  reply_message?: string;
+  replied_at?: string | null;
   status: string;
   created_at: string;
+}
+
+interface NotificationItem {
+  public_id: string;
+  category: string;
+  title: string;
+  body: string;
+  action_url: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+interface SavedAlertItem {
+  public_id: string;
+  name: string;
+  category_slug: string;
+  brand_slug: string;
+  fuel_type: string;
+  province: string;
+  max_price: number | null;
+  min_year: number | null;
+  frequency: string;
+  matches_count: number;
+  is_active: boolean;
 }
 
 interface SessionItem {
@@ -30,20 +57,34 @@ interface SessionItem {
   is_current: boolean;
 }
 
+type PortalTab = "listings" | "inquiries" | "favorites" | "notifications" | "security";
+
 export const AccountPortalPage: React.FC = () => {
   const { user, loading, logout, refreshSession, hasPerm } = useAuth();
-  const { config, metadata, formatPrice } = usePlatform();
+  const { config, metadata, formatPrice, isFeatureEnabled } = usePlatform();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const canSell = hasPerm("marketplace.create_listings");
-  const [activeTab, setActiveTab] = useState<"listings" | "inquiries" | "favorites" | "security">(
-    canSell ? "listings" : "favorites"
-  );
+  const defaultTab: PortalTab = canSell ? "listings" : "favorites";
+  const tabParam = searchParams.get("tab") as PortalTab | null;
+  const activeTab: PortalTab =
+    tabParam && ["listings", "inquiries", "favorites", "notifications", "security"].includes(tabParam)
+      ? tabParam
+      : defaultTab;
+
+  const setActiveTab = (next: PortalTab) => setSearchParams({ tab: next });
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [savedAlerts, setSavedAlerts] = useState<SavedAlertItem[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [reauthOpen, setReauthOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Creación de nuevo anuncio
@@ -76,27 +117,31 @@ export const AccountPortalPage: React.FC = () => {
       setFullName(user.full_name);
       setPhone(user.phone);
       setUserCity(user.city);
-      setActiveTab(user.permissions.includes("marketplace.create_listings") ? "listings" : "favorites");
     }
   }, [user]);
 
   const loadAllPortalData = useCallback(async () => {
     if (!user) return;
     try {
-      const [favRes, sessRes] = await Promise.all([
+      const [favRes, sessRes, notifRes, alertRes] = await Promise.all([
         apiRequest<{ results: VehicleListing[] }>("/api/v1/favorites/"),
         apiRequest<{ sessions: SessionItem[] }>("/api/v1/auth/sessions/"),
+        apiRequest<{ unread_count?: number; results?: NotificationItem[] }>("/api/v1/notifications/"),
+        apiRequest<{ results?: SavedAlertItem[] }>("/api/v1/alerts/saved-searches/"),
       ]);
-      setFavorites(favRes.results);
-      setSessions(sessRes.sessions);
+      setFavorites(favRes.results ?? []);
+      setSessions(sessRes.sessions ?? []);
+      setNotifications(notifRes.results ?? []);
+      setUnreadCount(notifRes.unread_count ?? 0);
+      setSavedAlerts(alertRes.results ?? []);
 
       if (user.permissions.includes("marketplace.create_listings")) {
         const [listRes, inqRes] = await Promise.all([
           apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/"),
           apiRequest<{ results: InquiryItem[] }>("/api/v1/seller/inquiries/"),
         ]);
-        setMyListings(listRes.results);
-        setInquiries(inqRes.results);
+        setMyListings(listRes.results ?? []);
+        setInquiries(inqRes.results ?? []);
       }
     } catch {
       // Silenciado ante expiración
@@ -247,8 +292,76 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const handleImportCsv = async (file: File) => {
+    setFeedback(null);
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await apiRequest<{ imported_count: number }>("/api/v1/seller/listings/import-csv/", {
+        method: "POST",
+        body: fd,
+        isFormData: true,
+      });
+      await loadAllPortalData();
+      setFeedback({ ok: true, text: `Importación completada: ${res.imported_count} vehículos creados en borrador.` });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "Error al importar inventario CSV.",
+      });
+    }
+  };
+
+  const handleSendInquiryReply = async (inqId: number) => {
+    const msg = (replyDrafts[inqId] ?? "").trim();
+    if (!msg) return;
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/v1/seller/inquiries/${inqId}/`, {
+        method: "PATCH",
+        body: { reply_message: msg },
+      });
+      setReplyDrafts((prev) => ({ ...prev, [inqId]: "" }));
+      await loadAllPortalData();
+      setFeedback({ ok: true, text: "Respuesta registrada y enviada al interesado." });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "No se pudo responder." });
+    }
+  };
+
+  const handleRegenerateBackupCodes = async () => {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ backup_codes: string[] }>("/api/v1/auth/mfa/backup-codes/regenerate/", {
+        method: "POST",
+        body: {},
+      });
+      setBackupCodes(res.backup_codes);
+      setFeedback({
+        ok: true,
+        text: "Nuevos códigos MFA de respaldo generados. Guárdelos en un gestor seguro; solo se muestran una vez.",
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setReauthOpen(true);
+        return;
+      }
+      setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "Error al generar códigos." });
+    }
+  };
+
   return (
     <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
+      <ReauthModal
+        open={reauthOpen}
+        onClose={() => setReauthOpen(false)}
+        onVerified={() => {
+          setReauthOpen(false);
+          void handleRegenerateBackupCodes();
+        }}
+        reason="Confirme su identidad antes de emitir códigos MFA de respaldo de un solo uso."
+      />
+
       <div
         style={{
           display: "flex",
@@ -312,6 +425,15 @@ export const AccountPortalPage: React.FC = () => {
         >
           Favoritos ({favorites.length})
         </button>
+        {isFeatureEnabled("notifications_center") && (
+          <button
+            type="button"
+            className={`vm-btn vm-btn-sm ${activeTab === "notifications" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onClick={() => setActiveTab("notifications")}
+          >
+            Notificaciones y alertas ({unreadCount})
+          </button>
+        )}
         <button
           type="button"
           className={`vm-btn vm-btn-sm ${activeTab === "security" ? "vm-btn-primary" : "vm-btn-secondary"}`}
@@ -323,16 +445,47 @@ export const AccountPortalPage: React.FC = () => {
 
       {activeTab === "listings" && canSell && (
         <section>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              marginBottom: "20px",
+            }}
+          >
             <h2 style={{ margin: 0 }}>Gestión de mis vehículos</h2>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
-              className="vm-btn vm-btn-primary vm-btn-sm"
-            >
-              <Plus size={16} aria-hidden="true" />
-              <span>{showCreateForm ? "Cerrar formulario" : "Nuevo anuncio"}</span>
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+              <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
+                <Upload size={15} aria-hidden="true" />
+                <span>Importar CSV</span>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleImportCsv(f);
+                  }}
+                />
+              </label>
+              <a
+                href="/api/v1/seller/listings/export-csv/"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>Exportar CSV</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((v) => !v)}
+                className="vm-btn vm-btn-primary vm-btn-sm"
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>{showCreateForm ? "Cerrar formulario" : "Nuevo anuncio"}</span>
+              </button>
+            </div>
           </div>
 
           {showCreateForm && (
@@ -699,21 +852,196 @@ export const AccountPortalPage: React.FC = () => {
           ) : (
             <div style={{ display: "grid", gap: "14px" }}>
               {inquiries.map((inq) => (
-                <div key={inq.id} className="vm-panel">
-                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                <div key={inq.id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
                     <strong>{inq.listing_title}</strong>
-                    <span className="vm-badge">{inq.topic}</span>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <span className="vm-badge">{inq.topic}</span>
+                      <span className="vm-badge vm-badge-accent">{inq.status}</span>
+                    </div>
                   </div>
-                  <p style={{ marginBottom: "8px" }}>{inq.message}</p>
+                  <p style={{ margin: 0 }}>{inq.message}</p>
                   <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
                     Remitente: {inq.sender_name} · {inq.sender_email}{" "}
                     {inq.sender_phone ? `· ${inq.sender_phone}` : ""}
                   </div>
+
+                  {inq.reply_message ? (
+                    <div
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        fontSize: "0.9rem",
+                      }}
+                    >
+                      <strong>Respuesta enviada:</strong> {inq.reply_message}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                      <input
+                        type="text"
+                        aria-label={`Responder consulta de ${inq.sender_name}`}
+                        placeholder="Escribir respuesta oficial al interesado..."
+                        className="vm-input"
+                        style={{ flex: 1, minWidth: "220px" }}
+                        value={replyDrafts[inq.id] ?? ""}
+                        onChange={(e) => setReplyDrafts({ ...replyDrafts, [inq.id]: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSendInquiryReply(inq.id)}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                      >
+                        Enviar respuesta
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
         </section>
+      )}
+
+      {activeTab === "notifications" && (
+        <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+          <section className="vm-panel">
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                marginBottom: "14px",
+              }}
+            >
+              <h2 style={{ margin: 0 }}>Centro de notificaciones</h2>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={async () => {
+                    await apiRequest("/api/v1/notifications/read-all/", { method: "POST", body: {} });
+                    await loadAllPortalData();
+                  }}
+                >
+                  Marcar todas como leídas
+                </button>
+              )}
+            </div>
+
+            {notifications.length === 0 ? (
+              <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                No tiene notificaciones registradas en este momento.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "12px" }}>
+                {notifications.map((n) => (
+                  <div
+                    key={n.public_id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      paddingBottom: "12px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <strong>{n.title}</strong>
+                        {!n.is_read && <span className="vm-badge vm-badge-accent">Nueva</span>}
+                      </div>
+                      <p style={{ margin: "4px 0 0", fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+                        {n.body}
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      {n.action_url && (
+                        <Link to={n.action_url} className="vm-btn vm-btn-secondary vm-btn-sm">
+                          Ver vehículo
+                        </Link>
+                      )}
+                      {!n.is_read && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          onClick={async () => {
+                            await apiRequest(`/api/v1/notifications/${n.public_id}/read/`, {
+                              method: "POST",
+                              body: {},
+                            });
+                            await loadAllPortalData();
+                          }}
+                        >
+                          Marcar leída
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="vm-panel">
+            <h2 style={{ marginTop: 0 }}>Alertas de búsqueda guardadas</h2>
+            {savedAlerts.length === 0 ? (
+              <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                Guarde criterios desde el catálogo para recibir avisos automáticos ante nuevas unidades o bajadas de precio.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "12px" }}>
+                {savedAlerts.map((al) => (
+                  <div
+                    key={al.public_id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      paddingBottom: "12px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div>
+                      <strong>{al.name}</strong>
+                      <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                        {[
+                          al.category_slug,
+                          al.brand_slug,
+                          al.fuel_type,
+                          al.province,
+                          al.max_price ? `<= ${formatPrice(al.max_price)}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Todo el inventario"}{" "}
+                        · Coincidencias: <span className="vm-mono">{al.matches_count}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/v1/alerts/saved-searches/${al.public_id}/`, {
+                          method: "DELETE",
+                        });
+                        await loadAllPortalData();
+                      }}
+                    >
+                      Eliminar alerta
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {activeTab === "favorites" && (
@@ -823,6 +1151,42 @@ export const AccountPortalPage: React.FC = () => {
               ))}
             </div>
           </section>
+
+          {(user.requires_mfa || user.mfa_enabled) && (
+            <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+              <h2 style={{ margin: 0 }}>Códigos MFA de respaldo de un solo uso</h2>
+              <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", margin: 0 }}>
+                Genere 8 códigos de emergencia cifrados con Argon2id en servidor para acceder si pierde su dispositivo autenticador.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => void handleRegenerateBackupCodes()}
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                >
+                  Generar nuevos códigos de respaldo
+                </button>
+              </div>
+              {backupCodes.length > 0 && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                    gap: "8px",
+                    padding: "12px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                  }}
+                >
+                  {backupCodes.map((c) => (
+                    <code key={c} className="vm-mono" style={{ fontWeight: 700 }}>
+                      {c}
+                    </code>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           <form onSubmit={handleDeleteAccount} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
             <h2 style={{ marginTop: 0, color: "var(--vm-status-danger)" }}>Eliminación de cuenta</h2>

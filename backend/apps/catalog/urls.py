@@ -9,6 +9,8 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/contact/", views.PublicContactSellerView.as_view(), name="catalog-listing-contact"),
     path("favorites/", views.FavoriteListToggleView.as_view(), name="favorites-list-toggle"),
     path("seller/listings/", views.SellerListingListCreateView.as_view(), name="seller-listings"),
+    path("seller/listings/import-csv/", views.SellerListingCsvImportView.as_view(), name="seller-listings-import-csv"),
+    path("seller/listings/export-csv/", views.SellerListingCsvExportView.as_view(), name="seller-listings-export-csv"),
     path("seller/listings/<uuid:public_id>/", views.SellerListingDetailView.as_view(), name="seller-listing-detail"),
     path("seller/listings/<uuid:public_id>/transition/", views.SellerListingTransitionView.as_view(), name="seller-listing-transition"),
     path("seller/listings/<uuid:public_id>/images/", views.SellerListingImageUploadView.as_view(), name="seller-listing-images"),
@@ -21,4 +23,5 @@ urlpatterns = [
     path("admin/catalog/brands/", views.AdminBrandManageView.as_view(), name="admin-catalog-brands"),
     path("admin/catalog/attributes/", views.AdminDynamicAttributeManageView.as_view(), name="admin-catalog-attributes"),
     path("admin/catalog/attributes/<int:pk>/", views.AdminDynamicAttributeDetailView.as_view(), name="admin-catalog-attribute-detail"),
+    path("admin/analytics/overview/", views.AdminAnalyticsOverviewView.as_view(), name="admin-analytics-overview"),
 ]

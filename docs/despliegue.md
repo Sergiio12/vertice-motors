@@ -28,7 +28,7 @@
    docker compose up -d --build
    docker compose ps
    ```
-   El contenedor `api` ejecuta automáticamente `migrate --noinput` y `seed_vertice` (sin `--with-demo-data`, por lo que crea únicamente la taxonomía limpia, configuración v1 y el aviso interno inicial, **sin cuentas de demostración**).
+   El contenedor `api` ejecuta automáticamente `migrate --noinput`, `seed_vertice` (sin `--with-demo-data`, por lo que crea únicamente la taxonomía limpia, configuración v1 y el aviso interno inicial, **sin cuentas de demostración**) y queda monitorizado mediante la sonda `/api/v1/health/ready/`. El servicio `worker` ejecuta en paralelo `python manage.py process_outbox --loop --sleep 3` y puede escalarse horizontalmente (`docker compose up -d --scale worker=3`) gracias al bloqueo transaccional `select_for_update(skip_locked=True)`.
 4. **Crear la cuenta titular inicial del cliente (`superadmin`)**:
    ```bash
    docker compose exec api python manage.py shell -c "

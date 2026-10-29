@@ -20,6 +20,7 @@ export const AuthPage: React.FC = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
+  const [useBackupCode, setUseBackupCode] = useState(false);
   const [mfaManualKey, setMfaManualKey] = useState("");
 
   // Registro
@@ -73,7 +74,7 @@ export const AuthPage: React.FC = () => {
     try {
       const res = await apiRequest<{ csrfToken?: string }>("/api/v1/auth/mfa/verify/", {
         method: "POST",
-        body: { code: mfaCode },
+        body: useBackupCode ? { backup_code: mfaCode } : { code: mfaCode },
       });
       if (res.csrfToken) setCsrfToken(res.csrfToken);
       await refreshSession();
@@ -248,12 +249,11 @@ export const AuthPage: React.FC = () => {
               <input
                 id="mfa-code"
                 type="text"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={6}
+                inputMode={useBackupCode ? "text" : "numeric"}
+                maxLength={useBackupCode ? 16 : 6}
                 required
                 className="vm-input vm-mono"
-                placeholder="000000"
+                placeholder={useBackupCode ? "XXXX-XXXX-XXXX" : "000000"}
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
               />
@@ -261,6 +261,19 @@ export const AuthPage: React.FC = () => {
 
             <button type="submit" disabled={submitting} className="vm-btn vm-btn-primary">
               {submitting ? "Verificando MFA..." : "Confirmar código MFA"}
+            </button>
+
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={() => {
+                setUseBackupCode((v) => !v);
+                setMfaCode("");
+              }}
+            >
+              {useBackupCode
+                ? "Usar código temporal de 6 dígitos (TOTP)"
+                : "Usar código de respaldo de emergencia"}
             </button>
           </form>
         )}

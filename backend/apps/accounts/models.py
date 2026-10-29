@@ -6,8 +6,9 @@ import uuid
 from datetime import timedelta
 
 import pyotp
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.accounts.permissions_catalog import ALL_PERMISSIONS, DEFAULT_ROLE_DEFINITIONS
@@ -150,6 +151,44 @@ class User(AbstractBaseUser, PermissionsMixin):
         totp = pyotp.TOTP(self.mfa_secret)
         return bool(totp.verify(normalized, valid_window=1))
 
+    def regenerate_mfa_backup_codes(self, count: int = 8) -> list[str]:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        plaintext_codes: list[str] = []
+        with transaction.atomic():
+            self.mfa_backup_codes.all().delete()
+            new_rows: list[MfaBackupCode] = []
+            for _ in range(max(4, min(12, count))):
+                raw = "".join(secrets.choice(alphabet) for _ in range(12))
+                formatted = f"{raw[:4]}-{raw[4:8]}-{raw[8:]}"
+                plaintext_codes.append(formatted)
+                new_rows.append(
+                    MfaBackupCode(
+                        user=self,
+                        code_prefix=raw[:4],
+                        code_hash=make_password(raw),
+                    )
+                )
+            MfaBackupCode.objects.bulk_create(new_rows)
+        return plaintext_codes
+
+    def consume_mfa_backup_code(self, raw_code: str) -> bool:
+        normalized = str(raw_code or "").strip().upper().replace("-", "").replace(" ", "")
+        if len(normalized) < 8:
+            return False
+        with transaction.atomic():
+            candidates = list(
+                self.mfa_backup_codes.select_for_update().filter(
+                    used_at__isnull=True,
+                    code_prefix=normalized[:4],
+                )
+            )
+            for candidate in candidates:
+                if check_password(normalized, candidate.code_hash):
+                    candidate.used_at = timezone.now()
+                    candidate.save(update_fields=["used_at"])
+                    return True
+        return False
+
     def __str__(self) -> str:
         return f"{self.email} ({self.role_slug})"
 
@@ -197,3 +236,18 @@ class PasswordResetToken(models.Model):
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MfaBackupCode(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mfa_backup_codes")
+    code_prefix = models.CharField(max_length=8, db_index=True)
+    code_hash = models.CharField(max_length=256)
+    used_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [
+            models.Index(fields=["user", "used_at", "code_prefix"]),
+        ]
+

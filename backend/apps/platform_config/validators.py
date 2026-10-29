@@ -35,6 +35,8 @@ FEATURE_DEPENDENCIES: dict[str, list[str]] = {
     "user_listing_publication": ["catalog_public"],
     "seller_contact": ["catalog_public"],
     "featured_vehicles": ["catalog_public"],
+    "saved_search_alerts": ["catalog_public", "notifications_center"],
+    "transfer_cost_calculator": ["catalog_public"],
 }
 
 

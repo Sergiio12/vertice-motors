@@ -1,22 +1,29 @@
 """Vistas del catálogo público, portal del vendedor, favoritos, consultas y gestión administrativa."""
 from __future__ import annotations
 
+import csv
+import io
+
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Avg, Count, Q, Sum
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import UserSession
 from apps.accounts.permissions import make_permission_class
-from apps.audit.services import record_audit_event
+from apps.audit.services import record_audit_event, verify_audit_chain_integrity
 from apps.catalog.image_security import validate_and_store_listing_image
 from apps.catalog.models import (
     Brand,
     DynamicAttributeDefinition,
     Favorite,
     ListingImage,
+    ListingPriceHistory,
     SellerContactRequest,
     VehicleCategory,
     VehicleListing,
@@ -166,7 +173,9 @@ class PublicListingDetailView(APIView):
 
     def get(self, request, slug: str):
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images"),
+            VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
+                "images", "price_history"
+            ),
             slug=slug,
         )
         is_owner = bool(request.user and request.user.is_authenticated and request.user.pk == listing.owner_id)
@@ -331,6 +340,15 @@ class SellerListingDetailView(APIView):
         ser.is_valid(raise_exception=True)
         v = ser.validated_data
 
+        previous_price = listing.price_eur
+        editorial_changed = (
+            listing.title != v["title"]
+            or listing.description != v["description"]
+            or listing.model_name != v["model_name"]
+            or listing.category_id != v["category_obj"].id
+            or listing.brand_id != v["brand_obj"].id
+        )
+
         listing.category = v["category_obj"]
         listing.brand = v["brand_obj"]
         listing.model_name = v["model_name"]
@@ -348,16 +366,34 @@ class SellerListingDetailView(APIView):
         listing.commercial_tags = v["commercial_tags"]
         listing.dynamic_attributes = v["dynamic_attributes"]
 
-        # Si un anuncio publicado se edita con moderación previa activa y el editor no es moderador, vuelve a revisión
+        # Si cambian campos editoriales en un anuncio publicado con moderación previa activa, vuelve a revisión
         mods = get_published_section("modules_features")
         if (
-            listing.status == "published"
+            editorial_changed
+            and listing.status == "published"
             and mods.get("prior_moderation", True)
             and not request.user.has_platform_perm("moderation.review_listings")
         ):
             listing.status = "pending_moderation"
 
-        listing.save()
+        with transaction.atomic():
+            listing.save()
+            if listing.price_eur != previous_price:
+                ListingPriceHistory.objects.create(
+                    listing=listing,
+                    previous_price_eur=previous_price,
+                    new_price_eur=listing.price_eur,
+                    changed_by=request.user,
+                )
+                if listing.price_eur < previous_price and listing.status == "published":
+                    from apps.notifications.services import dispatch_price_drop_alerts
+
+                    dispatch_price_drop_alerts(
+                        listing=listing,
+                        previous_price_eur=previous_price,
+                        new_price_eur=listing.price_eur,
+                    )
+
         record_audit_event(
             domain="catalog",
             action="listing_updated",
@@ -506,7 +542,7 @@ class FavoriteListToggleView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        public_id = request.data.get("listing_public_id")
+        public_id = request.data.get("listing_public_id") or request.data.get("public_id")
         listing = get_object_or_404(VehicleListing, public_id=public_id, status__in=["published", "sold"])
         fav, created = Favorite.objects.get_or_create(user=request.user, listing=listing)
         if not created:
@@ -546,6 +582,22 @@ class PublicContactSellerView(APIView):
             topic=d.get("topic", "Solicitud de información general"),
             message=d["message"],
         )
+        from apps.notifications.services import emit_user_notification, render_safe_template
+
+        subj, body = render_safe_template(
+            "seller_inquiry",
+            {"user_name": listing.owner.full_name, "listing_title": listing.title},
+            f"Nueva consulta interesada en '{listing.title}'",
+            f"{d['sender_name']} ha enviado una consulta sobre '{listing.title}'.",
+        )
+        emit_user_notification(
+            recipient=listing.owner,
+            category="seller_inquiry",
+            title=subj,
+            body=body,
+            action_url="/mi-cuenta",
+            metadata={"inquiry_id": inquiry.pk, "listing_public_id": str(listing.public_id)},
+        )
         record_audit_event(
             domain="catalog",
             action="seller_contact_sent",
@@ -572,11 +624,44 @@ class SellerInquiryDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, pk: int):
-        inquiry = get_object_or_404(SellerContactRequest, pk=pk, listing__owner=request.user)
+        inquiry = get_object_or_404(
+            SellerContactRequest.objects.select_related("listing", "sender_user"),
+            pk=pk,
+            listing__owner=request.user,
+        )
+        reply_msg = str(request.data.get("reply_message", "")).strip()
         new_status = str(request.data.get("status", "")).strip()
-        if new_status in ("new", "read", "answered", "archived"):
+
+        updated_fields: list[str] = []
+        if reply_msg:
+            if "<script" in reply_msg.lower() or "javascript:" in reply_msg.lower():
+                return Response(
+                    {"error": {"code": "unsafe_reply", "message": "Contenido no permitido en la respuesta."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            inquiry.reply_message = reply_msg[:2000]
+            inquiry.replied_at = timezone.now()
+            inquiry.status = "answered"
+            updated_fields.extend(["reply_message", "replied_at", "status"])
+        elif new_status in ("new", "read", "answered", "archived"):
             inquiry.status = new_status
-            inquiry.save(update_fields=["status"])
+            updated_fields.append("status")
+
+        if updated_fields:
+            inquiry.save(update_fields=list(dict.fromkeys(updated_fields)))
+
+        if reply_msg and inquiry.sender_user is not None:
+            from apps.notifications.services import emit_user_notification
+
+            emit_user_notification(
+                recipient=inquiry.sender_user,
+                category="inquiry_reply",
+                title=f"Respuesta del vendedor sobre '{inquiry.listing.title}'",
+                body=inquiry.reply_message[:600],
+                action_url=f"/vehiculo/{inquiry.listing.slug}",
+                metadata={"inquiry_id": inquiry.pk, "listing_public_id": str(inquiry.listing.public_id)},
+            )
+
         return Response(SellerContactRequestReadSerializer(inquiry).data)
 
 
@@ -713,3 +798,271 @@ class AdminDynamicAttributeDetailView(APIView):
             target_id=str(attr.pk),
         )
         return Response(DynamicAttributeDefinitionSerializer(attr).data)
+
+
+def _neutralize_csv_formula_input(raw: str) -> str:
+    """Elimina prefijos de inyección de fórmulas CSV/Excel (=, +, -, @, tabulador, retorno)."""
+    cleaned = str(raw or "").strip()
+    while cleaned and cleaned[0] in ("=", "+", "-", "@", "\t", "\r"):
+        cleaned = cleaned[1:].strip()
+    return cleaned
+
+
+def _escape_csv_formula_output(raw: str) -> str:
+    sval = str(raw or "")
+    if sval and sval[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{sval}"
+    return sval
+
+
+class SellerListingCsvImportView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not request.user.has_platform_perm("marketplace.create_listings"):
+            return Response(
+                {
+                    "error": {
+                        "code": "seller_permission_required",
+                        "message": "Su cuenta debe disponer de permisos de vendedor para importar inventario.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        mods = get_published_section("modules_features")
+        ops = get_published_section("operational")
+        if not mods.get("user_listing_publication", True) or ops.get("read_only_marketplace", False):
+            return Response(
+                {
+                    "error": {
+                        "code": "publication_disabled",
+                        "message": "La importación de anuncios está temporalmente deshabilitada.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            return Response(
+                {"error": {"code": "missing_csv", "message": "Adjunte un archivo CSV en el campo 'file'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if uploaded.size > 2 * 1024 * 1024:
+            return Response(
+                {"error": {"code": "csv_too_large", "message": "El archivo CSV no puede superar 2 MB."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            text_content = uploaded.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return Response(
+                {"error": {"code": "invalid_encoding", "message": "El archivo CSV debe estar codificado en UTF-8."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reader = csv.DictReader(io.StringIO(text_content))
+        created_ids: list[str] = []
+        row_errors: list[dict[str, object]] = []
+
+        for idx, row in enumerate(reader, start=2):
+            if idx > 102:
+                row_errors.append({"row": idx, "error": "Máximo 100 vehículos por lote CSV."})
+                break
+
+            try:
+                check_seller_listing_quota(request.user)
+                payload = {
+                    "category_slug": _neutralize_csv_formula_input(row.get("category_slug", "")),
+                    "brand_slug": _neutralize_csv_formula_input(row.get("brand_slug", "")),
+                    "model_name": _neutralize_csv_formula_input(row.get("model_name", "")),
+                    "title": _neutralize_csv_formula_input(row.get("title", "")),
+                    "year": int(str(row.get("year", "0")).strip()),
+                    "price_eur": int(str(row.get("price_eur", "0")).strip()),
+                    "mileage_km": int(str(row.get("mileage_km", "0")).strip() or "0"),
+                    "power_cv": int(str(row.get("power_cv", "100")).strip() or "100"),
+                    "fuel_type": _neutralize_csv_formula_input(row.get("fuel_type", "gasolina")),
+                    "transmission": _neutralize_csv_formula_input(row.get("transmission", "automatico")),
+                    "color": _neutralize_csv_formula_input(row.get("color", "")),
+                    "province": _neutralize_csv_formula_input(row.get("province", "")),
+                    "city": _neutralize_csv_formula_input(row.get("city", "")),
+                    "description": _neutralize_csv_formula_input(row.get("description", "")),
+                    "commercial_tags": [],
+                    "dynamic_attributes": {},
+                }
+                # Para atributos dinámicos obligatorios no enviados en CSV básico, usar primera opción válida si existe
+                cat_obj = VehicleCategory.objects.filter(slug=payload["category_slug"], is_active=True).first()
+                if cat_obj is not None:
+                    dyn_defaults: dict[str, object] = {}
+                    for attr_def in cat_obj.attribute_definitions.filter(is_active=True, is_required=True):
+                        csv_val = _neutralize_csv_formula_input(row.get(attr_def.key, ""))
+                        if csv_val:
+                            dyn_defaults[attr_def.key] = csv_val
+                        elif attr_def.field_type == "select" and attr_def.options:
+                            dyn_defaults[attr_def.key] = attr_def.options[0]
+                        elif attr_def.field_type == "number":
+                            dyn_defaults[attr_def.key] = int(attr_def.min_value or 100)
+                        else:
+                            dyn_defaults[attr_def.key] = "Estándar"
+                    payload["dynamic_attributes"] = dyn_defaults
+
+                ser = VehicleListingWriteSerializer(data=payload, context={"request": request})
+                ser.is_valid(raise_exception=True)
+                v = ser.validated_data
+                listing = VehicleListing.objects.create(
+                    owner=request.user,
+                    category=v["category_obj"],
+                    brand=v["brand_obj"],
+                    model_name=v["model_name"],
+                    title=v["title"],
+                    year=v["year"],
+                    price_eur=v["price_eur"],
+                    mileage_km=v["mileage_km"],
+                    power_cv=v["power_cv"],
+                    fuel_type=v["fuel_type"],
+                    transmission=v["transmission"],
+                    color=v["color"],
+                    province=v["province"],
+                    city=v["city"],
+                    description=v["description"],
+                    commercial_tags=v["commercial_tags"],
+                    dynamic_attributes=v["dynamic_attributes"],
+                    status="draft",
+                )
+                created_ids.append(str(listing.public_id))
+            except Exception as exc:  # noqa: BLE001
+                row_errors.append({"row": idx, "error": str(exc)[:220]})
+
+        record_audit_event(
+            domain="catalog",
+            action="dealer_csv_imported",
+            summary=f"Importación CSV completada: {len(created_ids)} vehículos creados, {len(row_errors)} incidencias.",
+            actor=request.user,
+            request=request,
+        )
+        return Response(
+            {
+                "imported_count": len(created_ids),
+                "created_public_ids": created_ids,
+                "errors": row_errors,
+            },
+            status=status.HTTP_201_CREATED if created_ids else status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class SellerListingCsvExportView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = (
+            VehicleListing.objects.filter(owner=request.user)
+            .select_related("category", "brand")
+            .order_by("-created_at")
+        )
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            [
+                "public_id",
+                "status",
+                "category_slug",
+                "brand_slug",
+                "model_name",
+                "title",
+                "year",
+                "price_eur",
+                "mileage_km",
+                "power_cv",
+                "fuel_type",
+                "transmission",
+                "province",
+                "city",
+            ]
+        )
+        for item in qs:
+            writer.writerow(
+                [
+                    str(item.public_id),
+                    item.status,
+                    _escape_csv_formula_output(item.category.slug),
+                    _escape_csv_formula_output(item.brand.slug),
+                    _escape_csv_formula_output(item.model_name),
+                    _escape_csv_formula_output(item.title),
+                    item.year,
+                    item.price_eur,
+                    item.mileage_km,
+                    item.power_cv,
+                    _escape_csv_formula_output(item.fuel_type),
+                    _escape_csv_formula_output(item.transmission),
+                    _escape_csv_formula_output(item.province),
+                    _escape_csv_formula_output(item.city),
+                ]
+            )
+
+        resp = HttpResponse(buf.getvalue().encode("utf-8"), content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = 'attachment; filename="inventario_vertice_motors.csv"'
+        return resp
+
+
+class AdminAnalyticsOverviewView(APIView):
+    permission_classes = [make_permission_class("config.view_admin")]
+
+    def get(self, request):
+        from apps.notifications.models import OutboxEvent, SavedSearchAlert
+
+        inv_agg = VehicleListing.objects.aggregate(
+            total=Count("id"),
+            published=Count("id", filter=Q(status="published")),
+            pending_moderation=Count("id", filter=Q(status="pending_moderation")),
+            sold=Count("id", filter=Q(status="sold")),
+            avg_price_eur=Avg("price_eur", filter=Q(status="published")),
+            portfolio_value_eur=Sum("price_eur", filter=Q(status="published")),
+        )
+
+        by_category = list(
+            VehicleCategory.objects.annotate(
+                published_count=Count("listings", filter=Q(listings__status="published"))
+            ).values("slug", "name", "published_count")
+        )
+
+        inq_agg = SellerContactRequest.objects.aggregate(
+            total=Count("id"),
+            new_count=Count("id", filter=Q(status="new")),
+            answered_count=Count("id", filter=Q(status="answered")),
+        )
+
+        outbox_agg = OutboxEvent.objects.aggregate(
+            pending=Count("id", filter=Q(status="pending")),
+            delivered=Count("id", filter=Q(status="delivered")),
+            dead_letter=Count("id", filter=Q(status="dead_letter")),
+        )
+
+        active_sessions = UserSession.objects.filter(
+            is_revoked=False,
+            expires_at__gt=timezone.now(),
+        ).count()
+
+        return Response(
+            {
+                "inventory": {
+                    "total": inv_agg["total"] or 0,
+                    "published": inv_agg["published"] or 0,
+                    "pendingModeration": inv_agg["pending_moderation"] or 0,
+                    "sold": inv_agg["sold"] or 0,
+                    "avgPublishedPriceEur": int(round(inv_agg["avg_price_eur"] or 0)),
+                    "publishedPortfolioValueEur": int(inv_agg["portfolio_value_eur"] or 0),
+                    "byCategory": by_category,
+                },
+                "inquiries": {
+                    "total": inq_agg["total"] or 0,
+                    "new": inq_agg["new_count"] or 0,
+                    "answered": inq_agg["answered_count"] or 0,
+                    "activeSavedSearchAlerts": SavedSearchAlert.objects.filter(is_active=True).count(),
+                },
+                "outbox": outbox_agg,
+                "activeSessions": active_sessions,
+                "auditIntegrity": verify_audit_chain_integrity(),
+            }
+        )

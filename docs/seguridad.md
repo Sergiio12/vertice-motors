@@ -3,8 +3,9 @@
 ## 1. Autenticación, Contraseñas y MFA
 
 - **Hashing de contraseñas**: `Argon2PasswordHasher` (`argon2-cffi`) configurado como algoritmo principal en `PASSWORD_HASHERS`, acompañado de validadores de longitud mínima (12 caracteres), similitud de atributos, contraseñas comunes y exclusividad numérica.
-- **Autenticación multifactor (MFA TOTP)**:
-  - Las cuentas con rol `admin` o `superadmin` (y cualquier rol personalizado marcado con `requires_mfa=True`) deben completar la verificación de segundo factor TOTP de 6 dígitos (`POST /api/v1/auth/mfa/verify/`).
+- **Autenticación multifactor (MFA TOTP + Códigos de respaldo Argon2id)**:
+  - Las cuentas con rol `admin` o `superadmin` (y cualquier rol personalizado marcado con `requires_mfa=True`) deben completar la verificación de segundo factor (`POST /api/v1/auth/mfa/verify/`).
+  - Se soportan **códigos MFA de emergencia de un solo uso** (`POST /api/v1/auth/mfa/backup-codes/regenerate/`, sujetos a reautenticación reciente), almacenados únicamente mediante hash `Argon2id` e invalidados atómicamente tras su primer uso.
   - Incluso con sesión autenticada en primera fase, `RequiresPermission` bloquea cualquier acceso a permisos no básicos (`!perm.startswith("marketplace.")`) mientras `session["mfa_verified"]` no sea `True`.
 - **Reautenticación reforzada (Step-up Authentication)**:
   - Las acciones sensibles (publicar o revertir configuración global, editar parámetros de seguridad autorizada o integraciones, asignar roles, suspender cuentas, actualizar el aviso interno o eliminar la propia cuenta) exigen haber confirmado contraseña y código MFA dentro de la ventana temporal configurada (`step_up_reauth_minutes`, por defecto 10 minutos; piso mínimo inquebrantable de 2 minutos).
@@ -40,4 +41,7 @@ Toda imagen subida a `/api/v1/seller/listings/<public_id>/images/` atraviesa `ap
 El panel administrativo ofrece control amplio sin permitir autoboicot de seguridad:
 - **Inmutabilidad de controles críticos**: ningún administrador puede desactivar desde la interfaz la autenticación obligatoria, el requisito MFA administrativo, las comprobaciones CSRF ni el registro de auditoría.
 - **Secretos fuera de la base de datos y de la UI**: claves criptográficas, cadenas de conexión PostgreSQL y contraseñas SMTP residen exclusivamente en variables de entorno del servidor; la sección 14 (*Integraciones externas*) solo admite conmutadores funcionales e identificadores públicos no secretos.
-- **Auditoría inmutable con sanitización**: `record_audit_event()` registra actor, rol, IP, dominio, acción, objeto y diferencias relevantes, enmascarando recursivamente cualquier clave sensible (`[REDACTED]`).
+- **Auditoría inmutable con cadena criptográfica SHA-256**: `record_audit_event()` enmascara recursivamente cualquier clave sensible (`[REDACTED]`) y enlaza cada evento con el resumen SHA-256 del evento anterior (`previous_hash -> integrity_hash`). El endpoint `/api/v1/admin/audit-logs/verify-integrity/` permite comprobar criptográficamente que ninguna fila histórica ha sido alterada o suprimida directamente en base de datos.
+- **Protección contra inyección CSV y SSRF en integraciones**:
+  - La importación/exportación CSV de inventario profesional neutraliza prefijos ejecutables de hojas de cálculo (`=`, `+`, `-`, `@`, tabulador y retorno de carro) y respeta estrictamente el cupo de anuncios activos del vendedor.
+  - El despachador asíncrono de webhooks (`apps/notifications/services.py`) exige `https://`, resuelve DNS previamente para bloquear rangos loopback, privados, link-local y metadatos cloud (`169.254.169.254`), deshabilita redirecciones HTTP y firma cada carga útil con `X-Vertice-Signature` (`HMAC-SHA256`).

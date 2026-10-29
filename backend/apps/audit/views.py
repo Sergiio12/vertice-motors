@@ -4,6 +4,7 @@ from rest_framework.views import APIView
 from apps.accounts.permissions import make_permission_class
 from apps.audit.models import AuditLog
 from apps.audit.serializers import AuditLogSerializer
+from apps.audit.services import verify_audit_chain_integrity
 
 
 class AdminAuditLogListView(APIView):
@@ -24,3 +25,10 @@ class AdminAuditLogListView(APIView):
 
         items = qs[:150]
         return Response({"results": AuditLogSerializer(items, many=True).data})
+
+
+class AdminAuditChainVerifyView(APIView):
+    permission_classes = [make_permission_class("audit.view_logs")]
+
+    def get(self, request):
+        return Response(verify_audit_chain_integrity())

@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "apps.legal_internal",
     "apps.catalog",
     "apps.cms",
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [

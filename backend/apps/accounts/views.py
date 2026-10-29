@@ -255,6 +255,7 @@ class MfaVerifyView(APIView):
         pending_uid = request.session.get("vm_pending_mfa_uid")
         pending_ts = request.session.get("vm_pending_mfa_ts")
         code = str(request.data.get("code", "")).strip()
+        backup_code = str(request.data.get("backup_code", "")).strip()
 
         if not pending_uid or not pending_ts:
             return Response(
@@ -271,7 +272,16 @@ class MfaVerifyView(APIView):
             )
 
         user = User.objects.filter(public_id=pending_uid, is_active=True, account_status="active").first()
-        if user is None or not user.verify_totp(code):
+        used_backup = False
+        if user is not None and backup_code:
+            verified = user.consume_mfa_backup_code(backup_code)
+            used_backup = verified
+        elif user is not None:
+            verified = user.verify_totp(code)
+        else:
+            verified = False
+
+        if not verified:
             record_audit_event(
                 domain="auth",
                 action="mfa_failed",
@@ -295,8 +305,10 @@ class MfaVerifyView(APIView):
         _complete_authenticated_session(request, user, mfa_verified=True)
         record_audit_event(
             domain="auth",
-            action="mfa_verified",
-            summary="Autenticación multifactor administrativa verificada.",
+            action="mfa_backup_code_consumed" if used_backup else "mfa_verified",
+            summary="Acceso MFA completado mediante código de respaldo de un solo uso."
+            if used_backup
+            else "Autenticación multifactor administrativa verificada.",
             actor=user,
             request=request,
         )
@@ -304,10 +316,47 @@ class MfaVerifyView(APIView):
             {
                 "authenticated": True,
                 "mfaSatisfied": True,
+                "usedBackupCode": used_backup,
                 "csrfToken": get_token(request),
                 "user": UserProfileSerializer(user).data,
             }
         )
+
+
+class MfaBackupCodesStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        remaining = request.user.mfa_backup_codes.filter(used_at__isnull=True).count()
+        return Response({"remaining_count": remaining})
+
+
+class MfaBackupCodesRegenerateView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente para regenerar códigos MFA de respaldo.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        user: User = request.user
+        user.ensure_mfa_secret()
+        codes = user.regenerate_mfa_backup_codes(count=8)
+        record_audit_event(
+            domain="security",
+            action="mfa_backup_codes_regenerated",
+            summary="Lote de 8 códigos MFA de respaldo de un solo uso regenerado (Argon2id).",
+            actor=user,
+            request=request,
+        )
+        return Response({"backup_codes": codes, "remaining_count": len(codes)})
 
 
 class ReauthenticateView(APIView):

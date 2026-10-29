@@ -16,6 +16,8 @@ export const CatalogPage: React.FC = () => {
   const [data, setData] = useState<PaginatedResponse<VehicleListing> | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(true);
+  const [alertName, setAlertName] = useState("");
+  const [alertSavedMsg, setAlertSavedMsg] = useState("");
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
@@ -403,11 +405,65 @@ export const CatalogPage: React.FC = () => {
               <span />
             )}
 
-            <button type="button" onClick={resetAllFilters} className="vm-btn vm-btn-ghost vm-btn-sm">
-              <RotateCcw size={15} aria-hidden="true" />
-              <span>Limpiar filtros</span>
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+              {user && isFeatureEnabled("saved_search_alerts") && (
+                <>
+                  <input
+                    type="text"
+                    aria-label="Nombre para guardar esta alerta de búsqueda"
+                    placeholder="Nombre de alerta (ej. Coupé Madrid)..."
+                    className="vm-input"
+                    style={{ width: "220px", minHeight: "38px" }}
+                    value={alertName}
+                    onChange={(e) => setAlertName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={async () => {
+                      const dyn: Record<string, string> = {};
+                      filterableDynamicAttrs.forEach((a) => {
+                        const v = searchParams.get(`attr_${a.key}`);
+                        if (v) dyn[a.key] = v;
+                      });
+                      await apiRequest("/api/v1/alerts/saved-searches/", {
+                        method: "POST",
+                        body: {
+                          name: alertName.trim() || "Alerta personalizada",
+                          category_slug: category,
+                          brand_slug: brand,
+                          query_text: q,
+                          fuel_type: fuelType,
+                          transmission,
+                          province,
+                          min_price: minPrice ? Number(minPrice) : null,
+                          max_price: maxPrice ? Number(maxPrice) : null,
+                          min_year: minYear ? Number(minYear) : null,
+                          max_mileage: maxMileage ? Number(maxMileage) : null,
+                          dynamic_filters: dyn,
+                          frequency: "instant",
+                        },
+                      });
+                      setAlertName("");
+                      setAlertSavedMsg("Alerta guardada. Recibirás notificaciones ante nuevas unidades.");
+                    }}
+                  >
+                    Guardar búsqueda
+                  </button>
+                </>
+              )}
+
+              <button type="button" onClick={resetAllFilters} className="vm-btn vm-btn-ghost vm-btn-sm">
+                <RotateCcw size={15} aria-hidden="true" />
+                <span>Limpiar filtros</span>
+              </button>
+            </div>
           </div>
+          {alertSavedMsg && (
+            <div role="status" className="vm-alert vm-alert-success" style={{ marginTop: "12px" }}>
+              {alertSavedMsg}
+            </div>
+          )}
         </section>
       )}
 

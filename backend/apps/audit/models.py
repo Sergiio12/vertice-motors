@@ -1,8 +1,9 @@
-"""Modelo de registro de auditoría con minimización de datos personales."""
+"""Modelo de registro de auditoría inmutable con encadenamiento criptográfico SHA-256."""
 from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class AuditLog(models.Model):
@@ -29,7 +30,11 @@ class AuditLog(models.Model):
     summary = models.CharField(max_length=400)
     metadata = models.JSONField(default=dict, blank=True)
     ip_hash = models.CharField(max_length=64, blank=True, default="")
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    prev_hash = models.CharField(max_length=64, blank=True, default="GENESIS")
+    entry_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]

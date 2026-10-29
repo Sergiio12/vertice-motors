@@ -143,6 +143,8 @@ class VehicleListing(models.Model):
         indexes = [
             models.Index(fields=["status", "category", "-published_at"]),
             models.Index(fields=["status", "price_eur"]),
+            models.Index(fields=["status", "is_featured", "-published_at"]),
+            models.Index(fields=["status", "category", "brand", "price_eur"]),
         ]
 
     def save(self, *args, **kwargs):
@@ -196,8 +198,27 @@ class SellerContactRequest(models.Model):
     sender_phone = models.CharField(max_length=32, blank=True, default="")
     topic = models.CharField(max_length=120, default="Solicitud de información general")
     message = models.TextField()
+    reply_message = models.TextField(blank=True, default="")
+    replied_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ListingPriceHistory(models.Model):
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="price_history")
+    previous_price_eur = models.PositiveIntegerField()
+    new_price_eur = models.PositiveIntegerField()
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="price_changes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]

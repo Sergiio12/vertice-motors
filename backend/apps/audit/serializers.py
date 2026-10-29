@@ -17,6 +17,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "outcome",
             "summary",
             "metadata",
-            "ip_hash",
+            "prev_hash",
+            "entry_hash",
             "created_at",
         ]
