@@ -107,6 +107,9 @@ export interface PublicConfigPayload {
       default_phone_prefix: string;
       market_country: string;
       dgt_transfer_fee_eur?: number;
+      reference_tin_pct?: number;
+      opening_fee_pct?: number;
+      max_financing_months?: number;
       transfer_tax_rates_by_region?: Record<string, number>;
     };
     operational_public: {
@@ -127,6 +130,10 @@ export interface UserProfile {
   city: string;
   seller_type: "private" | "dealer";
   company_name: string;
+  dealer_slug?: string | null;
+  dealer_verified?: boolean;
+  dealer_bio?: string;
+  dealer_schedule?: string;
   role_slug: string;
   role_name: string;
   account_status: string;
@@ -235,8 +242,22 @@ export interface VehicleListing {
     display_name: string;
     seller_type: "private" | "dealer";
     city: string;
+    dealer_slug?: string | null;
+    dealer_verified?: boolean;
   };
   published_at: string | null;
+}
+
+export interface PublicDealerProfile {
+  dealer_slug: string;
+  company_name: string;
+  city: string;
+  dealer_verified: boolean;
+  dealer_bio: string;
+  dealer_schedule: string;
+  published_listings_count: number;
+  response_rate_pct: number;
+  member_since: string;
 }
 
 export interface PaginatedResponse<T> {
@@ -247,6 +268,13 @@ export interface PaginatedResponse<T> {
   next: string | null;
   previous: string | null;
   results: T[];
+  facets?: {
+    by_category: Record<string, number>;
+    by_fuel_type: Record<string, number>;
+    by_transmission: Record<string, number>;
+    by_province: Record<string, number>;
+    price_range: { min_eur: number; max_eur: number };
+  };
 }
 
 export interface FaqItem {

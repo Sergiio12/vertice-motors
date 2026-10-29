@@ -222,3 +222,88 @@ class ListingPriceHistory(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+
+class ViewingAppointment(models.Model):
+    KIND_CHOICES = [
+        ("visita_presencial", "Visita presencial en exposición"),
+        ("prueba_dinamica", "Prueba dinámica en carretera"),
+        ("videollamada", "Inspección guiada por videollamada"),
+    ]
+    STATUS_CHOICES = [
+        ("pending", "Pendiente de confirmar"),
+        ("confirmed", "Confirmada"),
+        ("cancelled", "Cancelada"),
+        ("completed", "Realizada"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="appointments")
+    requester_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_appointments",
+    )
+    appointment_kind = models.CharField(max_length=32, choices=KIND_CHOICES, default="visita_presencial")
+    scheduled_for = models.DateTimeField(db_index=True)
+    requester_name = models.CharField(max_length=120)
+    requester_email = models.EmailField()
+    requester_phone = models.CharField(max_length=32, blank=True, default="")
+    notes = models.CharField(max_length=800, blank=True, default="")
+    seller_response = models.CharField(max_length=800, blank=True, default="")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["scheduled_for", "-created_at"]
+        indexes = [
+            models.Index(fields=["listing", "scheduled_for", "status"]),
+        ]
+
+
+class ListingAbuseReport(models.Model):
+    REASON_CHOICES = [
+        ("precio_enganoso", "Precio o condiciones engañosas"),
+        ("kilometraje_manipulado", "Inconsistencia de kilometraje o historial"),
+        ("suplantacion", "Suplantación o fotografías ajenas"),
+        ("datos_incorrectos", "Ficha técnica incorrecta"),
+        ("otro", "Otra incidencia de seguridad"),
+    ]
+    STATUS_CHOICES = [
+        ("open", "Abierto"),
+        ("upheld", "Confirmado / Acción aplicada"),
+        ("dismissed", "Desestimado"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="abuse_reports")
+    reporter_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="submitted_abuse_reports",
+    )
+    reason = models.CharField(max_length=40, choices=REASON_CHOICES)
+    details = models.CharField(max_length=1200)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open", db_index=True)
+    resolution_notes = models.CharField(max_length=1000, blank=True, default="")
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="resolved_abuse_reports",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["listing", "status"]),
+        ]
+

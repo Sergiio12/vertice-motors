@@ -45,3 +45,22 @@ class AuditLog(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.created_at:%Y-%m-%d %H:%M}] {self.domain}.{self.action} ({self.outcome})"
+
+
+class IdempotencyRecord(models.Model):
+    """Registro atómico de idempotencia HTTP para evitar ejecuciones duplicadas en reintentos."""
+
+    actor_scope = models.CharField(max_length=128, db_index=True)
+    endpoint_scope = models.CharField(max_length=160)
+    idempotency_key = models.CharField(max_length=128)
+    payload_hash = models.CharField(max_length=64)
+    status_code = models.PositiveSmallIntegerField()
+    response_body = models.JSONField(default=dict)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        unique_together = [("actor_scope", "endpoint_scope", "idempotency_key")]
+        indexes = [
+            models.Index(fields=["created_at"]),
+        ]
+

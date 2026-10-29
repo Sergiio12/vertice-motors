@@ -179,6 +179,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
             {"label": "Catálogo", "href": "/catalogo", "external": False},
             {"label": "Coches", "href": "/catalogo?category=coches", "external": False},
             {"label": "Motos", "href": "/catalogo?category=motos", "external": False},
+            {"label": "Concesionarios", "href": "/concesionarios", "external": False},
             {"label": "Certificación", "href": "/p/garantia-y-certificacion", "external": False},
             {"label": "Sobre VÉRTICE", "href": "/p/sobre-nosotros", "external": False},
         ],
@@ -246,6 +247,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "max_active_listings_dealer": 80,
         "default_new_user_role": "buyer",
         "auto_suspend_after_rejected_count": 5,
+        "auto_quarantine_reports_threshold": 3,
     },
     "modules_features": {
         "catalog_public": True,
@@ -260,6 +262,10 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "notifications_center": True,
         "saved_search_alerts": True,
         "transfer_cost_calculator": True,
+        "financing_simulator": True,
+        "dealer_directory": True,
+        "appointment_booking": True,
+        "abuse_reporting": True,
         "promotional_banners": True,
     },
     "communications": {
@@ -305,6 +311,9 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "default_phone_prefix": "+34",
         "market_country": "ES",
         "dgt_transfer_fee_eur": 55,
+        "reference_tin_pct": 6.45,
+        "opening_fee_pct": 1.5,
+        "max_financing_months": 96,
         "transfer_tax_rates_by_region": {
             "Madrid": 4.0,
             "Andalucía": 4.0,

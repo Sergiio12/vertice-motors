@@ -6,12 +6,14 @@ from rest_framework import serializers
 from apps.catalog.models import (
     Brand,
     DynamicAttributeDefinition,
+    ListingAbuseReport,
     ListingImage,
     ListingPriceHistory,
     SellerContactRequest,
     VehicleCategory,
     VehicleListing,
     VehicleModel,
+    ViewingAppointment,
 )
 from apps.catalog.services import validate_dynamic_attributes_for_category
 from apps.platform_config.services import get_published_section
@@ -87,6 +89,8 @@ class PublicSellerSummarySerializer(serializers.Serializer):
     display_name = serializers.SerializerMethodField()
     seller_type = serializers.CharField()
     city = serializers.CharField()
+    dealer_slug = serializers.SerializerMethodField()
+    dealer_verified = serializers.SerializerMethodField()
 
     def get_display_name(self, user) -> str:
         if user.seller_type == "dealer" and user.company_name:
@@ -96,6 +100,12 @@ class PublicSellerSummarySerializer(serializers.Serializer):
         if len(parts) > 1:
             return f"{parts[0]} {parts[1][0]}."
         return parts[0]
+
+    def get_dealer_slug(self, user) -> str | None:
+        return user.dealer_slug if user.seller_type == "dealer" else None
+
+    def get_dealer_verified(self, user) -> bool:
+        return bool(user.dealer_verified) if user.seller_type == "dealer" else False
 
 
 class VehicleListingListSerializer(serializers.ModelSerializer):
@@ -292,3 +302,104 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
             "status",
             "created_at",
         ]
+
+
+class PublicDealerProfileSerializer(serializers.Serializer):
+    dealer_slug = serializers.CharField()
+    company_name = serializers.SerializerMethodField()
+    city = serializers.CharField()
+    dealer_verified = serializers.BooleanField()
+    dealer_bio = serializers.CharField()
+    dealer_schedule = serializers.CharField()
+    published_listings_count = serializers.IntegerField()
+    response_rate_pct = serializers.SerializerMethodField()
+    member_since = serializers.DateTimeField(source="created_at")
+
+    def get_company_name(self, obj) -> str:
+        return obj.company_name or obj.full_name
+
+    def get_response_rate_pct(self, obj) -> int:
+        total = int(getattr(obj, "total_inquiries_count", 0) or 0)
+        answered = int(getattr(obj, "answered_inquiries_count", 0) or 0)
+        if total <= 0:
+            return 100
+        return int(round((answered / total) * 100))
+
+
+class ViewingAppointmentCreateSerializer(serializers.Serializer):
+    appointment_kind = serializers.ChoiceField(
+        choices=[c[0] for c in ViewingAppointment.KIND_CHOICES],
+        default="visita_presencial",
+    )
+    scheduled_for = serializers.DateTimeField()
+    requester_name = serializers.CharField(max_length=120)
+    requester_email = serializers.EmailField()
+    requester_phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
+    notes = serializers.CharField(max_length=800, required=False, allow_blank=True, default="")
+
+    def validate_notes(self, value: str) -> str:
+        if "<script" in value.lower() or "javascript:" in value.lower():
+            raise serializers.ValidationError("Contenido no permitido.")
+        return value
+
+
+class ViewingAppointmentReadSerializer(serializers.ModelSerializer):
+    listing_title = serializers.CharField(source="listing.title", read_only=True)
+    listing_slug = serializers.CharField(source="listing.slug", read_only=True)
+
+    class Meta:
+        model = ViewingAppointment
+        fields = [
+            "public_id",
+            "listing_title",
+            "listing_slug",
+            "appointment_kind",
+            "scheduled_for",
+            "requester_name",
+            "requester_email",
+            "requester_phone",
+            "notes",
+            "seller_response",
+            "status",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class ListingAbuseReportCreateSerializer(serializers.Serializer):
+    reason = serializers.ChoiceField(choices=[c[0] for c in ListingAbuseReport.REASON_CHOICES])
+    details = serializers.CharField(min_length=10, max_length=1200)
+
+    def validate_details(self, value: str) -> str:
+        if "<script" in value.lower() or "javascript:" in value.lower():
+            raise serializers.ValidationError("Contenido no permitido.")
+        return value
+
+
+class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
+    listing_title = serializers.CharField(source="listing.title", read_only=True)
+    listing_slug = serializers.CharField(source="listing.slug", read_only=True)
+    listing_status = serializers.CharField(source="listing.status", read_only=True)
+    reporter_identifier = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ListingAbuseReport
+        fields = [
+            "public_id",
+            "listing_title",
+            "listing_slug",
+            "listing_status",
+            "reporter_identifier",
+            "reason",
+            "details",
+            "status",
+            "resolution_notes",
+            "resolved_at",
+            "created_at",
+        ]
+
+    def get_reporter_identifier(self, obj: ListingAbuseReport) -> str:
+        if obj.reporter_user_id and obj.reporter_user:
+            return obj.reporter_user.email
+        return "visitante"
+

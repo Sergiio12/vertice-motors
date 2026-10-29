@@ -19,6 +19,20 @@ interface RoleItem {
   permissions: string[];
 }
 
+interface AbuseReportItem {
+  public_id: string;
+  listing_title: string;
+  listing_slug: string;
+  listing_status: string;
+  reporter_identifier: string;
+  reason: string;
+  details: string;
+  status: string;
+  resolution_notes: string;
+  resolved_at: string | null;
+  created_at: string;
+}
+
 export const AdminWorkspacePage: React.FC = () => {
   const { user, loading, hasPerm } = useAuth();
   const { formatPrice, metadata, refreshCatalogMetadata } = usePlatform();
@@ -46,6 +60,8 @@ export const AdminWorkspacePage: React.FC = () => {
   const [modCounts, setModCounts] = useState<Record<string, number>>({});
   const [modFilter, setModFilter] = useState<string>("");
   const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
+  const [abuseReports, setAbuseReports] = useState<AbuseReportItem[]>([]);
+  const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [rolesList, setRolesList] = useState<RoleItem[]>([]);
@@ -74,9 +90,15 @@ export const AdminWorkspacePage: React.FC = () => {
     const res = await apiRequest<{ results: VehicleListing[]; counts: Record<string, number> }>(
       `/api/v1/admin/moderation/listings/${qs}`
     );
-    setModListings(res.results);
-    setModCounts(res.counts);
+    setModListings(res.results ?? []);
+    setModCounts(res.counts ?? {});
   }, [canModerate, modFilter]);
+
+  const loadAbuseReports = useCallback(async () => {
+    if (!canModerate) return;
+    const res = await apiRequest<{ results: AbuseReportItem[] }>("/api/v1/admin/moderation/reports/");
+    setAbuseReports(res.results ?? []);
+  }, [canModerate]);
 
   const loadUsersAndRoles = useCallback(async () => {
     if (!canUsers) return;
@@ -101,9 +123,10 @@ export const AdminWorkspacePage: React.FC = () => {
   useEffect(() => {
     if (!user) return;
     if (activeTab === "moderation") void loadModeration();
+    if (activeTab === "reports") void loadAbuseReports();
     if (activeTab === "users") void loadUsersAndRoles();
     if (activeTab === "cms") void loadCms();
-  }, [user, activeTab, loadModeration, loadUsersAndRoles, loadCms]);
+  }, [user, activeTab, loadModeration, loadAbuseReports, loadUsersAndRoles, loadCms]);
 
   if (loading) {
     return (
@@ -283,6 +306,15 @@ export const AdminWorkspacePage: React.FC = () => {
             Moderación e inventario
           </button>
         )}
+        {canModerate && (
+          <button
+            type="button"
+            className={`vm-btn vm-btn-sm ${activeTab === "reports" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onClick={() => setTab("reports")}
+          >
+            Reportes antifraude
+          </button>
+        )}
         {canSchema && (
           <button
             type="button"
@@ -325,6 +357,75 @@ export const AdminWorkspacePage: React.FC = () => {
 
       {activeTab === "config" && canConfig && <AdminConfigCenterTab />}
       {activeTab === "analytics" && canConfig && <AdminAnalyticsTab />}
+
+      {activeTab === "reports" && canModerate && (
+        <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
+          <h2 style={{ margin: 0 }}>Cola antifraude y reportes ciudadanos ({abuseReports.length})</h2>
+          {abuseReports.length === 0 ? (
+            <div className="vm-panel">No existen incidencias ni reportes antifraude pendientes.</div>
+          ) : (
+            abuseReports.map((rep) => (
+              <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px" }}>
+                  <div>
+                    <strong>{rep.listing_title}</strong> · <span className="vm-mono">{rep.reason}</span>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <span className="vm-badge">{rep.listing_status}</span>
+                    <span className="vm-badge vm-badge-accent">{rep.status}</span>
+                  </div>
+                </div>
+                <p style={{ margin: 0 }}>{rep.details}</p>
+                <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                  Reportado por: <span className="vm-mono">{rep.reporter_identifier}</span>
+                </div>
+
+                {rep.status === "open" && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                    <input
+                      type="text"
+                      aria-label={`Nota de resolución para reporte ${rep.public_id}`}
+                      placeholder="Nota de resolución para auditoría..."
+                      className="vm-input"
+                      style={{ flex: 1, minWidth: "220px" }}
+                      value={reportNotes[rep.public_id] ?? ""}
+                      onChange={(e) => setReportNotes({ ...reportNotes, [rep.public_id]: e.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-primary vm-btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/v1/admin/moderation/reports/${rep.public_id}/`, {
+                          method: "PATCH",
+                          body: { status: "upheld", resolution_notes: reportNotes[rep.public_id] ?? "" },
+                        });
+                        await loadAbuseReports();
+                        setFeedback({ ok: true, text: "Incidencia confirmada y auditada." });
+                      }}
+                    >
+                      Confirmar incidencia
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/v1/admin/moderation/reports/${rep.public_id}/`, {
+                          method: "PATCH",
+                          body: { status: "dismissed", resolution_notes: reportNotes[rep.public_id] ?? "" },
+                        });
+                        await loadAbuseReports();
+                        setFeedback({ ok: true, text: "Reporte desestimado y auditado." });
+                      }}
+                    >
+                      Desestimar
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </section>
+      )}
 
       {activeTab === "moderation" && canModerate && (
         <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
@@ -616,7 +717,20 @@ export const AdminWorkspacePage: React.FC = () => {
                   </div>
 
                   {u.public_id !== user.public_id && hasPerm("users.manage_accounts") && (
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                      {u.seller_type === "dealer" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleUpdateUserAccount(u.public_id, {
+                              dealer_verified: !u.dealer_verified,
+                            })
+                          }
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                        >
+                          {u.dealer_verified ? "Retirar verificación" : "Verificar concesionario"}
+                        </button>
+                      )}
                       {hasPerm("users.manage_roles") && (
                         <select
                           aria-label={`Cambiar rol de ${u.email}`}

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Heart, MapPin, Scale } from "lucide-react";
+import { ArrowLeft, Calendar, Flag, Heart, MapPin, Scale, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { TransferCostCalculator } from "../components/TransferCostCalculator";
+import { FinancingSimulator } from "../components/FinancingSimulator";
 import type { VehicleListing } from "../types/domain";
 
 export const VehicleDetailPage: React.FC = () => {
@@ -29,6 +30,22 @@ export const VehicleDetailPage: React.FC = () => {
   const [message, setMessage] = useState("");
   const [contactStatus, setContactStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [sending, setSending] = useState(false);
+
+  // Reserva de cita / prueba dinámica
+  const [showApptForm, setShowApptForm] = useState(false);
+  const [apptKind, setApptKind] = useState("prueba_dinamica");
+  const [apptDate, setApptDate] = useState("");
+  const [apptName, setApptName] = useState(user?.full_name ?? "");
+  const [apptEmail, setApptEmail] = useState(user?.email ?? "");
+  const [apptPhone, setApptPhone] = useState(user?.phone ?? "");
+  const [apptNotes, setApptNotes] = useState("");
+  const [apptStatus, setApptStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Reporte antifraude
+  const [showReportForm, setShowReportForm] = useState(false);
+  const [reportReason, setReportReason] = useState("kilometraje_manipulado");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportStatus, setReportStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -110,6 +127,7 @@ export const VehicleDetailPage: React.FC = () => {
         `/api/v1/catalog/listings/${vehicle.slug}/contact/`,
         {
           method: "POST",
+          idempotencyKey: `contact-${vehicle.slug}-${senderEmail}-${message.slice(0, 24)}`,
           body: {
             sender_name: senderName,
             sender_email: senderEmail,
@@ -128,6 +146,57 @@ export const VehicleDetailPage: React.FC = () => {
       });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleBookAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setApptStatus(null);
+    try {
+      const isoDate = apptDate.includes("Z") || apptDate.includes("+") ? apptDate : `${apptDate}:00Z`;
+      await apiRequest(`/api/v1/catalog/listings/${vehicle.slug}/appointments/`, {
+        method: "POST",
+        idempotencyKey: `appt-${vehicle.slug}-${apptEmail}-${isoDate}`,
+        body: {
+          appointment_kind: apptKind,
+          scheduled_for: isoDate,
+          requester_name: apptName,
+          requester_email: apptEmail,
+          requester_phone: apptPhone,
+          notes: apptNotes,
+        },
+      });
+      setApptStatus({
+        ok: true,
+        text: "Solicitud de cita registrada. El vendedor confirmará el tramo horario.",
+      });
+      setApptNotes("");
+    } catch (err) {
+      setApptStatus({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No fue posible reservar ese tramo horario.",
+      });
+    }
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setReportStatus(null);
+    try {
+      await apiRequest(`/api/v1/catalog/listings/${vehicle.slug}/report/`, {
+        method: "POST",
+        body: { reason: reportReason, details: reportDetails },
+      });
+      setReportStatus({
+        ok: true,
+        text: "Reporte enviado al equipo de moderación y confianza.",
+      });
+      setReportDetails("");
+    } catch (err) {
+      setReportStatus({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo registrar el reporte.",
+      });
     }
   };
 
@@ -325,6 +394,8 @@ export const VehicleDetailPage: React.FC = () => {
             </section>
           )}
 
+          <FinancingSimulator priceEur={vehicle.price_eur} />
+
           <TransferCostCalculator
             priceEur={vehicle.price_eur}
             sellerType={vehicle.seller?.seller_type}
@@ -375,7 +446,22 @@ export const VehicleDetailPage: React.FC = () => {
             <span>
               {vehicle.city} ({vehicle.province}) ·{" "}
               {vehicle.seller?.seller_type === "dealer" ? "Concesionario / Profesional" : "Particular"}:{" "}
-              <strong>{vehicle.seller?.display_name}</strong>
+              {vehicle.seller?.dealer_slug ? (
+                <Link to={`/concesionario/${vehicle.seller.dealer_slug}`} style={{ textDecoration: "underline", fontWeight: 700 }}>
+                  {vehicle.seller.display_name}
+                </Link>
+              ) : (
+                <strong>{vehicle.seller?.display_name}</strong>
+              )}
+              {vehicle.seller?.dealer_verified && (
+                <span
+                  className="vm-badge vm-badge-accent"
+                  style={{ marginLeft: "6px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                >
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  <span>Verificado</span>
+                </span>
+              )}
             </span>
           </div>
 
@@ -517,6 +603,184 @@ export const VehicleDetailPage: React.FC = () => {
                 {sending ? "Enviando consulta..." : "Enviar consulta al vendedor"}
               </button>
             </form>
+          )}
+
+          {vehicle.status === "published" && isFeatureEnabled("appointment_booking") && (
+            <div style={{ marginTop: "18px", paddingTop: "16px", borderTop: "1px solid var(--vm-border-subtle)" }}>
+              <button
+                type="button"
+                onClick={() => setShowApptForm((v) => !v)}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                style={{ width: "100%" }}
+              >
+                <Calendar size={16} aria-hidden="true" />
+                <span>Reservar cita o prueba</span>
+              </button>
+
+              {showApptForm && (
+                <form onSubmit={handleBookAppointment} style={{ display: "grid", gap: "12px", marginTop: "14px" }}>
+                  {apptStatus && (
+                    <div
+                      role="alert"
+                      className={`vm-alert ${apptStatus.ok ? "vm-alert-success" : "vm-alert-error"}`}
+                    >
+                      {apptStatus.text}
+                    </div>
+                  )}
+
+                  <div className="vm-field">
+                    <label htmlFor="appt-kind" className="vm-label">
+                      Modalidad de cita
+                    </label>
+                    <select
+                      id="appt-kind"
+                      className="vm-select"
+                      value={apptKind}
+                      onChange={(e) => setApptKind(e.target.value)}
+                    >
+                      <option value="visita_presencial">Visita presencial en exposición</option>
+                      <option value="prueba_dinamica">Prueba dinámica en carretera</option>
+                      <option value="videollamada">Inspección guiada por videollamada</option>
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="appt-date" className="vm-label">
+                      Fecha y hora deseada
+                    </label>
+                    <input
+                      id="appt-date"
+                      type="datetime-local"
+                      required
+                      className="vm-input vm-mono"
+                      value={apptDate}
+                      onChange={(e) => setApptDate(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="appt-name" className="vm-label">
+                      Nombre para la cita
+                    </label>
+                    <input
+                      id="appt-name"
+                      type="text"
+                      required
+                      className="vm-input"
+                      value={apptName}
+                      onChange={(e) => setApptName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="appt-email" className="vm-label">
+                      Correo para confirmación
+                    </label>
+                    <input
+                      id="appt-email"
+                      type="email"
+                      required
+                      className="vm-input"
+                      value={apptEmail}
+                      onChange={(e) => setApptEmail(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="appt-phone" className="vm-label">
+                      Teléfono de contacto (opcional)
+                    </label>
+                    <input
+                      id="appt-phone"
+                      type="tel"
+                      className="vm-input"
+                      value={apptPhone}
+                      onChange={(e) => setApptPhone(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="appt-notes" className="vm-label">
+                      Observaciones (opcional)
+                    </label>
+                    <input
+                      id="appt-notes"
+                      type="text"
+                      className="vm-input"
+                      value={apptNotes}
+                      onChange={(e) => setApptNotes(e.target.value)}
+                    />
+                  </div>
+
+                  <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
+                    Confirmar solicitud de cita
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
+          {isFeatureEnabled("abuse_reporting") && (
+            <div style={{ marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--vm-border-subtle)" }}>
+              <button
+                type="button"
+                onClick={() => setShowReportForm((v) => !v)}
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                style={{ width: "100%" }}
+              >
+                <Flag size={15} aria-hidden="true" />
+                <span>Reportar incidencia en anuncio</span>
+              </button>
+
+              {showReportForm && (
+                <form onSubmit={handleReportSubmit} style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+                  {reportStatus && (
+                    <div
+                      role="alert"
+                      className={`vm-alert ${reportStatus.ok ? "vm-alert-success" : "vm-alert-error"}`}
+                    >
+                      {reportStatus.text}
+                    </div>
+                  )}
+
+                  <div className="vm-field">
+                    <label htmlFor="rep-reason" className="vm-label">
+                      Motivo del reporte
+                    </label>
+                    <select
+                      id="rep-reason"
+                      className="vm-select"
+                      value={reportReason}
+                      onChange={(e) => setReportReason(e.target.value)}
+                    >
+                      <option value="kilometraje_manipulado">Inconsistencia de kilometraje o historial</option>
+                      <option value="precio_enganoso">Precio o condiciones engañosas</option>
+                      <option value="suplantacion">Suplantación o fotografías ajenas</option>
+                      <option value="datos_incorrectos">Ficha técnica incorrecta</option>
+                      <option value="otro">Otra incidencia de seguridad</option>
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="rep-details" className="vm-label">
+                      Detalle de la incidencia
+                    </label>
+                    <textarea
+                      id="rep-details"
+                      required
+                      minLength={10}
+                      className="vm-textarea"
+                      value={reportDetails}
+                      onChange={(e) => setReportDetails(e.target.value)}
+                    />
+                  </div>
+
+                  <button type="submit" className="vm-btn vm-btn-secondary vm-btn-sm">
+                    Enviar reporte de revisión
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </aside>
       </div>

@@ -66,6 +66,13 @@ class Command(BaseCommand):
                         if fk not in payload[sec_key]:
                             payload[sec_key][fk] = fv
                             state_dirty = True
+            # Asegurar enlace de navegación a Concesionarios si procede
+            if sec_key == "content_pages":
+                for payload in (cfg_state.published_config, cfg_state.draft_config):
+                    links = payload.get("content_pages", {}).get("header_links", [])
+                    if isinstance(links, list) and not any(item.get("href") == "/concesionarios" for item in links):
+                        links.insert(3, {"label": "Concesionarios", "href": "/concesionarios", "external": False})
+                        state_dirty = True
         if state_dirty:
             cfg_state.save(update_fields=["published_config", "draft_config", "updated_at"])
 
@@ -307,6 +314,15 @@ class Command(BaseCommand):
             users_by_role[role] = user
 
         seller = users_by_role["seller"]
+        if not seller.dealer_verified or not seller.dealer_bio:
+            seller.dealer_verified = True
+            seller.dealer_bio = (
+                "Exposición especializada en deportivos europeos, híbridos de altas prestaciones y motocicletas "
+                "seleccionadas con inspección mecánica documentada."
+            )
+            seller.dealer_schedule = "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00"
+            seller.save()
+
         now = timezone.now()
 
         listings_spec = [

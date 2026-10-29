@@ -23,6 +23,7 @@ urlpatterns = [
     path("auth/password-reset/request/", views.PasswordResetRequestView.as_view(), name="auth-pw-reset-request"),
     path("auth/password-reset/confirm/", views.PasswordResetConfirmView.as_view(), name="auth-pw-reset-confirm"),
     path("auth/account/delete/", views.AccountDeleteView.as_view(), name="auth-account-delete"),
+    path("auth/gdpr/export/", views.GdprDataPortabilityExportView.as_view(), name="auth-gdpr-export"),
     path("admin/users/", views.AdminUserListView.as_view(), name="admin-users"),
     path("admin/users/<uuid:public_id>/", views.AdminUserDetailView.as_view(), name="admin-user-detail"),
     path("admin/roles/", views.AdminRoleListCreateView.as_view(), name="admin-roles"),

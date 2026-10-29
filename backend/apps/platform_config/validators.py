@@ -37,6 +37,10 @@ FEATURE_DEPENDENCIES: dict[str, list[str]] = {
     "featured_vehicles": ["catalog_public"],
     "saved_search_alerts": ["catalog_public", "notifications_center"],
     "transfer_cost_calculator": ["catalog_public"],
+    "financing_simulator": ["catalog_public"],
+    "dealer_directory": ["catalog_public"],
+    "appointment_booking": ["catalog_public"],
+    "abuse_reporting": ["catalog_public"],
 }
 
 
@@ -75,11 +79,47 @@ def validate_full_platform_config(config: dict[str, dict[str, Any]]) -> None:
     _scan_for_unsafe_strings(config)
     _validate_visual_identity(config.get("visual_identity", {}))
     _validate_modules_dependencies(config.get("modules_features", {}))
+    _validate_users_permissions(config.get("users_permissions", {}))
+    _validate_regional(config.get("regional", {}))
     _validate_operational(config.get("operational", {}))
     _validate_security_critical(config.get("security_critical", {}))
     _validate_seo(config.get("seo", {}))
     _validate_audit(config.get("audit", {}))
     _validate_communications(config.get("communications", {}))
+
+
+def _validate_users_permissions(up: dict[str, Any]) -> None:
+    threshold = int(up.get("auto_quarantine_reports_threshold", 3))
+    if not (2 <= threshold <= 50):
+        raise ValidationError(
+            {
+                "users_permissions.auto_quarantine_reports_threshold": (
+                    "El umbral de cuarentena preventiva por reportes debe estar entre 2 y 50."
+                )
+            }
+        )
+
+
+def _validate_regional(reg: dict[str, Any]) -> None:
+    tin = float(reg.get("reference_tin_pct", 6.45))
+    if not (0.0 <= tin <= 25.0):
+        raise ValidationError(
+            {"regional.reference_tin_pct": "El TIN orientativo de referencia debe situarse entre 0 % y 25 %."}
+        )
+    fee = float(reg.get("opening_fee_pct", 1.5))
+    if not (0.0 <= fee <= 5.0):
+        raise ValidationError(
+            {"regional.opening_fee_pct": "La comisión de apertura orientativa debe situarse entre 0 % y 5 %."}
+        )
+    max_months = int(reg.get("max_financing_months", 96))
+    if not (12 <= max_financing_months_val(max_months) <= 120):
+        raise ValidationError(
+            {"regional.max_financing_months": "El plazo máximo orientativo debe situarse entre 12 y 120 meses."}
+        )
+
+
+def max_financing_months_val(val: int) -> int:
+    return val
 
 
 def _validate_visual_identity(vis: dict[str, Any]) -> None:

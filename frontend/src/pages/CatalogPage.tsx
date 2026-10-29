@@ -33,16 +33,18 @@ export const CatalogPage: React.FC = () => {
   const sort = searchParams.get("sort") ?? config.sections.catalog_schema.default_sort;
   const page = Number(searchParams.get("page") ?? "1") || 1;
 
-  const filterableDynamicAttrs = metadata.dynamicAttributes.filter(
+  const filterableDynamicAttrs = (metadata.dynamicAttributes ?? []).filter(
     (attr) => attr.is_filterable && (!category || attr.category_slug === category)
   );
 
   const loadListings = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = searchParams.toString();
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set("include_facets", "1");
+      const qs = nextParams.toString();
       const res = await apiRequest<PaginatedResponse<VehicleListing>>(
-        `/api/v1/catalog/listings/${qs ? `?${qs}` : ""}`
+        `/api/v1/catalog/listings/?${qs}`
       );
       setData(res);
     } catch {
@@ -178,7 +180,7 @@ export const CatalogPage: React.FC = () => {
         >
           Todos
         </button>
-        {metadata.categories.map((cat) => (
+        {(metadata.categories ?? []).map((cat) => (
           <button
             key={cat.slug}
             type="button"
@@ -186,6 +188,9 @@ export const CatalogPage: React.FC = () => {
             onClick={() => updateFilter("category", cat.slug)}
           >
             {cat.name}
+            {data?.facets?.by_category?.[cat.slug] !== undefined
+              ? ` (${data.facets.by_category[cat.slug]})`
+              : ""}
           </button>
         ))}
       </div>

@@ -23,6 +23,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "city",
             "seller_type",
             "company_name",
+            "dealer_slug",
+            "dealer_verified",
+            "dealer_bio",
+            "dealer_schedule",
             "role_slug",
             "role_name",
             "account_status",
@@ -36,6 +40,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "public_id",
             "email",
+            "dealer_slug",
+            "dealer_verified",
             "role_slug",
             "role_name",
             "account_status",
@@ -68,11 +74,22 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         "mfa_enabled",
         "mfa_secret",
         "email_verified",
+        "dealer_verified",
+        "dealer_slug",
     }
 
     class Meta:
         model = User
-        fields = ["full_name", "phone", "city", "seller_type", "company_name", "marketing_opt_in"]
+        fields = [
+            "full_name",
+            "phone",
+            "city",
+            "seller_type",
+            "company_name",
+            "dealer_bio",
+            "dealer_schedule",
+            "marketing_opt_in",
+        ]
 
     def validate(self, attrs):
         raw = getattr(self, "initial_data", {}) or {}
@@ -178,6 +195,7 @@ class RoleDefinitionSerializer(serializers.ModelSerializer):
 class AdminUserUpdateSerializer(serializers.Serializer):
     account_status = serializers.ChoiceField(choices=["active", "suspended"], required=False)
     role_slug = serializers.SlugField(max_length=48, required=False)
+    dealer_verified = serializers.BooleanField(required=False)
     custom_permissions = serializers.ListField(
         child=serializers.CharField(max_length=80),
         required=False,

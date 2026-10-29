@@ -796,6 +796,19 @@ class AdminUserDetailView(APIView):
                 if not target.is_active:
                     UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
 
+            if "dealer_verified" in changes:
+                if not is_reauthenticated_recently(request):
+                    return Response(
+                        {
+                            "error": {
+                                "code": "reauth_required",
+                                "message": "Confirme su identidad (reautenticación) antes de otorgar o retirar verificación de concesionario.",
+                            }
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                target.dealer_verified = bool(changes["dealer_verified"])
+
             target.save()
             record_audit_event(
                 domain="accounts",
@@ -884,3 +897,118 @@ class AdminRoleDetailView(APIView):
             target_id=role.slug,
         )
         return Response({"role": RoleDefinitionSerializer(role).data})
+
+
+class GdprDataPortabilityExportView(APIView):
+    """Exportación estructurada de datos personales (Art. 15 y Art. 20 RGPD / LOPDGDD)."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def get(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de exportar el archivo completo de portabilidad RGPD.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        from apps.catalog.models import Favorite, SellerContactRequest, VehicleListing, ViewingAppointment
+        from apps.notifications.models import SavedSearchAlert
+
+        user: User = request.user
+        sessions_data = UserSessionSerializer(
+            UserSession.objects.filter(user=user).order_by("-created_at")[:50],
+            many=True,
+            context={"request": request},
+        ).data
+
+        own_listings = [
+            {
+                "public_id": str(item.public_id),
+                "slug": item.slug,
+                "title": item.title,
+                "status": item.status,
+                "price_eur": item.price_eur,
+                "province": item.province,
+                "city": item.city,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in VehicleListing.objects.filter(owner=user).order_by("-created_at")
+        ]
+
+        favorites = [
+            {
+                "listing_slug": fav.listing.slug,
+                "listing_title": fav.listing.title,
+                "saved_at": fav.created_at.isoformat(),
+            }
+            for fav in Favorite.objects.filter(user=user).select_related("listing").order_by("-created_at")
+        ]
+
+        sent_inquiries = [
+            {
+                "listing_slug": inq.listing.slug,
+                "topic": inq.topic,
+                "message": inq.message,
+                "reply_message": inq.reply_message,
+                "status": inq.status,
+                "created_at": inq.created_at.isoformat(),
+            }
+            for inq in SellerContactRequest.objects.filter(sender_user=user).select_related("listing")
+        ]
+
+        appointments = [
+            {
+                "public_id": str(ap.public_id),
+                "listing_slug": ap.listing.slug,
+                "appointment_kind": ap.appointment_kind,
+                "scheduled_for": ap.scheduled_for.isoformat(),
+                "status": ap.status,
+                "notes": ap.notes,
+                "seller_response": ap.seller_response,
+            }
+            for ap in ViewingAppointment.objects.filter(requester_user=user).select_related("listing")
+        ]
+
+        alerts = [
+            {
+                "public_id": str(al.public_id),
+                "name": al.name,
+                "category_slug": al.category_slug,
+                "brand_slug": al.brand_slug,
+                "province": al.province,
+                "max_price": al.max_price,
+                "frequency": al.frequency,
+                "created_at": al.created_at.isoformat(),
+            }
+            for al in SavedSearchAlert.objects.filter(user=user)
+        ]
+
+        record_audit_event(
+            domain="privacy",
+            action="gdpr_data_exported",
+            summary="Exportación de portabilidad de datos personales (RGPD Art. 15/20) completada.",
+            actor=user,
+            request=request,
+            target_type="User",
+            target_id=str(user.public_id),
+        )
+
+        return Response(
+            {
+                "exportedAt": timezone.now().isoformat(),
+                "regulation": "RGPD (UE) 2016/679 Art. 15 y Art. 20 / LOPDGDD",
+                "profile": UserProfileSerializer(user).data,
+                "sessions": sessions_data,
+                "listings": own_listings,
+                "favorites": favorites,
+                "inquiries_sent": sent_inquiries,
+                "appointments": appointments,
+                "saved_search_alerts": alerts,
+            }
+        )

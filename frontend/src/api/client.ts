@@ -54,12 +54,17 @@ export async function apiRequest<T>(
     method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     isFormData?: boolean;
+    idempotencyKey?: string;
   } = {}
 ): Promise<T> {
   const method = options.method ?? "GET";
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
+
+  if (options.idempotencyKey) {
+    headers["X-Idempotency-Key"] = options.idempotencyKey;
+  }
 
   if (!options.isFormData && options.body !== undefined) {
     headers["Content-Type"] = "application/json";

@@ -5,7 +5,7 @@ import csv
 import io
 
 from django.db import transaction
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -14,25 +14,31 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import UserSession
+from apps.accounts.models import User, UserSession
 from apps.accounts.permissions import make_permission_class
+from apps.audit.idempotency import execute_with_idempotency
 from apps.audit.services import record_audit_event, verify_audit_chain_integrity
 from apps.catalog.image_security import validate_and_store_listing_image
 from apps.catalog.models import (
     Brand,
     DynamicAttributeDefinition,
     Favorite,
+    ListingAbuseReport,
     ListingImage,
     ListingPriceHistory,
     SellerContactRequest,
     VehicleCategory,
     VehicleListing,
     VehicleModel,
+    ViewingAppointment,
 )
 from apps.catalog.serializers import (
     BrandSerializer,
     DynamicAttributeDefinitionSerializer,
+    ListingAbuseReportCreateSerializer,
+    ListingAbuseReportReadSerializer,
     ListingImageSerializer,
+    PublicDealerProfileSerializer,
     SellerContactRequestCreateSerializer,
     SellerContactRequestReadSerializer,
     VehicleCategorySerializer,
@@ -40,6 +46,8 @@ from apps.catalog.serializers import (
     VehicleListingListSerializer,
     VehicleListingWriteSerializer,
     VehicleModelSerializer,
+    ViewingAppointmentCreateSerializer,
+    ViewingAppointmentReadSerializer,
 )
 from apps.catalog.services import apply_listing_transition, check_seller_listing_quota
 from apps.platform_config.services import get_published_section
@@ -165,7 +173,45 @@ class PublicListingCollectionView(APIView):
             many=True,
             context={"request": request, "favorited_ids": _user_favorited_ids(request)},
         )
-        return paginator.get_paginated_response(ser.data)
+        paginated_resp = paginator.get_paginated_response(ser.data)
+
+        if str(request.query_params.get("include_facets", "")).lower() in ("1", "true"):
+            by_cat: dict[str, int] = {}
+            by_fuel: dict[str, int] = {}
+            by_trans: dict[str, int] = {}
+            by_prov: dict[str, int] = {}
+            min_eur: int | None = None
+            max_eur: int | None = None
+
+            grouped = (
+                qs.order_by()
+                .values("category__slug", "fuel_type", "transmission", "province")
+                .annotate(cnt=Count("id"), min_p=Min("price_eur"), max_p=Max("price_eur"))
+            )
+            for row in grouped:
+                cnt = int(row["cnt"])
+                c_slug = row["category__slug"]
+                by_cat[c_slug] = by_cat.get(c_slug, 0) + cnt
+                f_val = row["fuel_type"]
+                by_fuel[f_val] = by_fuel.get(f_val, 0) + cnt
+                t_val = row["transmission"]
+                by_trans[t_val] = by_trans.get(t_val, 0) + cnt
+                p_val = row["province"]
+                by_prov[p_val] = by_prov.get(p_val, 0) + cnt
+                if row["min_p"] is not None:
+                    min_eur = row["min_p"] if min_eur is None else min(min_eur, row["min_p"])
+                if row["max_p"] is not None:
+                    max_eur = row["max_p"] if max_eur is None else max(max_eur, row["max_p"])
+
+            paginated_resp.data["facets"] = {
+                "by_category": by_cat,
+                "by_fuel_type": by_fuel,
+                "by_transmission": by_trans,
+                "by_province": by_prov,
+                "price_range": {"min_eur": min_eur or 0, "max_eur": max_eur or 0},
+            }
+
+        return paginated_resp
 
 
 class PublicListingDetailView(APIView):
@@ -569,47 +615,51 @@ class PublicContactSellerView(APIView):
             )
 
         listing = get_object_or_404(VehicleListing, slug=slug, status="published")
-        ser = SellerContactRequestCreateSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        d = ser.validated_data
 
-        inquiry = SellerContactRequest.objects.create(
-            listing=listing,
-            sender_user=request.user if (request.user and request.user.is_authenticated) else None,
-            sender_name=d["sender_name"],
-            sender_email=d["sender_email"],
-            sender_phone=d.get("sender_phone", ""),
-            topic=d.get("topic", "Solicitud de información general"),
-            message=d["message"],
-        )
-        from apps.notifications.services import emit_user_notification, render_safe_template
+        def _perform_contact() -> Response:
+            ser = SellerContactRequestCreateSerializer(data=request.data)
+            ser.is_valid(raise_exception=True)
+            d = ser.validated_data
 
-        subj, body = render_safe_template(
-            "seller_inquiry",
-            {"user_name": listing.owner.full_name, "listing_title": listing.title},
-            f"Nueva consulta interesada en '{listing.title}'",
-            f"{d['sender_name']} ha enviado una consulta sobre '{listing.title}'.",
-        )
-        emit_user_notification(
-            recipient=listing.owner,
-            category="seller_inquiry",
-            title=subj,
-            body=body,
-            action_url="/mi-cuenta",
-            metadata={"inquiry_id": inquiry.pk, "listing_public_id": str(listing.public_id)},
-        )
-        record_audit_event(
-            domain="catalog",
-            action="seller_contact_sent",
-            summary=f"Solicitud de contacto registrada para '{listing.title}'.",
-            request=request,
-            target_type="SellerContactRequest",
-            target_id=str(inquiry.pk),
-        )
-        return Response(
-            {"sent": True, "message": "Su consulta se ha enviado al vendedor correctamente."},
-            status=status.HTTP_201_CREATED,
-        )
+            inquiry = SellerContactRequest.objects.create(
+                listing=listing,
+                sender_user=request.user if (request.user and request.user.is_authenticated) else None,
+                sender_name=d["sender_name"],
+                sender_email=d["sender_email"],
+                sender_phone=d.get("sender_phone", ""),
+                topic=d.get("topic", "Solicitud de información general"),
+                message=d["message"],
+            )
+            from apps.notifications.services import emit_user_notification, render_safe_template
+
+            subj, body = render_safe_template(
+                "seller_inquiry",
+                {"user_name": listing.owner.full_name, "listing_title": listing.title},
+                f"Nueva consulta interesada en '{listing.title}'",
+                f"{d['sender_name']} ha enviado una consulta sobre '{listing.title}'.",
+            )
+            emit_user_notification(
+                recipient=listing.owner,
+                category="seller_inquiry",
+                title=subj,
+                body=body,
+                action_url="/mi-cuenta",
+                metadata={"inquiry_id": inquiry.pk, "listing_public_id": str(listing.public_id)},
+            )
+            record_audit_event(
+                domain="catalog",
+                action="seller_contact_sent",
+                summary=f"Solicitud de contacto registrada para '{listing.title}'.",
+                request=request,
+                target_type="SellerContactRequest",
+                target_id=str(inquiry.pk),
+            )
+            return Response(
+                {"sent": True, "message": "Su consulta se ha enviado al vendedor correctamente."},
+                status=status.HTTP_201_CREATED,
+            )
+
+        return execute_with_idempotency(request, f"contact:{listing.slug}", _perform_contact)
 
 
 class SellerInquiryListView(APIView):
@@ -1061,8 +1111,355 @@ class AdminAnalyticsOverviewView(APIView):
                     "answered": inq_agg["answered_count"] or 0,
                     "activeSavedSearchAlerts": SavedSearchAlert.objects.filter(is_active=True).count(),
                 },
+                "trustAndSafety": {
+                    "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
+                    "pendingAppointments": ViewingAppointment.objects.filter(status="pending").count(),
+                    "verifiedDealers": User.objects.filter(
+                        seller_type="dealer", account_status="active", dealer_verified=True
+                    ).count(),
+                },
                 "outbox": outbox_agg,
                 "activeSessions": active_sessions,
                 "auditIntegrity": verify_audit_chain_integrity(),
             }
         )
+
+
+def _dealers_queryset():
+    return (
+        User.objects.filter(
+            seller_type="dealer",
+            account_status="active",
+            is_active=True,
+            role_slug="seller",
+        )
+        .annotate(
+            published_listings_count=Count("listings", filter=Q(listings__status="published"), distinct=True),
+            total_inquiries_count=Count("listings__inquiries", distinct=True),
+            answered_inquiries_count=Count(
+                "listings__inquiries",
+                filter=Q(listings__inquiries__status="answered"),
+                distinct=True,
+            ),
+        )
+        .filter(published_listings_count__gt=0)
+        .order_by("-dealer_verified", "-published_listings_count", "company_name")
+    )
+
+
+class PublicDealerListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        mods = get_published_section("modules_features")
+        if not mods.get("dealer_directory", True):
+            return Response(
+                {"error": {"code": "dealer_directory_disabled", "message": "El directorio de concesionarios está desactivado."}},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        qs = _dealers_queryset()
+        city = str(request.query_params.get("city", "")).strip()
+        if city:
+            qs = qs.filter(city__icontains=city)
+        if str(request.query_params.get("verified", "")).lower() in ("1", "true"):
+            qs = qs.filter(dealer_verified=True)
+
+        # Garantizar que todo dealer activo disponga de dealer_slug
+        dealers = list(qs[:100])
+        for d in dealers:
+            if not d.dealer_slug:
+                d.save()
+
+        return Response({"results": PublicDealerProfileSerializer(dealers, many=True).data})
+
+
+class PublicDealerDetailView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, dealer_slug: str):
+        mods = get_published_section("modules_features")
+        if not mods.get("dealer_directory", True):
+            return Response(
+                {"error": {"code": "dealer_directory_disabled", "message": "El directorio de concesionarios está desactivado."}},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        dealer = get_object_or_404(
+            User.objects.filter(seller_type="dealer", account_status="active", is_active=True).annotate(
+                published_listings_count=Count("listings", filter=Q(listings__status="published"), distinct=True),
+                total_inquiries_count=Count("listings__inquiries", distinct=True),
+                answered_inquiries_count=Count(
+                    "listings__inquiries",
+                    filter=Q(listings__inquiries__status="answered"),
+                    distinct=True,
+                ),
+            ),
+            dealer_slug=dealer_slug,
+        )
+        listings_qs = (
+            VehicleListing.objects.filter(owner=dealer, status="published", category__is_active=True)
+            .select_related("category", "brand", "owner")
+            .prefetch_related("images")
+            .order_by("-is_featured", "-published_at")
+        )
+        return Response(
+            {
+                "dealer": PublicDealerProfileSerializer(dealer).data,
+                "listings": VehicleListingListSerializer(
+                    listings_qs,
+                    many=True,
+                    context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+                ).data,
+            }
+        )
+
+
+class PublicAppointmentCreateView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ContactInquiryThrottle]
+
+    def post(self, request, slug: str):
+        mods = get_published_section("modules_features")
+        if not mods.get("appointment_booking", True):
+            return Response(
+                {"error": {"code": "appointments_disabled", "message": "La reserva de citas está temporalmente desactivada."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        listing = get_object_or_404(VehicleListing.objects.select_related("owner"), slug=slug, status="published")
+
+        def _book() -> Response:
+            ser = ViewingAppointmentCreateSerializer(data=request.data)
+            ser.is_valid(raise_exception=True)
+            d = ser.validated_data
+
+            with transaction.atomic():
+                occupied = ViewingAppointment.objects.filter(
+                    listing=listing,
+                    scheduled_for=d["scheduled_for"],
+                    status__in=("pending", "confirmed"),
+                ).exists()
+                if occupied:
+                    return Response(
+                        {
+                            "error": {
+                                "code": "slot_unavailable",
+                                "message": "Ese tramo horario ya está reservado para este vehículo. Seleccione otra hora.",
+                            }
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                appt = ViewingAppointment.objects.create(
+                    listing=listing,
+                    requester_user=request.user if (request.user and request.user.is_authenticated) else None,
+                    appointment_kind=d["appointment_kind"],
+                    scheduled_for=d["scheduled_for"],
+                    requester_name=d["requester_name"],
+                    requester_email=d["requester_email"],
+                    requester_phone=d.get("requester_phone", ""),
+                    notes=d.get("notes", ""),
+                )
+
+            from apps.notifications.services import emit_user_notification
+
+            emit_user_notification(
+                recipient=listing.owner,
+                category="appointment_requested",
+                title=f"Nueva solicitud de cita para '{listing.title}'",
+                body=f"{appt.requester_name} ha solicitado {appt.get_appointment_kind_display()} para {appt.scheduled_for:%d/%m/%Y %H:%M}.",
+                action_url="/mi-cuenta?tab=inquiries",
+                metadata={"appointment_public_id": str(appt.public_id)},
+            )
+            record_audit_event(
+                domain="catalog",
+                action="appointment_requested",
+                summary=f"Cita previa solicitada sobre '{listing.title}'.",
+                request=request,
+                target_type="ViewingAppointment",
+                target_id=str(appt.public_id),
+            )
+            return Response(ViewingAppointmentReadSerializer(appt).data, status=status.HTTP_201_CREATED)
+
+        return execute_with_idempotency(request, f"appointment:{listing.slug}", _book)
+
+
+class MyAppointmentListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = ViewingAppointment.objects.filter(requester_user=request.user).select_related("listing")
+        return Response({"results": ViewingAppointmentReadSerializer(qs, many=True).data})
+
+
+class SellerAppointmentListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = ViewingAppointment.objects.filter(listing__owner=request.user).select_related("listing")
+        return Response({"results": ViewingAppointmentReadSerializer(qs, many=True).data})
+
+
+class SellerAppointmentDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, public_id: str):
+        appt = get_object_or_404(
+            ViewingAppointment.objects.select_related("listing", "requester_user"),
+            public_id=public_id,
+            listing__owner=request.user,
+        )
+        new_status = str(request.data.get("status", "")).strip()
+        seller_resp = str(request.data.get("seller_response", "")).strip()
+
+        if "<script" in seller_resp.lower() or "javascript:" in seller_resp.lower():
+            return Response(
+                {"error": {"code": "unsafe_content", "message": "Contenido no permitido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        updated_fields = ["updated_at"]
+        if new_status in ("confirmed", "cancelled", "completed"):
+            appt.status = new_status
+            updated_fields.append("status")
+        if seller_resp:
+            appt.seller_response = seller_resp[:800]
+            updated_fields.append("seller_response")
+        appt.save(update_fields=updated_fields)
+
+        if appt.requester_user is not None and new_status in ("confirmed", "cancelled"):
+            from apps.notifications.services import emit_user_notification
+
+            label = "Cita confirmada" if new_status == "confirmed" else "Cita cancelada"
+            emit_user_notification(
+                recipient=appt.requester_user,
+                category="appointment_status",
+                title=f"{label}: {appt.listing.title}",
+                body=appt.seller_response or f"Estado actualizado para el {appt.scheduled_for:%d/%m/%Y %H:%M}.",
+                action_url=f"/vehiculo/{appt.listing.slug}",
+                metadata={"appointment_public_id": str(appt.public_id), "status": appt.status},
+            )
+
+        record_audit_event(
+            domain="catalog",
+            action="appointment_updated",
+            summary=f"Cita '{appt.public_id}' actualizada a estado '{appt.status}'.",
+            actor=request.user,
+            request=request,
+            target_type="ViewingAppointment",
+            target_id=str(appt.public_id),
+        )
+        return Response(ViewingAppointmentReadSerializer(appt).data)
+
+
+class PublicListingReportCreateView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ContactInquiryThrottle]
+
+    def post(self, request, slug: str):
+        mods = get_published_section("modules_features")
+        if not mods.get("abuse_reporting", True):
+            return Response(
+                {"error": {"code": "reporting_disabled", "message": "El canal de reporte está desactivado."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        listing = get_object_or_404(VehicleListing, slug=slug)
+        ser = ListingAbuseReportCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+
+        reporter = request.user if (request.user and request.user.is_authenticated) else None
+        if reporter is not None:
+            if ListingAbuseReport.objects.filter(listing=listing, reporter_user=reporter, status="open").exists():
+                return Response(
+                    {
+                        "error": {
+                            "code": "duplicate_report",
+                            "message": "Ya hemos registrado su reporte sobre este vehículo y está pendiente de revisión.",
+                        }
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+        up_cfg = get_published_section("users_permissions")
+        quarantine_threshold = max(2, int(up_cfg.get("auto_quarantine_reports_threshold", 3)))
+
+        with transaction.atomic():
+            report = ListingAbuseReport.objects.create(
+                listing=listing,
+                reporter_user=reporter,
+                reason=d["reason"],
+                details=d["details"],
+            )
+            open_count = ListingAbuseReport.objects.filter(listing=listing, status="open").count()
+            quarantined = False
+            if listing.status == "published" and open_count >= quarantine_threshold:
+                listing.status = "pending_moderation"
+                listing.moderation_notes = (
+                    f"Cuarentena preventiva automática tras alcanzar {open_count} reportes abiertos."
+                )
+                listing.save(update_fields=["status", "moderation_notes", "updated_at"])
+                quarantined = True
+
+        record_audit_event(
+            domain="moderation",
+            action="listing_auto_quarantined" if quarantined else "listing_abuse_reported",
+            summary=(
+                f"Anuncio '{listing.title}' puesto en cuarentena preventiva ({open_count} reportes)."
+                if quarantined
+                else f"Reporte antifraude registrado sobre '{listing.title}' ({report.reason})."
+            ),
+            request=request,
+            target_type="VehicleListing",
+            target_id=str(listing.public_id),
+        )
+        return Response(
+            {"public_id": str(report.public_id), "quarantined": quarantined},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminAbuseReportQueueView(APIView):
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def get(self, request):
+        status_filter = str(request.query_params.get("status", "")).strip()
+        qs = ListingAbuseReport.objects.select_related("listing", "reporter_user")
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        return Response({"results": ListingAbuseReportReadSerializer(qs[:100], many=True).data})
+
+
+class AdminAbuseReportDetailView(APIView):
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def patch(self, request, public_id: str):
+        report = get_object_or_404(ListingAbuseReport.objects.select_related("listing", "reporter_user"), public_id=public_id)
+        new_status = str(request.data.get("status", "")).strip()
+        notes = str(request.data.get("resolution_notes", "")).strip()
+
+        if new_status not in ("upheld", "dismissed"):
+            return Response(
+                {"error": {"code": "invalid_status", "message": "El estado de resolución debe ser 'upheld' o 'dismissed'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        report.status = new_status
+        report.resolution_notes = notes[:1000]
+        report.resolved_by = request.user
+        report.resolved_at = timezone.now()
+        report.save(update_fields=["status", "resolution_notes", "resolved_by", "resolved_at"])
+
+        record_audit_event(
+            domain="moderation",
+            action=f"abuse_report_{new_status}",
+            summary=f"Reporte antifraude '{report.public_id}' resuelto como '{new_status}'.",
+            actor=request.user,
+            request=request,
+            target_type="ListingAbuseReport",
+            target_id=str(report.public_id),
+        )
+        return Response(ListingAbuseReportReadSerializer(report).data)
+

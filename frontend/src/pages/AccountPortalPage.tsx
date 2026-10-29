@@ -47,6 +47,20 @@ interface SavedAlertItem {
   is_active: boolean;
 }
 
+interface AppointmentItem {
+  public_id: string;
+  listing_title: string;
+  listing_slug: string;
+  appointment_kind: string;
+  scheduled_for: string;
+  requester_name: string;
+  requester_email: string;
+  requester_phone: string;
+  notes: string;
+  seller_response: string;
+  status: string;
+}
+
 interface SessionItem {
   session_token: string;
   user_agent: string;
@@ -82,9 +96,12 @@ export const AccountPortalPage: React.FC = () => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [savedAlerts, setSavedAlerts] = useState<SavedAlertItem[]>([]);
+  const [sellerAppointments, setSellerAppointments] = useState<AppointmentItem[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [gdprJsonPreview, setGdprJsonPreview] = useState<string>("");
   const [reauthOpen, setReauthOpen] = useState(false);
+  const [pendingReauthAction, setPendingReauthAction] = useState<(() => Promise<void>) | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Creación de nuevo anuncio
@@ -136,12 +153,14 @@ export const AccountPortalPage: React.FC = () => {
       setSavedAlerts(alertRes.results ?? []);
 
       if (user.permissions.includes("marketplace.create_listings")) {
-        const [listRes, inqRes] = await Promise.all([
+        const [listRes, inqRes, apptRes] = await Promise.all([
           apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/"),
           apiRequest<{ results: InquiryItem[] }>("/api/v1/seller/inquiries/"),
+          apiRequest<{ results: AppointmentItem[] }>("/api/v1/seller/appointments/"),
         ]);
         setMyListings(listRes.results ?? []);
         setInquiries(inqRes.results ?? []);
+        setSellerAppointments(apptRes.results ?? []);
       }
     } catch {
       // Silenciado ante expiración
@@ -164,8 +183,8 @@ export const AccountPortalPage: React.FC = () => {
     return <Navigate to="/acceso" replace />;
   }
 
-  const categoryDynamicAttrs = metadata.dynamicAttributes.filter((a) => a.category_slug === catSlug);
-  const availableBrands = metadata.brands.filter((b) => b.category_slugs.includes(catSlug));
+  const categoryDynamicAttrs = (metadata.dynamicAttributes ?? []).filter((a) => a.category_slug === catSlug);
+  const availableBrands = (metadata.brands ?? []).filter((b) => (b.category_slugs ?? []).includes(catSlug));
 
   const handleCreateListing = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -343,10 +362,34 @@ export const AccountPortalPage: React.FC = () => {
       });
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingReauthAction(() => handleRegenerateBackupCodes);
         setReauthOpen(true);
         return;
       }
       setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "Error al generar códigos." });
+    }
+  };
+
+  const handleExportGdprData = async () => {
+    setFeedback(null);
+    try {
+      const data = await apiRequest<Record<string, unknown>>("/api/v1/auth/gdpr/export/");
+      const formatted = JSON.stringify(data, null, 2);
+      setGdprJsonPreview(formatted);
+      setFeedback({
+        ok: true,
+        text: "Archivo estructurado de portabilidad RGPD (Art. 15 y 20) generado correctamente.",
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingReauthAction(() => handleExportGdprData);
+        setReauthOpen(true);
+        return;
+      }
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No fue posible exportar sus datos.",
+      });
     }
   };
 
@@ -357,9 +400,9 @@ export const AccountPortalPage: React.FC = () => {
         onClose={() => setReauthOpen(false)}
         onVerified={() => {
           setReauthOpen(false);
-          void handleRegenerateBackupCodes();
+          if (pendingReauthAction) void pendingReauthAction();
         }}
-        reason="Confirme su identidad antes de emitir códigos MFA de respaldo de un solo uso."
+        reason="Confirme su identidad reciente para ejecutar esta operación protegida de seguridad o privacidad."
       />
 
       <div
@@ -901,6 +944,56 @@ export const AccountPortalPage: React.FC = () => {
               ))}
             </div>
           )}
+
+          {sellerAppointments.length > 0 && (
+            <div style={{ marginTop: "var(--vm-space-6)" }}>
+              <h3>Citas y pruebas dinámicas solicitadas ({sellerAppointments.length})</h3>
+              <div style={{ display: "grid", gap: "12px" }}>
+                {sellerAppointments.map((ap) => (
+                  <div key={ap.public_id} className="vm-panel" style={{ display: "grid", gap: "8px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                      <strong>{ap.listing_title}</strong>
+                      <span className="vm-badge vm-badge-accent">{ap.status}</span>
+                    </div>
+                    <div style={{ fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+                      {ap.appointment_kind} · {new Date(ap.scheduled_for).toLocaleString("es-ES")} · {ap.requester_name} (
+                      {ap.requester_email})
+                    </div>
+                    {ap.status === "pending" && (
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-primary vm-btn-sm"
+                          onClick={async () => {
+                            await apiRequest(`/api/v1/seller/appointments/${ap.public_id}/`, {
+                              method: "PATCH",
+                              body: { status: "confirmed", seller_response: "Cita confirmada por el vendedor." },
+                            });
+                            await loadAllPortalData();
+                          }}
+                        >
+                          Confirmar cita
+                        </button>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          onClick={async () => {
+                            await apiRequest(`/api/v1/seller/appointments/${ap.public_id}/`, {
+                              method: "PATCH",
+                              body: { status: "cancelled", seller_response: "Tramo no disponible." },
+                            });
+                            await loadAllPortalData();
+                          }}
+                        >
+                          Rechazar tramo
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -1187,6 +1280,38 @@ export const AccountPortalPage: React.FC = () => {
               )}
             </section>
           )}
+
+          <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+            <h2 style={{ margin: 0 }}>Portabilidad y acceso a datos personales (RGPD)</h2>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", margin: 0 }}>
+              Conforme a los artículos 15 y 20 del RGPD (UE) 2016/679 y la LOPDGDD, puede obtener una copia estructurada en formato JSON legible por máquina de sus datos, sesiones, favoritos, citas y actividad. Exige reautenticación reciente.
+            </p>
+            <div>
+              <button
+                type="button"
+                onClick={() => void handleExportGdprData()}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                Exportar mis datos personales (RGPD)
+              </button>
+            </div>
+            {gdprJsonPreview && (
+              <pre
+                className="vm-mono"
+                style={{
+                  maxHeight: "220px",
+                  overflow: "auto",
+                  padding: "12px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  fontSize: "0.8rem",
+                  margin: 0,
+                }}
+              >
+                {gdprJsonPreview}
+              </pre>
+            )}
+          </section>
 
           <form onSubmit={handleDeleteAccount} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
             <h2 style={{ marginTop: 0, color: "var(--vm-status-danger)" }}>Eliminación de cuenta</h2>

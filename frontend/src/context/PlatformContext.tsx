@@ -80,6 +80,7 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
         { label: "Catálogo", href: "/catalogo" },
         { label: "Coches", href: "/catalogo?category=coches" },
         { label: "Motos", href: "/catalogo?category=motos" },
+        { label: "Concesionarios", href: "/concesionarios" },
         { label: "Sobre VÉRTICE", href: "/p/sobre-nosotros" },
       ],
       footer_links: [
@@ -146,6 +147,10 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
       notifications_center: true,
       saved_search_alerts: true,
       transfer_cost_calculator: true,
+      financing_simulator: true,
+      dealer_directory: true,
+      appointment_booking: true,
+      abuse_reporting: true,
       promotional_banners: true,
     },
     seo: {
@@ -169,6 +174,9 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
       default_phone_prefix: "+34",
       market_country: "ES",
       dgt_transfer_fee_eur: 55,
+      reference_tin_pct: 6.45,
+      opening_fee_pct: 1.5,
+      max_financing_months: 96,
       transfer_tax_rates_by_region: {
         Madrid: 4.0,
         Andalucía: 4.0,
@@ -244,8 +252,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const refreshCatalogMetadata = useCallback(async () => {
     try {
-      const data = await apiRequest<CatalogMetadata>("/api/v1/catalog/metadata/");
-      setMetadata(data);
+      const data = await apiRequest<Partial<CatalogMetadata>>("/api/v1/catalog/metadata/");
+      setMetadata({
+        categories: Array.isArray(data?.categories) ? data.categories : [],
+        brands: Array.isArray(data?.brands) ? data.brands : [],
+        models: Array.isArray(data?.models) ? data.models : [],
+        dynamicAttributes: Array.isArray(data?.dynamicAttributes) ? data.dynamicAttributes : [],
+      });
     } catch {
       // Mantiene metadatos previos en caso de fallo transitorio
     }

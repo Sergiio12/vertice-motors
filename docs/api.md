@@ -24,9 +24,12 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `GET /api/v1/health/` · `GET /api/v1/health/ready/` | Sondas de disponibilidad (*liveness*) y preparación profunda (*readiness*: base de datos + caché). |
 | `GET /api/v1/config/public/` | Devuelve las secciones públicas publicadas con soporte `ETag` / `If-None-Match` (`HTTP 304`). Con `?preview=1` por un administrador con `config.view_admin` y MFA activo, entrega el borrador en curso (`no-store`). |
 | `GET /api/v1/catalog/metadata/` | Categorías activas, marcas, modelos y definiciones de atributos dinámicos. |
-| `GET /api/v1/catalog/listings/` | Búsqueda paginada y filtrable (`q`, `category`, `brand`, `fuel_type`, `transmission`, `seller_type`, `province`, `min_price`, `max_price`, `min_year`, `max_mileage`, `featured`, `include_sold`, `ordering`, `page`). |
-| `GET /api/v1/catalog/listings/<slug>/` | Ficha técnica completa, galería fotográfica, etiquetas comerciales, atributos dinámicos y estado de disponibilidad. |
-| `POST /api/v1/catalog/listings/<slug>/contact/` | Envía consulta al vendedor sobre un vehículo publicado (sujeto a límite de tasa `contact_seller`). |
+| `GET /api/v1/catalog/dealers/` · `GET /api/v1/catalog/dealers/<slug>/` | Directorio público de concesionarios activos con insignia `dealer_verified`, tasa de respuesta e inventario publicado del concesionario. |
+| `GET /api/v1/catalog/listings/` | Búsqueda paginada y filtrable (`q`, `category`, `brand`, `fuel_type`, `transmission`, `province`, `min_price`, `max_price`, `min_year`, `max_mileage`, `featured`, `include_sold`, `include_facets=1`, `sort`, `page`). |
+| `GET /api/v1/catalog/listings/<slug>/` | Ficha técnica completa, galería fotográfica, evolución de precios (`price_history`), perfil resumido del vendedor/concesionario y estado de disponibilidad. |
+| `POST /api/v1/catalog/listings/<slug>/contact/` | Envía consulta al vendedor sobre un vehículo publicado (soporta `X-Idempotency-Key` y límite de tasa `contact_seller`). |
+| `POST /api/v1/catalog/listings/<slug>/appointments/` | Solicita cita previa, prueba dinámica o videollamada con bloqueo anti-solapamiento horario (`409 Conflict`) y soporte `X-Idempotency-Key`. |
+| `POST /api/v1/catalog/listings/<slug>/report/` | Registra reporte antifraude ciudadano con protección anti-duplicados y cuarentena preventiva automática según umbral configurado. |
 | `GET /api/v1/cms/pages/<slug>/` | Contenido de página pública del operador (`sobre-nosotros`, `garantia-y-certificacion`, `aviso-legal-operador`, `privacidad`). |
 | `GET /api/v1/cms/faqs/` | Listado ordenado de preguntas frecuentes visibles. |
 | `GET /robots.txt` · `GET /sitemap.xml` | Reglas de rastreo y mapa XML sincronizados con la configuración SEO publicada (excluyendo siempre rutas de cuenta, administración y avisos internos). |
@@ -46,6 +49,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/auth/sessions/<token>/revoke/` | Autenticado | Revoca de inmediato una sesión concreta del usuario. |
 | `POST /api/v1/auth/sessions/revoke-others/` | Autenticado | Cierra todas las sesiones del usuario salvo la actual. |
 | `POST /api/v1/auth/account/delete/` | Autenticado + Reautenticación | Baja lógica auditada, anonimización de credenciales, retirada de anuncios y revocación total de sesiones. |
+| `GET /api/v1/auth/gdpr/export/` | Autenticado + Reautenticación | Archivo JSON estructurado de acceso y portabilidad RGPD (Art. 15 y 20), auditado y libre de secretos internos. |
+| `GET /api/v1/appointments/mine/` · `GET /api/v1/seller/appointments/` · `PATCH /api/v1/seller/appointments/<uuid>/` | Autenticado | Consulta de citas propias y confirmación/cancelación por el vendedor propietario con notificación al comprador. |
 | `GET/POST /api/v1/favorites/` · `DELETE /api/v1/favorites/<public_id>/` | `marketplace.favorite_listings` | Gestión de vehículos favoritos del usuario. |
 | `GET/POST /api/v1/seller/listings/` | `listings.create_own` | Listado de inventario propio del vendedor y alta de nuevos anuncios. |
 | `GET/PATCH /api/v1/seller/listings/<public_id>/` | Propietario o moderador | Edición controlada de anuncio propio. |
@@ -67,6 +72,7 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/admin/config/discard/` | `config.view_admin` | Descarta cambios no publicados restaurando el borrador al estado vigente. |
 | `POST /api/v1/admin/config/rollback/<ver>/` | `config.publish` + Reautenticación | Restaura una instantánea histórica previa como nueva versión publicada auditada. |
 | `GET /api/v1/admin/moderation/listings/` | `moderation.review_listings` | Cola de moderación y contadores por estado. |
+| `GET /api/v1/admin/moderation/reports/` · `PATCH /api/v1/admin/moderation/reports/<uuid>/` | `moderation.review_listings` | Cola antifraude de reportes ciudadanos y resolución auditada (`upheld` / `dismissed`). |
 | `PATCH /api/v1/admin/moderation/listings/<id>/feature/` | `moderation.feature_listings` | Destaca o retira destacado de un vehículo. |
 | `POST /api/v1/admin/catalog/{categories,brands,attributes}/` | `catalog.manage_schema` | Extensión en caliente del esquema del catálogo sin migraciones. |
 | `GET/POST /api/v1/admin/cms/{pages,faqs}/` | `cms.manage_content` | Administración de páginas públicas y FAQs. |
