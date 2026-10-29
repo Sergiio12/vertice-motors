@@ -83,26 +83,18 @@ export const HomePage: React.FC = () => {
           <section
             key="hero"
             style={{
-              paddingBlock: "var(--vm-space-7)",
+              paddingBlock: "var(--vm-space-6)",
               borderBottom: "1px solid var(--vm-border-subtle)",
             }}
           >
-            <div
-              className="vm-container"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-                gap: "var(--vm-space-6)",
-                alignItems: "center",
-              }}
-            >
+            <div className="vm-container vm-hero-grid">
               <div>
-                <h1>{home.hero_title}</h1>
-                <p style={{ fontSize: "1.0625rem", color: "var(--vm-text-secondary)", marginBottom: "24px" }}>
+                <h1 style={{ marginBottom: "14px" }}>{home.hero_title}</h1>
+                <p style={{ fontSize: "1.05rem", color: "var(--vm-text-secondary)", marginBottom: "22px" }}>
                   {home.hero_subtitle}
                 </p>
 
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginBottom: "28px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginBottom: "24px" }}>
                   <Link to={home.hero_primary_cta_href || "/catalogo"} className="vm-btn vm-btn-primary">
                     <span>{home.hero_primary_cta_label}</span>
                     <ArrowRight size={17} aria-hidden="true" />
@@ -116,14 +108,12 @@ export const HomePage: React.FC = () => {
                   <form
                     onSubmit={handleQuickSearch}
                     aria-label="Búsqueda rápida de vehículos"
+                    className="vm-hero-search-bar"
                     style={{
                       backgroundColor: "var(--vm-bg-surface)",
                       border: "1px solid var(--vm-border-strong)",
                       borderRadius: "var(--vm-radius-lg)",
                       padding: "16px",
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                      gap: "12px",
                     }}
                   >
                     <div className="vm-field">
@@ -155,7 +145,7 @@ export const HomePage: React.FC = () => {
                         value={quickBrand}
                         onChange={(e) => setQuickBrand(e.target.value)}
                       >
-                        <option value="">Todas las marcas</option>
+                        <option value="">Todas</option>
                         {metadata.brands
                           .filter((b) => !quickCategory || b.category_slugs.includes(quickCategory))
                           .map((b) => (
@@ -166,7 +156,7 @@ export const HomePage: React.FC = () => {
                       </select>
                     </div>
 
-                    <div className="vm-field">
+                    <div className="vm-field vm-hero-search-query">
                       <label htmlFor="qs-query" className="vm-label">
                         Modelo o ciudad
                       </label>
@@ -180,7 +170,7 @@ export const HomePage: React.FC = () => {
                       />
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "flex-end" }}>
+                    <div className="vm-hero-search-submit" style={{ display: "flex", alignItems: "flex-end" }}>
                       <button type="submit" className="vm-btn vm-btn-primary" style={{ width: "100%" }}>
                         <Search size={17} aria-hidden="true" />
                         <span>Buscar</span>
@@ -220,16 +210,40 @@ export const HomePage: React.FC = () => {
                 style={{
                   borderRadius: "var(--vm-radius-lg)",
                   overflow: "hidden",
-                  border: "1px solid var(--vm-border-subtle)",
-                  aspectRatio: "16 / 10",
-                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-strong)",
+                  backgroundColor: "var(--vm-bg-surface)",
                 }}
               >
-                <img
-                  src={home.hero_image_url || "/media/vehicles/porsche-911-gt.jpg"}
-                  alt="Vehículo destacado en el showroom de VÉRTICE Motors"
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <div style={{ aspectRatio: "16 / 10", backgroundColor: "var(--vm-bg-elevated)" }}>
+                  <img
+                    src={home.hero_image_url || "/media/vehicles/porsche-911-gt.jpg"}
+                    alt="Vehículo destacado en el showroom de VÉRTICE Motors"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </div>
+                <div
+                  style={{
+                    padding: "14px 18px",
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "0.925rem" }}>
+                      Showroom Seleccionado VÉRTICE
+                    </div>
+                    <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                      Kilometraje contrastado · Impuestos ITP/IVA y cuota calculados al instante
+                    </div>
+                  </div>
+                  <span className="vm-badge vm-badge-accent">
+                    {pulse?.published_total ? `${pulse.published_total} unidades activas` : "Verificación activa"}
+                  </span>
+                </div>
               </div>
             </div>
 

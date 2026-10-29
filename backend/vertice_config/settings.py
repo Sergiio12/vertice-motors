@@ -290,8 +290,8 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.UserRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "180/minute",
-        "user": "360/minute",
+        "anon": "600/minute",
+        "user": "900/minute",
         "auth_sensitive": "20/minute",
         "contact_inquiry": "10/minute",
         "upload_media": "30/minute",

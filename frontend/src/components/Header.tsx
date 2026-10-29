@@ -117,9 +117,19 @@ export const Header: React.FC = () => {
             color: "var(--vm-text-secondary)",
           }}
         >
-          <div className="vm-container" style={{ display: "flex", justifyContent: "space-between", gap: "16px" }}>
-            <span>{content.announcement_text}</span>
-            <span>{content.corporate_info.contact_phone}</span>
+          <div
+            className="vm-container"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+            }}
+          >
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{content.announcement_text}</span>
+            <span className="vm-mono" style={{ whiteSpace: "nowrap", flexShrink: 0, fontWeight: 600 }}>
+              {content.corporate_info.contact_phone}
+            </span>
           </div>
         </div>
       )}
@@ -131,12 +141,12 @@ export const Header: React.FC = () => {
           alignItems: "center",
           justifyContent: "space-between",
           minHeight: "72px",
-          gap: "20px",
+          gap: "16px",
         }}
       >
         <Link
           to="/"
-          style={{ display: "flex", alignItems: "center", gap: "12px", fontWeight: 700 }}
+          style={{ display: "flex", alignItems: "center", gap: "10px", fontWeight: 700, flexShrink: 0 }}
           aria-label={`${vis.brand_name} — Inicio`}
         >
           {vis.logo_primary_url ? (
@@ -160,6 +170,7 @@ export const Header: React.FC = () => {
                 fontFamily: "var(--vm-font-display)",
                 fontWeight: 700,
                 fontSize: "0.95rem",
+                flexShrink: 0,
               }}
             >
               {vis.brand_monogram || "VM"}
@@ -170,6 +181,7 @@ export const Header: React.FC = () => {
               fontFamily: "var(--vm-font-display)",
               fontSize: "1.125rem",
               letterSpacing: "-0.02em",
+              whiteSpace: "nowrap",
             }}
           >
             {vis.brand_name}
@@ -179,7 +191,7 @@ export const Header: React.FC = () => {
         <nav
           aria-label="Navegación principal"
           className="vm-desktop-nav"
-          style={{ display: "flex", alignItems: "center", gap: "24px" }}
+          style={{ display: "flex", alignItems: "center", gap: "18px" }}
         >
           {content.header_links.map((item) => {
             const active = location.pathname + location.search === item.href;
@@ -190,9 +202,10 @@ export const Header: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
-                  fontSize: "0.9375rem",
+                  fontSize: "0.9rem",
                   fontWeight: 500,
                   color: "var(--vm-text-secondary)",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {item.label}
@@ -202,9 +215,10 @@ export const Header: React.FC = () => {
                 key={item.href + item.label}
                 to={item.href}
                 style={{
-                  fontSize: "0.9375rem",
+                  fontSize: "0.9rem",
                   fontWeight: active ? 700 : 500,
                   color: active ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {item.label}
@@ -216,18 +230,19 @@ export const Header: React.FC = () => {
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "6px",
-              fontSize: "0.9375rem",
+              gap: "5px",
+              fontSize: "0.9rem",
               fontWeight: location.pathname === "/ayuda" ? 700 : 500,
               color: location.pathname === "/ayuda" ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
+              whiteSpace: "nowrap",
             }}
           >
-            <CircleHelp size={16} aria-hidden="true" />
+            <CircleHelp size={15} aria-hidden="true" />
             <span>Guía fácil</span>
           </Link>
         </nav>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        <div className="vm-header-actions" style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
           {isFeatureEnabled("vehicle_comparison") && compared.length > 0 && (
             <Link
               to="/comparar"
@@ -235,14 +250,15 @@ export const Header: React.FC = () => {
               aria-label={`Comparar ${compared.length} vehículos seleccionados`}
             >
               <Scale size={16} aria-hidden="true" />
-              <span>Comparar ({compared.length})</span>
+              <span className="vm-compare-word">Comparar </span>
+              <span>({compared.length})</span>
             </Link>
           )}
 
           {vis.allow_user_theme_toggle && (
             <button
               type="button"
-              className="vm-btn vm-btn-ghost vm-btn-sm"
+              className="vm-btn vm-btn-ghost vm-btn-sm vm-theme-desktop-btn"
               onClick={() => setUserThemeOverride(currentTheme === "dark" ? "light" : "dark")}
               aria-label={currentTheme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
             >
@@ -314,19 +330,49 @@ export const Header: React.FC = () => {
             </Link>
           ))}
           <Link
+            to="/comparar"
+            onClick={() => setMobileMenuOpen(false)}
+            style={{ fontSize: "1rem", fontWeight: 600 }}
+          >
+            Comparador de vehículos {compared.length > 0 ? `(${compared.length})` : ""}
+          </Link>
+          <Link
             to="/ayuda"
             onClick={() => setMobileMenuOpen(false)}
             style={{ fontSize: "1rem", fontWeight: 600 }}
           >
             Guía fácil de uso
           </Link>
+          {vis.allow_user_theme_toggle && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              onClick={() => {
+                setUserThemeOverride(currentTheme === "dark" ? "light" : "dark");
+                setMobileMenuOpen(false);
+              }}
+              style={{ alignSelf: "flex-start" }}
+            >
+              {currentTheme === "dark" ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+              <span>{currentTheme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}</span>
+            </button>
+          )}
         </nav>
       )}
 
       <style>{`
-        @media (max-width: 900px) {
+        @media (max-width: 1120px) {
           .vm-desktop-nav { display: none !important; }
           .vm-mobile-toggle { display: inline-flex !important; }
+        }
+        @media (max-width: 560px) {
+          .vm-compare-word { display: none !important; }
+          .vm-theme-desktop-btn { display: none !important; }
+          .vm-header-actions { gap: 4px !important; }
+          .vm-header-actions .vm-btn-sm { padding-inline: 7px !important; font-size: 0.8125rem !important; }
+          header .vm-container { padding-inline: 10px !important; }
+          header .vm-container > a { font-size: 0.92rem !important; gap: 6px !important; }
+          header .vm-container > a > span:first-child { width: 32px !important; height: 32px !important; font-size: 0.8rem !important; }
         }
       `}</style>
     </header>

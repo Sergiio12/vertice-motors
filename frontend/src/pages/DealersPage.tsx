@@ -102,95 +102,141 @@ export const DealersPage: React.FC = () => {
             gap: "var(--vm-space-5)",
           }}
         >
-          {dealers.map((dealer) => (
-            <article
-              key={dealer.dealer_slug}
-              className="vm-panel"
-              style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "14px" }}
-            >
-              <div>
-                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px" }}>
-                  <h2 style={{ margin: 0, fontSize: "1.25rem" }}>{dealer.company_name}</h2>
-                  {dealer.dealer_verified && (
-                    <span className="vm-badge vm-badge-accent" style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                      <ShieldCheck size={14} aria-hidden="true" />
-                      <span>Concesionario verificado</span>
-                    </span>
+          {dealers.map((dealer) => {
+            const initials = dealer.company_name
+              .split(" ")
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() ?? "")
+              .join("");
+            return (
+              <article
+                key={dealer.dealer_slug}
+                className="vm-panel"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: "16px",
+                  border: "1px solid var(--vm-border-strong)",
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", marginBottom: "10px" }}>
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: "44px",
+                        height: "44px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-brand-forest)",
+                        color: "var(--vm-accent-ink)",
+                        border: "1px solid var(--vm-border-strong)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontFamily: "var(--vm-font-display)",
+                        fontWeight: 700,
+                        fontSize: "0.95rem",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {initials || "VM"}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <h2 style={{ margin: "0 0 6px", fontSize: "1.2rem" }}>{dealer.company_name}</h2>
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                        {dealer.dealer_verified && (
+                          <span
+                            className="vm-badge vm-badge-accent"
+                            style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
+                          >
+                            <ShieldCheck size={14} aria-hidden="true" />
+                            <span>Concesionario verificado</span>
+                          </span>
+                        )}
+                        {dealer.city && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              color: "var(--vm-text-secondary)",
+                              fontSize: "0.85rem",
+                            }}
+                          >
+                            <MapPin size={14} aria-hidden="true" />
+                            <span>{dealer.city}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {dealer.dealer_bio && (
+                    <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", margin: "10px 0 0" }}>
+                      {dealer.dealer_bio}
+                    </p>
+                  )}
+
+                  {dealer.dealer_schedule && (
+                    <div style={{ fontSize: "0.8rem", color: "var(--vm-text-muted)", marginTop: "8px" }}>
+                      Horario: {dealer.dealer_schedule}
+                    </div>
+                  )}
+
+                  {typeof dealer.min_price_eur === "number" && dealer.min_price_eur > 0 && (
+                    <div
+                      style={{
+                        marginTop: "12px",
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        fontSize: "0.85rem",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                      }}
+                    >
+                      <span>
+                        Vehículos desde <strong className="vm-mono">{formatPrice(dealer.min_price_eur)}</strong>
+                      </span>
+                      {typeof dealer.min_monthly_from_eur === "number" && dealer.min_monthly_from_eur > 0 && (
+                        <span className="vm-mono" style={{ color: "var(--vm-accent-ink)", fontWeight: 700 }}>
+                          Desde {formatPrice(dealer.min_monthly_from_eur)}/mes
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
 
-                {dealer.city && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      color: "var(--vm-text-secondary)",
-                      fontSize: "0.875rem",
-                      marginTop: "8px",
-                    }}
-                  >
-                    <MapPin size={15} aria-hidden="true" />
-                    <span>{dealer.city}</span>
-                  </div>
-                )}
-
-                {dealer.dealer_bio && (
-                  <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", margin: "10px 0 0" }}>
-                    {dealer.dealer_bio}
-                  </p>
-                )}
-
-                {typeof dealer.min_price_eur === "number" && dealer.min_price_eur > 0 && (
-                  <div
-                    style={{
-                      marginTop: "12px",
-                      padding: "8px 12px",
-                      borderRadius: "var(--vm-radius-sm)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      fontSize: "0.85rem",
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      gap: "8px",
-                    }}
-                  >
-                    <span>
-                      Vehículos desde <strong className="vm-mono">{formatPrice(dealer.min_price_eur)}</strong>
-                    </span>
-                    {typeof dealer.min_monthly_from_eur === "number" && dealer.min_monthly_from_eur > 0 && (
-                      <span style={{ color: "var(--vm-accent-ink)", fontWeight: 600 }}>
-                        Desde {formatPrice(dealer.min_monthly_from_eur)}/mes
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div
-                style={{
-                  paddingTop: "12px",
-                  borderTop: "1px solid var(--vm-border-subtle)",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "12px",
-                }}
-              >
-                <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                  Stock: <strong className="vm-mono">{dealer.published_listings_count}</strong> · Respuesta:{" "}
-                  <strong className="vm-mono">{dealer.response_rate_pct}%</strong>
-                </div>
-
-                <Link
-                  to={`/concesionario/${dealer.dealer_slug}`}
-                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                <div
+                  style={{
+                    paddingTop: "12px",
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "12px",
+                  }}
                 >
-                  Ver exposición
-                </Link>
-              </div>
-            </article>
-          ))}
+                  <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                    Stock: <strong className="vm-mono">{dealer.published_listings_count}</strong> · Respuesta:{" "}
+                    <strong className="vm-mono">{dealer.response_rate_pct}%</strong>
+                  </div>
+
+                  <Link
+                    to={`/concesionario/${dealer.dealer_slug}`}
+                    className="vm-btn vm-btn-primary vm-btn-sm"
+                  >
+                    Ver exposición
+                  </Link>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

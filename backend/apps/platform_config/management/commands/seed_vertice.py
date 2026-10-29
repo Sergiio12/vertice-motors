@@ -506,7 +506,7 @@ class Command(BaseCommand):
                     "carnet_requerido": "A",
                     "peso_kg": 197,
                 },
-                "is_featured": False,
+                "is_featured": True,
                 "status": "published",
                 "description": (
                     "Café racer pura con horquilla Showa BPF, amortiguadores traseros Öhlins y pinzas Brembo M50. "
@@ -622,4 +622,135 @@ class Command(BaseCommand):
                 body="Ajuste verificado de 174.500 € a 168.900 € (-5.600 €).",
                 action_url="/vehiculo/porsche-911-carrera-gts-2024",
             )
+
+        # Exposiciones regionales adicionales verificadas para mostrar la red nacional de concesionarios
+        regional_dealers = [
+            {
+                "email": "motorrad.demo@verticemotors.local",
+                "full_name": "Marc Serra",
+                "company_name": "Vértice Motorrad Ibérica",
+                "city": "Barcelona",
+                "bio": (
+                    "Especialistas en motocicletas europeas de alta cilindrada, ediciones limitadas "
+                    "y preparación touring certificada con garantía nacional."
+                ),
+                "schedule": "Lunes a Viernes 09:30–19:30 · Sábados 10:00–13:30",
+                "listing": {
+                    "slug": "ducati-panigale-v4-sp2-barcelona-2025",
+                    "category": cat_motos,
+                    "brand": brand_objs["ducati"],
+                    "model_name": "Panigale V4 S",
+                    "title": "Ducati Panigale V4 SP2 Serie Numerada Embrague Seco",
+                    "year": 2025,
+                    "price_eur": 38900,
+                    "mileage_km": 1400,
+                    "power_cv": 215,
+                    "fuel_type": "gasolina",
+                    "transmission": "manual",
+                    "color": "Winter Test Negro Mate / Carbono",
+                    "province": "Barcelona",
+                    "city": "Barcelona",
+                    "cover_image_url": "/media/vehicles/ducati-panigale.jpg",
+                    "commercial_tags": ["Certificado VÉRTICE", "Edición numerada", "IVA deducible"],
+                    "dynamic_attributes": {
+                        "tipo_moto": "Superbike / Sport",
+                        "cilindrada_cc": 1103,
+                        "carnet_requerido": "A",
+                        "peso_kg": 173,
+                    },
+                    "is_featured": False,
+                    "status": "published",
+                    "description": (
+                        "Unidad numerada con llantas de fibra de carbono de 5 radios divididos, pinzas Brembo Stylema R "
+                        "y embrague en seco STM-EVO SBK. Revisión oficial de rodaje completada."
+                    ),
+                },
+            },
+            {
+                "email": "extremadura.demo@verticemotors.local",
+                "full_name": "Álvaro Cáceres",
+                "company_name": "Vértice Selección Extremadura",
+                "city": "Cáceres",
+                "bio": (
+                    "Delegación oficial en Extremadura dedicada a SUV híbridos de representación, berlinas ejecutivas "
+                    "y entrega a domicilio en toda la península."
+                ),
+                "schedule": "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00",
+                "listing": {
+                    "slug": "range-rover-sport-d300-dynamic-caceres-2024",
+                    "category": cat_cars,
+                    "brand": brand_objs["land-rover"],
+                    "model_name": "Range Rover Sport P550e",
+                    "title": "Land Rover Range Rover Sport D300 Dynamic SE MHEV AWD",
+                    "year": 2024,
+                    "price_eur": 96500,
+                    "mileage_km": 18500,
+                    "power_cv": 300,
+                    "fuel_type": "hibrido",
+                    "transmission": "automatico",
+                    "color": "Verde Giola Metalizado",
+                    "province": "Cáceres",
+                    "city": "Cáceres",
+                    "cover_image_url": "/media/vehicles/suv-executive.jpg",
+                    "commercial_tags": ["Certificado VÉRTICE", "Etiqueta ECO", "Garantía 24 meses"],
+                    "dynamic_attributes": {
+                        "carroceria": "SUV",
+                        "etiqueta_dgt": "ECO",
+                        "traccion": "Total (AWD)",
+                        "puertas": 5,
+                    },
+                    "is_featured": False,
+                    "status": "published",
+                    "description": (
+                        "Configuración ejecutiva microhíbrida con etiqueta ambiental ECO, suspensión neumática dinámica, "
+                        "techo panorámico deslizante y sistema de sonido Meridian."
+                    ),
+                },
+            },
+        ]
+
+        for rd in regional_dealers:
+            d_user, d_created = User.objects.get_or_create(
+                email=rd["email"],
+                defaults={
+                    "full_name": rd["full_name"],
+                    "role_slug": "seller",
+                    "seller_type": "dealer",
+                    "company_name": rd["company_name"],
+                    "city": rd["city"],
+                    "phone": "+34 927 000 420",
+                    "email_verified": True,
+                    "dealer_verified": True,
+                    "dealer_bio": rd["bio"],
+                    "dealer_schedule": rd["schedule"],
+                },
+            )
+            if d_created:
+                d_user.set_password("VerticeDemo!2026#Reg")
+                d_user.save()
+            elif not d_user.dealer_verified:
+                d_user.dealer_verified = True
+                d_user.dealer_bio = rd["bio"]
+                d_user.dealer_schedule = rd["schedule"]
+                d_user.save()
+
+            l_spec = dict(rd["listing"])
+            l_slug = l_spec.pop("slug")
+            reg_listing, _ = VehicleListing.objects.update_or_create(
+                slug=l_slug,
+                defaults={
+                    "owner": d_user,
+                    "published_at": now,
+                    **l_spec,
+                },
+            )
+            if not reg_listing.images.exists():
+                ListingImage.objects.create(
+                    listing=reg_listing,
+                    image_url=reg_listing.cover_image_url,
+                    alt_text=f"{reg_listing.title} — vista principal",
+                    width=1600,
+                    height=1000,
+                    display_order=1,
+                )
 

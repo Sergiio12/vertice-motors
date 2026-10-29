@@ -214,7 +214,7 @@ export const HelpManualPage: React.FC = () => {
         style={{
           padding: "var(--vm-space-6)",
           marginBottom: "var(--vm-space-6)",
-          borderLeft: "4px solid var(--vm-brand-accent)",
+          border: "1px solid var(--vm-border-strong)",
         }}
       >
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "20px", alignItems: "center" }}>

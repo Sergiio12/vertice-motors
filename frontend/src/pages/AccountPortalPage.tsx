@@ -1011,33 +1011,52 @@ export const AccountPortalPage: React.FC = () => {
                     gap: "16px",
                   }}
                 >
-                <div>
-                  <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "6px" }}>
-                    <span className="vm-badge">
-                      {item.status_label ??
-                        (
-                          {
-                            draft: "Borrador",
-                            pending_moderation: "En revisión",
-                            published: "Publicado",
-                            paused: "Pausado",
-                            sold: "Vendido",
-                            rejected: "Requiere corrección",
-                            withdrawn: "Retirado",
-                          } as Record<string, string>
-                        )[item.status] ??
-                        item.status}
-                    </span>
-                    <span className="vm-mono" style={{ fontWeight: 700, color: "var(--vm-accent-ink)" }}>
-                      {formatPrice(item.price_eur)}
-                    </span>
-                  </div>
-                  <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{item.title}</h3>
-                  {item.moderation_notes && (
-                    <p style={{ fontSize: "0.875rem", color: "var(--vm-status-warning)", marginTop: "6px", marginBottom: 0 }}>
-                      Observación de moderación: {item.moderation_notes}
-                    </p>
+                <div style={{ display: "flex", gap: "14px", alignItems: "center" }}>
+                  {item.primary_image && (
+                    <img
+                      src={item.primary_image}
+                      alt={item.title}
+                      style={{
+                        width: "92px",
+                        height: "62px",
+                        objectFit: "cover",
+                        borderRadius: "var(--vm-radius-md)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        flexShrink: 0,
+                      }}
+                    />
                   )}
+                  <div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginBottom: "4px" }}>
+                      <span className="vm-badge">
+                        {item.status_label ??
+                          (
+                            {
+                              draft: "Borrador",
+                              pending_moderation: "En revisión",
+                              published: "Publicado",
+                              paused: "Pausado",
+                              sold: "Vendido",
+                              rejected: "Requiere corrección",
+                              withdrawn: "Retirado",
+                            } as Record<string, string>
+                          )[item.status] ??
+                          item.status}
+                      </span>
+                      <span className="vm-mono" style={{ fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                        {formatPrice(item.price_eur)}
+                      </span>
+                      <span className="vm-mono" style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                        {item.year} · {item.city}
+                      </span>
+                    </div>
+                    <h3 style={{ margin: 0, fontSize: "1.08rem" }}>{item.title}</h3>
+                    {item.moderation_notes && (
+                      <p style={{ fontSize: "0.875rem", color: "var(--vm-status-warning)", marginTop: "6px", marginBottom: 0 }}>
+                        Observación de moderación: {item.moderation_notes}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>

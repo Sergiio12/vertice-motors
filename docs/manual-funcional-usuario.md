@@ -295,4 +295,11 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Sí. En **Mi cuenta → Mis anuncios** pulsa **«Simular cambio de precio»**, escribe el importe que tengas en mente y pulsa **«Calcular impacto del precio»**. El servidor te mostrará al instante si pasas a tener etiqueta *«Buen precio»* o *«Precio excelente»*, qué cuota mensual verán los compradores y si tu vehículo entrará automáticamente en las *«Oportunidades con rebaja reciente»* de la portada. Si te convence, pulsa **«Aplicar este nuevo precio»** y quedará actualizado en el acto.
 - **«¿Los gastos de transferencia y la cuota mensual me obligan a contratar financiación?»**
   No. Son herramientas informativas gratuitas calculadas con precisión por nuestro servidor para que conozcas el coste real orientativo antes de hablar con el vendedor.
+- **«He elegido dos o tres vehículos para comparar y he recargado la página sin querer: ¿tengo que volver a buscarlos?»**
+  No. Tu selección del comparador se conserva automáticamente mientras mantengas abierta la pestaña del navegador, incluso si recargas la página o entras a ver los detalles de otro vehículo antes de volver a **Comparar**.
+- **«¿Cómo uso los filtros del catálogo desde el ordenador o desde el teléfono móvil?»**
+  En ordenador tienes siempre a la izquierda la columna **«Refinar criterios»** junto a las fotos de los vehículos para que veas cómo cambia el listado al instante sin perder de vista los coches y motos. En el teléfono móvil, los filtros quedan recogidos para que veas primero los vehículos; pulsa **«Mostrar filtros»** cuando quieras afinar por precio, kilómetros, año o etiqueta ambiental DGT.
+- **«No recuerdo bien qué contraseña estoy escribiendo al entrar: ¿puedo verla antes de pulsar Entrar?»**
+  Sí. Junto al recuadro de contraseña en la pantalla de **Acceso** tienes el botón con el icono del ojo (**Mostrar / Ocultar contraseña**) para revisar lo que has escrito con total comodidad.
+
 

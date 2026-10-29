@@ -331,6 +331,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           style: "currency",
           currency: reg.currency_code || "EUR",
           maximumFractionDigits: 0,
+          useGrouping: "always" as unknown as boolean,
         }).format(amountEur);
       } catch {
         return `${amountEur.toLocaleString("es-ES")} €`;
@@ -342,7 +343,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const formatMileage = useCallback(
     (km: number) => {
       const reg = config.sections.regional;
-      const num = new Intl.NumberFormat(reg.default_locale || "es-ES").format(km);
+      const num = new Intl.NumberFormat(reg.default_locale || "es-ES", {
+        useGrouping: "always" as unknown as boolean,
+      }).format(km);
       return `${num} ${reg.distance_unit || "km"}`;
     },
     [config]

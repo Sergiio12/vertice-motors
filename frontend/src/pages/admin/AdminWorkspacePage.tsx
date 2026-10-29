@@ -251,11 +251,30 @@ export const AdminWorkspacePage: React.FC = () => {
         }}
       />
 
-      <div style={{ marginBottom: "var(--vm-space-5)" }}>
-        <h1 style={{ marginBottom: "6px" }}>Administración y Gobierno de Plataforma</h1>
-        <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
-          Área administrativa independiente · Sesión autenticada como <strong>{user.full_name}</strong> ({user.role_name}).
-        </p>
+      <div
+        className="vm-panel"
+        style={{
+          marginBottom: "var(--vm-space-4)",
+          padding: "var(--vm-space-4) var(--vm-space-5)",
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+          border: "1px solid var(--vm-border-strong)",
+        }}
+      >
+        <div>
+          <h1 style={{ marginBottom: "4px", fontSize: "1.75rem" }}>
+            Administración y Gobierno de Plataforma
+          </h1>
+          <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0, fontSize: "0.925rem" }}>
+            Área administrativa independiente · Sesión autenticada como{" "}
+            <strong>{user.full_name.replace(/\s*\([^)]*\)\s*$/, "")}</strong> · Rol:{" "}
+            <strong>{user.role_name}</strong>
+          </p>
+        </div>
+        <span className="vm-badge vm-badge-accent">Control sin código activo · MFA verificado</span>
       </div>
 
       {feedback && (

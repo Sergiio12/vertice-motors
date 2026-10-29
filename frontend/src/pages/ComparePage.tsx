@@ -84,10 +84,17 @@ export const ComparePage: React.FC = () => {
             Nuestro sistema destaca automáticamente el mejor dato de cada fila para ayudarte a decidir sin complicaciones.
           </p>
         </div>
-        <button type="button" onClick={clearCompare} className="vm-btn vm-btn-ghost vm-btn-sm">
-          <Trash2 size={15} aria-hidden="true" />
-          <span>Quitar todos</span>
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          {vehicles.length < 3 && (
+            <Link to="/catalogo" className="vm-btn vm-btn-secondary vm-btn-sm">
+              + Añadir otro vehículo ({3 - vehicles.length} libre{3 - vehicles.length === 1 ? "" : "s"})
+            </Link>
+          )}
+          <button type="button" onClick={clearCompare} className="vm-btn vm-btn-ghost vm-btn-sm">
+            <Trash2 size={15} aria-hidden="true" />
+            <span>Quitar todos</span>
+          </button>
+        </div>
       </div>
 
       {highlights?.verdict_es && (
@@ -95,13 +102,17 @@ export const ComparePage: React.FC = () => {
           className="vm-panel"
           style={{
             marginBottom: "var(--vm-space-5)",
-            borderLeft: "3px solid var(--vm-brand-accent)",
+            border: "1px solid var(--vm-border-strong)",
+            backgroundColor: "var(--vm-bg-elevated)",
             display: "grid",
-            gap: "4px",
+            gap: "6px",
           }}
         >
-          <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Resumen objetivo para ayudarte a decidir</div>
-          <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.925rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "0.95rem" }}>
+            <Award size={17} style={{ color: "var(--vm-accent-ink)" }} aria-hidden="true" />
+            <span>Resumen objetivo para ayudarte a decidir</span>
+          </div>
+          <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.925rem", maxWidth: "none" }}>
             {highlights.verdict_es}
           </p>
         </div>

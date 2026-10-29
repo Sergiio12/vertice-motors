@@ -70,15 +70,15 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
             {vehicle.status === "sold" ? (
               <span className="vm-badge vm-badge-sold">Vendido</span>
             ) : vehicle.is_featured ? (
-              <span className="vm-badge vm-badge-accent">Selección</span>
+              <span className="vm-badge vm-photo-badge-accent">Selección</span>
             ) : null}
-            <span className="vm-badge">{vehicle.category_name}</span>
+            <span className="vm-badge vm-photo-badge">{vehicle.category_name}</span>
             {vehicle.environmental_badge && vehicle.environmental_badge.code !== "SIN_DISTINTIVO" && (
               <span
-                className="vm-badge vm-badge-accent"
+                className="vm-badge vm-photo-badge-accent"
                 title={vehicle.environmental_badge.label}
               >
-                DGT {vehicle.environmental_badge.code}
+                DGT {vehicle.environmental_badge.code === "0" ? "CERO Emisiones" : vehicle.environmental_badge.code}
               </span>
             )}
           </div>
@@ -209,7 +209,8 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
                 : `Añadir ${vehicle.title} al comparador`
             }
           >
-            <Scale size={16} aria-hidden="true" />
+            <Scale size={15} aria-hidden="true" />
+            <span>{selectedForCompare ? "En comparador" : "Comparar"}</span>
           </button>
         )}
 

@@ -1,0 +1,139 @@
+# Informe de Auditoría Visual UI/UX (Antes vs. Después) y QA Integral — VÉRTICE Motors
+
+**Fecha de verificación:** 29 de octubre de 2026  
+**Rama verificada:** `arena/d42a0358-vertice-motors`  
+**Entorno auditado:** Aplicación web desplegada en vivo (`Website` en `0.0.0.0:5173` con proxy a `API server` en `127.0.0.1:8000`) y auditada con navegador Chromium real (`1440×920` escritorio y `390×844` móvil Retina).
+
+---
+
+## 1. Resumen Ejecutivo de Resultados de QA
+
+| Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
+| :--- | :--- | :--- |
+| **Suite Backend (TDD, Criptografía, Negocio, Permisos)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **67 / 67 pruebas superadas** (`0` fallos) |
+| **Suite Frontend (TDD, Flujos Comerciales, Accesibilidad)** | `vitest` + Testing Library + `axe-core` | **40 / 40 pruebas superadas** (`14/14` suites) |
+| **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia** (`0` errores TypeScript) |
+| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo y `frontend/src` | **`0` anti-patrones · `0` avisos de contraste** |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre las 13 vistas (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en las 13 pantallas y ambos temas |
+| ** Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
+| **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en las 13 pantallas |
+| **Seguridad E2E, Cookies y Aislamiento Legal** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`93/93` peticiones firmadas (`X-Vertice-Request-MAC`), `vm_sessionid` `HttpOnly`, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
+| **Análisis Estático y Auditoría de Dependencias** | `ruff`, `bandit -ll`, `pip-audit`, `npm audit --omit=dev` | **`0` hallazgos SAST · `0` vulnerabilidades conocidas** |
+
+---
+
+## 2. Comparativas Visuales Pantalla por Pantalla («Antes y Después»)
+
+Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/antes/`, `docs/capturas-qa/despues/` y las láminas comparativas lado a lado en `docs/capturas-qa/comparativas/`.
+
+### 2.1. Portada Principal y Hero Comercial (`/` · `1440×920`)
+- **Diagnóstico Antes:** El botón «Buscar» saltaba a una segunda fila dejando medio recuadro vacío; la fotografía principal carecía de pie editorial; la sección de selección destacada mostraba 4 tarjetas en rejilla de 3 columnas (dejando 2 huecos vacíos en la segunda fila); los números de 4 cifras se mostraban sin punto de miles (`9400 km`, `1805 €`) y los botones de comparación solo mostraban un icono sin texto para usuarios no expertos.
+- **Mejora Después:** Barra de búsqueda rápida alineada en una sola fila equilibrada; tarjeta de portada con pie de exposición verificada y contador de stock activo; cuadrícula de **6 vehículos destacados** (2 filas completas de 3 columnas); formato numérico español universal con separador de miles (`9.400 km`, `1.805 €/mes`); etiquetas ambientales claras (`DGT CERO Emisiones`, `DGT ECO`, `DGT C`) y botón explícito **«Comparar»** en cada tarjeta.
+
+![Comparativa Antes y Después — Portada Principal](capturas-qa/comparativas/01-portada-antes-despues.png)
+
+---
+
+### 2.2. Catálogo de Vehículos y Filtros E-Commerce (`/catalogo` · `1440×920`)
+- **Diagnóstico Antes:** Un bloque horizontal de 15 campos de filtro ocupaba toda la mitad superior de la pantalla, de modo que **no se veía ningún vehículo sin hacer scroll**.
+- **Mejora Después:** Arquitectura e-commerce profesional con **columna lateral izquierda fija (`280px`)** para refinar criterios y **cuadrícula inmediata de vehículos a la derecha**, mostrando fotografías, precios al contado, cuotas orientativas del servidor y etiquetas DGT desde el primer vistazo. En móvil, los filtros se pliegan automáticamente en un panel desplegable limpio.
+
+![Comparativa Antes y Después — Catálogo de Vehículos](capturas-qa/comparativas/02-catalogo-antes-despues.png)
+
+---
+
+### 2.3. Ficha Detallada de Vehículo y Calculadoras 100 % Backend (`/vehiculo/:slug` · `1440×920`)
+- **Diagnóstico Antes:** La columna derecha carecía de cuota mensual orientativa junto al precio y obligaba a desplazarse hacia abajo para localizar el formulario de contacto o cita; bajo la galería no existía un resumen rápido de datos clave.
+- **Mejora Después:** Franja ejecutiva de 4 indicadores bajo la galería (**Año · Kilometraje · Potencia · Transmisión**); precio al contado acompañado de la cuota mensual calculada en servidor (`Desde 1.805 €/mes`) y botón principal **«Contactar o reservar prueba»** visible sin hacer scroll; selectores de pestañas tipo píldora en el bloque de calculadoras oficiales (100 % servidor: ITP/IVA autonómico, Contado vs. Financiado, TCO anual y entrega de vehículo usado).
+
+![Comparativa Antes y Después — Ficha de Vehículo](capturas-qa/comparativas/03-ficha-vehiculo-antes-despues.png)
+
+---
+
+### 2.4. Comparador Lado a Lado con Persistencia (`/comparar` · `1440×920`)
+- **Diagnóstico Antes:** La selección del comparador vivía únicamente en memoria volátil de React (se perdía al recargar la página) y empleaba un borde lateral decorativo tipo pestaña (`border-left`) sobre el resumen.
+- **Mejora Después:** Persistencia segura en `sessionStorage` de los resúmenes públicos seleccionados (sobrevive a recargas y navegación directa sin almacenar ningún dato sensible ni token), resumen objetivo limpio con sello de recomendación del servidor y resaltado automático del mejor precio, menor cuota mensual y menor gasto anual.
+
+![Comparativa Antes y Después — Comparador](capturas-qa/comparativas/04-comparador-antes-despues.png)
+
+---
+
+### 2.5. Red Nacional de Concesionarios Verificados (`/concesionarios` · `1440×920`)
+- **Diagnóstico Antes:** El directorio mostraba una única tarjeta aislada en el tercio izquierdo con dos columnas vacías a la derecha y botones secundarios discretos.
+- **Mejora Después:** Red nacional equilibrada en 3 columnas (**Madrid**, **Barcelona** y **Cáceres / Extremadura**) con monogramas corporativos en verde bosque, horarios de atención comercial, precio y cuota mínima formateados desde servidor y botón principal **«Ver exposición»**.
+
+![Comparativa Antes y Después — Concesionarios](capturas-qa/comparativas/05-concesionarios-antes-despues.png)
+
+---
+
+### 2.6. Exposición Oficial de Concesionario (`/concesionario/:slug` · `1440×920`)
+- **Diagnóstico Antes:** Las tarjetas del inventario del concesionario heredaban etiquetas sobre foto con opacidad translúcida, kilometrajes de 4 cifras sin punto y botón de comparar sin texto.
+- **Mejora Después:** Cabecera institucional de concesionario verificado con métricas auditadas (unidades activas, precio desde contado, cuota orientativa y 100 % tasa de respuesta) e inventario con tarjetas de alto contraste WCAG AA.
+
+![Comparativa Antes y Después — Exposición de Concesionario](capturas-qa/comparativas/06-exposicion-concesionario-antes-despues.png)
+
+---
+
+### 2.7. Guía Práctica Paso a Paso para Cualquier Usuario (`/ayuda` · `1440×920`)
+- **Diagnóstico Antes:** Listas de pasos con bordes laterales repetitivos que recargaban la lectura.
+- **Mejora Después:** Cabecera de bienvenida en lenguaje cotidiano con buscador instantáneo de dudas, filtros por tarea (*Comprar*, *Vender*, *Citas y mensajes*, *Gastos y cuotas*, *Mi cuenta y seguridad*) y listas numeradas limpias pensadas para personas sin conocimientos técnicos.
+
+![Comparativa Antes y Después — Guía de Uso](capturas-qa/comparativas/07-guia-ayuda-antes-despues.png)
+
+---
+
+### 2.8. Acceso, Registro y Verificación MFA (`/acceso` · `1440×920`)
+- **Diagnóstico Antes:** Una tarjeta estrecha de `480px` flotando sola en mitad de un lienzo oscuro vacío y campos sin textos de ejemplo ni botón para mostrar la contraseña.
+- **Mejora Después:** Composición equilibrada en **dos columnas**: panel informativo de ventajas y garantías de privacidad RGPD a la izquierda y tarjeta de acceso/registro/MFA a la derecha con placeholders claros y conmutador accesible **Mostrar / Ocultar contraseña** (`44×44px`).
+
+![Comparativa Antes y Después — Acceso y Registro MFA](capturas-qa/comparativas/08-acceso-mfa-antes-despues.png)
+
+---
+
+### 2.9. Portal Personal del Vendedor y Comprador (`/mi-cuenta` · `1440×920`)
+- **Diagnóstico Antes:** Las filas de vehículos publicados por el vendedor no mostraban miniatura fotográfica ni ciudad, dificultando identificar cada unidad de un vistazo.
+- **Mejora Después:** Filas enriquecidas con **miniatura fotográfica `76×54px`**, año, ubicación, estado editorial, asistente de calidad comercial (puntuación `0–100` calculada en servidor) y simulador de impacto de cambio de precio.
+
+![Comparativa Antes y Después — Mi Cuenta Vendedor](capturas-qa/comparativas/09-mi-cuenta-vendedor-antes-despues.png)
+
+---
+
+### 2.10. Consola de Administración y Gobierno sin Código (`/panel-admin` · `1440×920`)
+- **Diagnóstico Antes:** Las 8 pestañas superiores de gobierno empleaban botones fantasma sin jerarquía visual clara respecto a la pestaña activa y el selector de color nativo quedaba comprimido a `44×36px`.
+- **Mejora Después:** Barra superior de pestañas tipo píldora con estado activo inequívoco en lima corporativo, menú lateral de las 14 áreas configurables sin tocar código, selectores cromáticos `44×44px` con validación de contraste y acceso protegido con MFA al aviso interno exclusivo para roles autorizados.
+
+![Comparativa Antes y Después — Consola de Administración](capturas-qa/comparativas/10-panel-admin-antes-despues.png)
+
+---
+
+### 2.11. Experiencia Móvil — Portada Principal (`/` · `390×844`)
+- **Diagnóstico Antes:** En pantallas móviles de `390px`, el teléfono superior se partía en 3 líneas (`+34 910 / 608 / 420`), el nombre `VÉRTICE Motors` se dividía en 2 renglones y los selectores `Coches y Motc` / `Todas las marc` quedaban truncados a media palabra.
+- **Mejora Después:** Franja superior con teléfono en línea continua, cabecera compacta sin desbordamiento horizontal (`0 px` incluso con el contador del comparador activo) y controles táctiles de ancho completo legibles al 100 %.
+
+![Comparativa Antes y Después — Móvil Portada](capturas-qa/comparativas/11-movil-portada-antes-despues.png)
+
+---
+
+### 2.12. Experiencia Móvil — Catálogo Responsivo (`/catalogo` · `390×844`)
+- **Diagnóstico Antes:** Al abrir el catálogo en el móvil aparecían los 15 filtros desplegados empujando todos los coches varias pantallas hacia abajo.
+- **Mejora Después:** Los filtros avanzados se mantienen recogidos bajo el botón **«Mostrar filtros»** en móvil, priorizando el asesor guiado en 3 pasos, el buscador en lenguaje natural y las etiquetas rápidas DGT con `0 px` de desbordamiento lateral.
+
+![Comparativa Antes y Después — Móvil Catálogo](capturas-qa/comparativas/12-movil-catalogo-antes-despues.png)
+
+---
+
+### 2.13. Páginas Informativas y Certificación VÉRTICE (`/p/garantia-y-certificacion` · `1440×920`)
+- **Diagnóstico Antes:** Texto suelto sobre el fondo negro sin contenedor editorial, sin navegación entre páginas legales/informativas y sin llamada a la acción siguiente.
+- **Mejora Después:** Navegación superior entre secciones institucionales (*Garantía y Certificación*, *Sobre VÉRTICE Motors*, *Aviso Legal*, *Política de Privacidad* y *Guía práctica*), tarjeta editorial de alta legibilidad y accesos directos al inventario verificado y a la red de concesionarios.
+
+![Comparativa Antes y Después — Certificación y Páginas Legales](capturas-qa/comparativas/13-pagina-certificacion-antes-despues.png)
+
+---
+
+## 3. Invariantes de Seguridad y Arquitectura Verificados en QA
+
+1. **100 % Cálculos y Reglas en Backend:** Todas las cuotas financieras (TIN/TAE), comparativas Contado vs. Financiado, impuestos autonómicos ITP/IVA + tasa DGT, presupuesto máximo mensual inverso, coste anual TCO, valoración de vehículo a cambio, termómetro de precio y puntuación de calidad de anuncios se calculan exclusivamente en Django (`backend/apps/catalog/`). El frontend solo formatea y presenta los resultados firmados.
+2. **Canal Cifrado de Extremo a Extremo y Prueba de Posesión:** En la prueba E2E sobre Chromium real se verificaron `93/93` peticiones API protegidas con `ECDH P-256 + HKDF-SHA256 + AES-256-GCM`, firma por petición `X-Vertice-Request-MAC` (HMAC-SHA256), identificador de correlación `X-Vertice-Request-Id` y verificación de integridad `X-Vertice-Content-SHA256`.
+3. **Cifrado en Reposo Verificado:** `38` campos sensibles cifrados en base de datos con `AES-256-GCM` y rotación HKDF verificada (`0` registros pendientes de recifrado).
+4. **Cero Tokens en `localStorage`:** Sesiones gestionadas mediante cookie `vm_sessionid` con atributo `HttpOnly` activo y `SameSite=Lax`.
+5. **Aislamiento Estricto del Aviso Interno de Responsabilidad:** Verificado en navegador real y pruebas automatizadas que ni visitantes anónimos, ni compradores, ni vendedores, ni moderadores sin el permiso explícito `view_developer_liability_notice` reciben jamás dicho texto en HTML, API, `/robots.txt` ni `/sitemap.xml`.

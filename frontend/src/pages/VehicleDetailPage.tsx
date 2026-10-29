@@ -312,14 +312,7 @@ export const VehicleDetailPage: React.FC = () => {
         </Link>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-          gap: "var(--vm-space-6)",
-          alignItems: "start",
-        }}
-      >
+      <div className="vm-detail-grid">
         {/* Columna principal: Galería y especificaciones */}
         <div>
           <div
@@ -387,7 +380,42 @@ export const VehicleDetailPage: React.FC = () => {
             </div>
           )}
 
-          <section style={{ marginTop: "var(--vm-space-6)" }}>
+          {/* Resumen visual instantáneo de datos clave */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
+              gap: "10px",
+              marginTop: "var(--vm-space-4)",
+            }}
+          >
+            {[
+              { k: "Año", v: String(vehicle.year) },
+              { k: "Kilometraje", v: formatMileage(vehicle.mileage_km) },
+              { k: "Potencia", v: `${vehicle.power_cv} ${powerUnit}` },
+              {
+                k: "Transmisión",
+                v: vehicle.transmission === "automatico" ? "Automático" : "Manual",
+              },
+            ].map((kpi) => (
+              <div
+                key={kpi.k}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>{kpi.k}</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "0.95rem", marginTop: "2px" }}>
+                  {kpi.v}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <section style={{ marginTop: "var(--vm-space-5)" }}>
             <h2 style={{ marginTop: 0 }}>Especificaciones técnicas</h2>
             <dl
               style={{
@@ -783,7 +811,7 @@ export const VehicleDetailPage: React.FC = () => {
         </div>
 
         {/* Columna comercial: Precio, estado, vendedor y contacto */}
-        <aside className="vm-panel">
+        <aside className="vm-panel vm-sticky-aside">
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
             <span className="vm-badge">{vehicle.category_name}</span>
             {vehicle.status === "sold" && <span className="vm-badge vm-badge-sold">Vendido</span>}
@@ -800,19 +828,54 @@ export const VehicleDetailPage: React.FC = () => {
             ))}
           </div>
 
-          <h1 style={{ fontSize: "1.65rem", marginBottom: "8px" }}>{vehicle.title}</h1>
+          <h1 style={{ fontSize: "1.6rem", marginBottom: "10px" }}>{vehicle.title}</h1>
 
           <div
-            className="vm-mono"
             style={{
-              fontSize: "2rem",
-              fontWeight: 700,
-              color: "var(--vm-accent-ink)",
-              marginBottom: "8px",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: "12px",
+              marginBottom: "12px",
+              paddingBottom: "12px",
+              borderBottom: "1px solid var(--vm-border-subtle)",
             }}
           >
-            {formatPrice(vehicle.price_eur)}
+            <div
+              className="vm-mono"
+              style={{
+                fontSize: "2rem",
+                fontWeight: 700,
+                color: "var(--vm-accent-ink)",
+                lineHeight: 1.1,
+              }}
+            >
+              {formatPrice(vehicle.price_eur)}
+            </div>
+            {vehicle.monthly_from_eur && vehicle.monthly_from_eur > 0 ? (
+              <div style={{ textAlign: "right" }}>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem" }}>
+                  Desde {formatPrice(vehicle.monthly_from_eur)}/mes
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                  Cuota orientativa sin entrada obligatoria
+                </div>
+              </div>
+            ) : null}
           </div>
+
+          {vehicle.status === "published" && (
+            <div style={{ marginBottom: "14px" }}>
+              <a
+                href="#contacto-vendedor"
+                className="vm-btn vm-btn-primary"
+                style={{ width: "100%" }}
+              >
+                Contactar o reservar prueba
+              </a>
+            </div>
+          )}
 
           {vehicle.price_indicator && (
             <div
@@ -1129,7 +1192,7 @@ export const VehicleDetailPage: React.FC = () => {
               El canal de contacto directo está temporalmente deshabilitado por el administrador.
             </div>
           ) : (
-            <form onSubmit={handleContactSubmit} style={{ display: "grid", gap: "14px" }}>
+            <form id="contacto-vendedor" onSubmit={handleContactSubmit} style={{ display: "grid", gap: "14px" }}>
               <h2 style={{ marginTop: 0, fontSize: "1.2rem" }}>
                 {uiLabel("cta_contact_seller", "Solicitar información al vendedor")}
               </h2>

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { VehicleListing } from "../types/domain";
 
 interface CompareContextValue {
@@ -8,10 +8,42 @@ interface CompareContextValue {
   isCompared: (publicId: string) => boolean;
 }
 
+const COMPARE_SESSION_KEY = "vm_compare_public_v1";
+
+function loadInitialCompare(): VehicleListing[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.sessionStorage.getItem(COMPARE_SESSION_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is VehicleListing =>
+          Boolean(item && typeof item === "object" && "public_id" in item && "slug" in item)
+      )
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 const CompareContext = createContext<CompareContextValue | null>(null);
 
 export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [compared, setCompared] = useState<VehicleListing[]>([]);
+  const [compared, setCompared] = useState<VehicleListing[]>(loadInitialCompare);
+
+  useEffect(() => {
+    try {
+      if (compared.length === 0) {
+        window.sessionStorage.removeItem(COMPARE_SESSION_KEY);
+      } else {
+        window.sessionStorage.setItem(COMPARE_SESSION_KEY, JSON.stringify(compared));
+      }
+    } catch {
+      // Ignorado en modo privado estricto
+    }
+  }, [compared]);
 
   const toggleCompare = useCallback((vehicle: VehicleListing) => {
     setCompared((prev) => {
