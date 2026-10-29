@@ -309,6 +309,11 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   En **Mi cuenta → Perfil y sesiones**, el servidor traduce automáticamente la información técnica de cada conexión a español sencillo (por ejemplo: *«Navegador Chrome en Ordenador Windows»* o *«Teléfono iPhone»*), marca con **«Activa ahora»** el dispositivo que estás usando en este momento y te permite cerrar cualquier otro con el botón **«Cerrar dispositivo»**.
 - **«He entrado en un enlace antiguo que ya no existe: ¿cómo vuelvo a encontrar el coche que buscaba?»**
   Si abres una dirección que haya cambiado o un anuncio finalizado, verás un aviso claro con un **buscador directo integrado** para escribir al instante la marca, el modelo o la ciudad que te interese sin tener que retroceder.
+- **«¿Puedo entrar con este coche o moto en la Zona de Bajas Emisiones (ZBE) de mi ciudad y cuánto ahorro al aparcar en la calle?»**
+  Sí. En la ficha de cualquier vehículo verás el apartado **«Movilidad urbana ZBE»**: elige tu ciudad habitual (*Madrid, Barcelona, Cáceres, Valencia, Sevilla, Bilbao, Zaragoza o Málaga*), marca si sueles aparcar en la calle y pulsa **«Comprobar ZBE y ahorro en mi ciudad»**. Nuestro servidor calcula al instante si tienes acceso libre o condicionado y cuántos euros al año ahorras aproximadamente entre parquímetros regulados (SER/ORA) y bonificación en el impuesto municipal.
+- **«Soy vendedor o concesionario: ¿puedo descargar todo mi inventario en Excel / CSV de forma segura?»**
+  Sí. En **Mi cuenta → Mis anuncios** pulsa **«Exportar CSV»**: el listado completo viaja cifrado de extremo a extremo desde el servidor hasta tu navegador y se descarga automáticamente listo para abrir en tu hoja de cálculo.
+
 
 
 

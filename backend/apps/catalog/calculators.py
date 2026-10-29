@@ -1864,6 +1864,162 @@ def compute_personal_economy_check(
     }
 
 
+SUPPORTED_ZBE_CITIES: dict[str, dict[str, Any]] = {
+    "madrid": {
+        "name": "Madrid",
+        "base_ser_annual_eur": 540,
+        "base_ivtm_eur": 148,
+        "special_zone_note_c": "En Madrid ZBE general circula sin restricción; para entrar a Distrito Centro o Plaza Elíptica debe estacionar en un parking público o concertado.",
+    },
+    "barcelona": {
+        "name": "Barcelona",
+        "base_ser_annual_eur": 520,
+        "base_ivtm_eur": 144,
+        "special_zone_note_c": "Circulación permitida en toda la ZBE Rondes de Barcelona dentro y fuera del horario laboral.",
+    },
+    "caceres": {
+        "name": "Cáceres",
+        "base_ser_annual_eur": 310,
+        "base_ivtm_eur": 118,
+        "special_zone_note_c": "Circulación permitida en el perímetro urbano y ZBE de Cáceres (respetando calles peatonales exclusivas de residentes del casco monumental).",
+    },
+    "valencia": {
+        "name": "Valencia",
+        "base_ser_annual_eur": 410,
+        "base_ivtm_eur": 134,
+        "special_zone_note_c": "Circulación permitida en la Zona de Bajas Emisiones de Valencia.",
+    },
+    "sevilla": {
+        "name": "Sevilla",
+        "base_ser_annual_eur": 390,
+        "base_ivtm_eur": 132,
+        "special_zone_note_c": "Circulación permitida en ZBE Cartuja y accesos urbanos de Sevilla.",
+    },
+    "bilbao": {
+        "name": "Bilbao",
+        "base_ser_annual_eur": 430,
+        "base_ivtm_eur": 140,
+        "special_zone_note_c": "En la ZBE de Bilbao las unidades con etiqueta C circulan con normalidad conforme al calendario municipal.",
+    },
+    "zaragoza": {
+        "name": "Zaragoza",
+        "base_ser_annual_eur": 370,
+        "base_ivtm_eur": 128,
+        "special_zone_note_c": "Circulación permitida en la ZBE de Zaragoza con distintivo ambiental registrado.",
+    },
+    "malaga": {
+        "name": "Málaga",
+        "base_ser_annual_eur": 380,
+        "base_ivtm_eur": 130,
+        "special_zone_note_c": "Circulación autorizada en la Zona de Bajas Emisiones de Málaga.",
+    },
+}
+
+
+def compute_zbe_urban_mobility_check(
+    listing: VehicleListing,
+    *,
+    city: str = "Madrid",
+    parks_on_street: bool = True,
+) -> dict[str, Any]:
+    """
+    Calcula íntegramente en servidor el régimen práctico de movilidad urbana ZBE 2026,
+    bonificación en parquímetros regulados (SER / ORA / AREA) y bonificación orientativa IVTM,
+    explicado en lenguaje cotidiano para conductores sin conocimientos técnicos.
+    """
+    raw_city = (city or "Madrid").strip()
+    norm_key = (
+        raw_city.lower()
+        .replace("á", "a")
+        .replace("é", "e")
+        .replace("í", "i")
+        .replace("ó", "o")
+        .replace("ú", "u")
+    )
+    city_cfg = SUPPORTED_ZBE_CITIES.get(
+        norm_key,
+        {
+            "name": raw_city[:48] or "Madrid",
+            "base_ser_annual_eur": 360,
+            "base_ivtm_eur": 125,
+            "special_zone_note_c": f"Circulación permitida en la ZBE general de {raw_city[:48] or 'tu municipio'} según ordenanza vigente.",
+        },
+    )
+    city_name = city_cfg["name"]
+
+    badge_info = compute_dgt_environmental_badge(
+        category_slug=listing.category.slug,
+        fuel_type=listing.fuel_type,
+        year=listing.year,
+    )
+    code = badge_info["code"]  # "0", "ECO", "C", "B", "SIN_DISTINTIVO"
+    is_moto = listing.category.slug == "motos"
+
+    base_ser = int(city_cfg["base_ser_annual_eur"]) if (parks_on_street and not is_moto) else 0
+    base_ivtm = int(city_cfg["base_ivtm_eur"] * (0.45 if is_moto else 1.0))
+
+    if code == "0":
+        access_status = "libre_total"
+        ser_discount = 100
+        ivtm_discount = 75
+        verdict_title = f"Acceso libre total en {city_name} y parquímetro gratuito"
+        explanation = (
+            f"Con distintivo DGT CERO Emisiones puedes entrar y aparcar sin restricciones en todas las Zonas de Bajas Emisiones de {city_name}, "
+            "incluidas áreas centrales de especial protección, con bonificación del 100 % en zona regulada SER/ORA y del 75 % en el impuesto municipal."
+        )
+    elif code == "ECO":
+        access_status = "permitido_bonificado"
+        ser_discount = 75 if norm_key == "madrid" else 50
+        ivtm_discount = 75 if norm_key in {"madrid", "barcelona"} else 50
+        verdict_title = f"Circulación libre en ZBE de {city_name} con ahorro en parquímetro"
+        explanation = (
+            f"Con etiqueta DGT ECO circulas libremente por la ZBE de {city_name} y disfrutas de hasta un {ser_discount} % de descuento "
+            f"al aparcar en zona regulada y un {ivtm_discount} % de bonificación orientativa en el impuesto municipal."
+        )
+    elif code == "C":
+        access_status = "permitido_condicionado" if norm_key == "madrid" else "permitido_bonificado"
+        ser_discount = 10 if norm_key == "madrid" else 0
+        ivtm_discount = 0
+        verdict_title = (
+            f"Acceso permitido en {city_name} (en Distrito Centro con parking)"
+            if norm_key == "madrid"
+            else f"Circulación permitida en la ZBE de {city_name}"
+        )
+        explanation = city_cfg["special_zone_note_c"]
+    elif code == "B":
+        access_status = "permitido_condicionado"
+        ser_discount = 0
+        ivtm_discount = 0
+        verdict_title = f"Acceso condicionado en Zonas de Bajas Emisiones de {city_name}"
+        explanation = (
+            f"Con etiqueta DGT B conviene revisar las calles centrales restringidas de {city_name}: en zonas de especial protección suele exigirse estacionar en parking subterráneo."
+        )
+    else:
+        access_status = "restringido_zbe"
+        ser_discount = 0
+        ivtm_discount = 0
+        verdict_title = f"Acceso restringido en la ZBE de {city_name}"
+        explanation = (
+            f"Al no contar con distintivo ambiental DGT, la entrada a las Zonas de Bajas Emisiones de {city_name} está limitada salvo excepciones municipales (vehículos históricos o residentes autorizados)."
+        )
+
+    annual_saving_eur = int(round((base_ser * ser_discount / 100.0) + (base_ivtm * ivtm_discount / 100.0)))
+
+    return {
+        "city": city_name,
+        "badge_code": code,
+        "badge_label_es": badge_info["label"],
+        "access_status": access_status,
+        "verdict_title_es": verdict_title,
+        "explanation_es": explanation,
+        "ser_parking_discount_pct": ser_discount,
+        "ivtm_tax_discount_pct": ivtm_discount,
+        "parks_on_street": bool(parks_on_street),
+        "estimated_annual_urban_saving_eur": annual_saving_eur,
+    }
+
+
+
 
 
 

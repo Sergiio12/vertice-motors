@@ -19,6 +19,7 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/financing-scenarios/", views.PublicListingFinancingScenariosView.as_view(), name="catalog-listing-financing-scenarios"),
     path("catalog/listings/<slug:slug>/cash-vs-financing/", views.PublicListingCashVsFinancingView.as_view(), name="catalog-listing-cash-vs-financing"),
     path("catalog/listings/<slug:slug>/economy-check/", views.PublicListingEconomyCheckView.as_view(), name="catalog-listing-economy-check"),
+    path("catalog/listings/<slug:slug>/zbe-mobility-check/", views.PublicListingZbeMobilityCheckView.as_view(), name="catalog-listing-zbe-mobility-check"),
     path("catalog/listings/<slug:slug>/dossier/", views.PublicListingSafeDossierView.as_view(), name="catalog-listing-dossier"),
     path("catalog/listings/<slug:slug>/summary-sheet/", views.PublicListingSummarySheetView.as_view(), name="catalog-listing-summary-sheet"),
     path("catalog/listings/<slug:slug>/inspection-guide/", views.PublicListingInspectionGuideView.as_view(), name="catalog-listing-inspection-guide"),

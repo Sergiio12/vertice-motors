@@ -369,6 +369,33 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const handleExportCsv = async () => {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ filename: string; rows_count: number; csv_content: string }>(
+        "/api/v1/seller/listings/export-csv/?enc_csv=1"
+      );
+      const blob = new Blob([res.csv_content], { type: "text/csv;charset=utf-8" });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = res.filename || "inventario_vertice_motors.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(href);
+      setFeedback({
+        ok: true,
+        text: `Inventario exportado de forma cifrada (${res.rows_count} vehículos descargados en CSV).`,
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo descargar el archivo CSV.",
+      });
+    }
+  };
+
   const handleSendInquiryReply = async (inqId: number) => {
     const msg = (replyDrafts[inqId] ?? "").trim();
     if (!msg) return;
@@ -620,13 +647,14 @@ export const AccountPortalPage: React.FC = () => {
                   }}
                 />
               </label>
-              <a
-                href="/api/v1/seller/listings/export-csv/"
+              <button
+                type="button"
+                onClick={() => void handleExportCsv()}
                 className="vm-btn vm-btn-secondary vm-btn-sm"
               >
                 <Download size={15} aria-hidden="true" />
                 <span>Exportar CSV</span>
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowCreateForm((v) => !v)}
@@ -640,9 +668,14 @@ export const AccountPortalPage: React.FC = () => {
 
           {showCreateForm && (
             <form onSubmit={handleCreateListing} className="vm-panel" style={{ marginBottom: "24px", display: "grid", gap: "16px" }}>
-              <h3 style={{ margin: 0 }}>Alta guiada de vehículo</h3>
+              <div>
+                <h3 style={{ margin: "0 0 4px" }}>Alta guiada de vehículo</h3>
+                <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-secondary)", maxWidth: "72ch" }}>
+                  Rellena los datos principales de tu coche o moto; si tienes dudas con el precio o el título, usa el asistente automático de mercado más abajo.
+                </p>
+              </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "14px" }}>
                 <div className="vm-field">
                   <label htmlFor="nl-cat" className="vm-label">Categoría</label>
                   <select
@@ -806,10 +839,15 @@ export const AccountPortalPage: React.FC = () => {
                   />
                 </div>
 
-                {categoryDynamicAttrs.map((attr) => (
+                {categoryDynamicAttrs.map((attr) => {
+                  const showUnit =
+                    Boolean(attr.unit) && attr.unit.trim().toLowerCase() !== attr.label.trim().toLowerCase();
+                  return (
                   <div key={attr.id} className="vm-field">
                     <label htmlFor={`nl-dyn-${attr.key}`} className="vm-label">
-                      {attr.label} {attr.unit ? `(${attr.unit})` : ""} {attr.is_required ? "*" : ""}
+                      {attr.label}
+                      {showUnit ? ` (${attr.unit})` : ""}
+                      {attr.is_required ? " *" : ""}
                     </label>
                     {attr.field_type === "select" ? (
                       <select
@@ -840,7 +878,8 @@ export const AccountPortalPage: React.FC = () => {
                       />
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div
@@ -1518,7 +1557,7 @@ export const AccountPortalPage: React.FC = () => {
       )}
 
       {activeTab === "my_activity" && (
-        <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+        <div className="vm-security-grid">
           <section className="vm-panel">
             <h2 style={{ marginTop: 0 }}>Mis consultas enviadas a vendedores ({mySentInquiries.length})</h2>
             <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", maxWidth: "72ch" }}>

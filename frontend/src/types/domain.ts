@@ -636,6 +636,20 @@ export interface PersonalEconomyCheckResponse {
   plain_verdict_es: string;
 }
 
+export interface ZbeMobilityCheckResponse {
+  city: string;
+  badge_code: string;
+  badge_label_es: string;
+  access_status: "libre_total" | "permitido_bonificado" | "permitido_condicionado" | "restringido_zbe";
+  verdict_title_es: string;
+  explanation_es: string;
+  ser_parking_discount_pct: number;
+  ivtm_tax_discount_pct: number;
+  parks_on_street: boolean;
+  estimated_annual_urban_saving_eur: number;
+}
+
+
 
 
 

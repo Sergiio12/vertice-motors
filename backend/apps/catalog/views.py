@@ -1049,7 +1049,8 @@ class SellerListingCsvExportView(APIView):
                 "city",
             ]
         )
-        for item in qs:
+        rows_list = list(qs)
+        for item in rows_list:
             writer.writerow(
                 [
                     str(item.public_id),
@@ -1069,7 +1070,18 @@ class SellerListingCsvExportView(APIView):
                 ]
             )
 
-        resp = HttpResponse(buf.getvalue().encode("utf-8"), content_type="text/csv; charset=utf-8")
+        csv_text = buf.getvalue()
+        if str(request.query_params.get("enc_csv", "")).strip() == "1":
+            return Response(
+                {
+                    "filename": "inventario_vertice_motors.csv",
+                    "rows_count": len(rows_list),
+                    "csv_content": csv_text,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        resp = HttpResponse(csv_text.encode(), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = 'attachment; filename="inventario_vertice_motors.csv"'
         return resp
 
@@ -2320,6 +2332,34 @@ class PublicListingEconomyCheckView(APIView):
             annual_km=annual_km,
         )
         return Response(result, status=status.HTTP_200_OK)
+
+
+class PublicListingZbeMobilityCheckView(APIView):
+    """
+    Comprobador 100 % en servidor de movilidad urbana ZBE 2026, aparcamiento regulado SER/ORA
+    y ahorro anual estimado por ciudad española sobre el canal cifrado de API.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import compute_zbe_urban_mobility_check
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand"),
+            slug=slug,
+            status="published",
+        )
+        body = request.data if isinstance(request.data, dict) else {}
+        city = str(body.get("city") or listing.city or listing.province or "Madrid").strip()[:64]
+        parks_on_street = bool(body.get("parks_on_street", True))
+        result = compute_zbe_urban_mobility_check(
+            listing,
+            city=city,
+            parks_on_street=parks_on_street,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
 
 
 

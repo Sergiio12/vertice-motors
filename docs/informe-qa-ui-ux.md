@@ -10,11 +10,11 @@
 
 | Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
 | :--- | :--- | :--- |
-| **Suite Backend (TDD, Criptografía, Negocio, Permisos)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **69 / 69 pruebas superadas** (`0` fallos) |
-| **Suite Frontend (TDD, Flujos Comerciales, Accesibilidad)** | `vitest` + Testing Library + `axe-core` | **42 / 42 pruebas superadas** (`15/15` suites · **111/111 total**) |
+| **Suite Backend (TDD, Criptografía, Negocio, Permisos)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **71 / 71 pruebas superadas** (`0` fallos) |
+| **Suite Frontend (TDD, Flujos Comerciales, Accesibilidad)** | `vitest` + Testing Library + `axe-core` | **44 / 44 pruebas superadas** (`16/16` suites · **115/115 total**) |
 | **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia** (`0` errores TypeScript) |
-| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo y `frontend/src` (47 archivos) | **`0` anti-patrones · `0` avisos de contraste** |
-| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre las 18 vistas y subflujos (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en las 18 vistas y ambos temas |
+| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo y `frontend/src` (48 archivos) | **`0` anti-patrones · `0` avisos de contraste** |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre las **23 vistas y subflujos** (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en las 23 vistas y ambos temas |
 | **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
 | **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en todas las vistas auditadas |
 | **Seguridad E2E, Cookies y Aislamiento Legal** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`93/93` peticiones firmadas (`X-Vertice-Request-MAC`), `vm_sessionid` `HttpOnly`, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
@@ -170,9 +170,49 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
+### 2.19. Experiencia Móvil — Ficha de Vehículo: Título, Precio, Cuota y Contacto Justo Tras la Foto (`/vehiculo/:slug` · `390×844`)
+- **Diagnóstico Antes:** Al colapsarse `.vm-detail-grid` a una sola columna en teléfono móvil (`390×844`), toda la columna izquierda (especificaciones + descripción + 5 calculadoras) se apilaba antes del panel comercial derecho, empujando el título `<h1>`, el precio (`109.500 €`), la cuota mensual y el botón *«Contactar o reservar prueba»* hasta **`4.694 px` más abajo** (más de cinco pantallas de móvil).
+- **Mejora Después:** Rejilla semántica de 3 áreas (`.vm-detail-gallery`, `.vm-detail-aside`, `.vm-detail-body`) sin duplicar ningún nodo DOM: en escritorio conserva las dos columnas clásicas, y en móvil sitúa el título `<h1>` (respetando además el orden estricto `h1 → h2` para lectores de pantalla), el precio, la cuota, el botón de contacto y el nuevo **Comprobador 100 % Backend de Movilidad ZBE y Ahorro SER/IVTM** (`POST /api/v1/catalog/listings/<slug>/zbe-mobility-check/`) a solo **`763 px`** justo debajo de la fotografía principal.
+
+![Comparativa Antes y Después — Móvil Ficha de Vehículo](capturas-qa/comparativas/21-movil-ficha-vehiculo-antes-despues.png)
+
+---
+
+### 2.20. Portal del Vendedor — Alta Guiada en 4 Columnas Simétricas y Exportación CSV Cifrada E2E (`/mi-cuenta?tab=listings` · `1440×920`)
+- **Diagnóstico Antes:** El botón *«Exportar CSV»* era un enlace `<a href="/api/v1/seller/listings/export-csv/">` directo del navegador que no adjuntaba cabeceras criptográficas `X-Vertice-Channel` ni `X-Vertice-Request-MAC`, recibiendo `HTTP 426 Upgrade Required` cuando el canal cifrado obligatorio estaba activo; además, el formulario mostraba *«Puertas (puertas)»*, recortaba *«Automático / Secu...»* y dejaba una cuarta fila huérfana de un solo campo.
+- **Mejora Después:** Exportación CSV convertida a petición autenticada y cifrada de extremo a extremo (`AES-256-GCM` + `X-Vertice-Encrypted-Query` + `X-Vertice-Request-MAC`) con descarga instantánea `Blob`, eliminación de unidades duplicadas (*«Puertas»*), subtítulo de ayuda en lenguaje llano y cuadrícula equilibrada de **4 filas × 4 columnas** donde *«Automático / Secuencial»* se lee completo.
+
+![Comparativa Antes y Después — Vendedor Alta Guiada y CSV Cifrado](capturas-qa/comparativas/22-vendedor-publicar-anuncio-antes-despues.png)
+
+---
+
+### 2.21. Portal del Comprador — Consultas Respondidas y Citas de Prueba Lado a Lado (`/mi-cuenta?tab=my_activity` · `1440×920`)
+- **Diagnóstico Antes:** *«Mis consultas enviadas a vendedores»* y *«Mis citas de visita o prueba»* se apilaban verticalmente ocupando todo el ancho y empujando las citas confirmadas fuera de la primera pantalla.
+- **Mejora Después:** Disposición equilibrada en **dos columnas simétricas** (`.vm-security-grid`) que permite revisar de un solo vistazo tanto las respuestas privadas de los vendedores como las citas confirmadas y su botón de cancelación autoservicio.
+
+![Comparativa Antes y Después — Comprador Consultas y Citas](capturas-qa/comparativas/23-comprador-consultas-citas-antes-despues.png)
+
+---
+
+### 2.22. Consola de Administración — Métricas Ejecutivas, Cadena SHA-256 y Categorías Limpias (`/panel-admin?tab=analytics` · `1440×920`)
+- **Diagnóstico Antes:** La tabla de distribución de inventario mostraba slugs internos crudos de base de datos entre paréntesis: `Coches (coches)` y `Motos (motos)`.
+- **Mejora Después:** Presentación ejecutiva limpia con insignias **«Categoría activa»** y recuento tipográfico alineado sin exponer identificadores técnicos internos.
+
+![Comparativa Antes y Después — Administración Métricas y Auditoría](capturas-qa/comparativas/24-admin-metricas-auditoria-antes-despues.png)
+
+---
+
+### 2.23. Consola de Administración — Directorio de Usuarios con Barra Horizontal Alineada (`/panel-admin?tab=users` · `1440×920`)
+- **Diagnóstico Antes:** Cada fila mostraba el estado crudo en inglés (`Estado: active`) y el selector `.vm-select` (`width: 100%`) forzaba que *«Retirar verificación»*, el selector de rol y *«Suspender»* se apilaran en tres pisos irregulares, dejando ver apenas dos cuentas y media por pantalla.
+- **Mejora Después:** Insignias claras en español (**«Cuenta activa»** / **«Suspendida»**) y barra horizontal compacta en una sola línea (`[Retirar verificación] [Vendedor ▾] [Suspender]`), permitiendo gobernar **6 cuentas completas de un vistazo** con alineación milimétrica.
+
+![Comparativa Antes y Después — Administración Usuarios y Permisos](capturas-qa/comparativas/25-admin-usuarios-permisos-antes-despues.png)
+
+---
+
 ## 3. Invariantes de Seguridad y Arquitectura Verificados en QA
 
-1. **100 % Cálculos y Reglas en Backend:** Todas las cuotas financieras (TIN/TAE), comprobación de encaje en la economía mensual (`/economy-check/`), comparativas Contado vs. Financiado, impuestos autonómicos ITP/IVA + tasa DGT, presupuesto máximo mensual inverso, coste anual TCO, valoración de vehículo a cambio, termómetro de precio, traducción de dispositivos activos (`device_summary_es`) y puntuación de calidad de anuncios se calculan exclusivamente en Django (`backend/apps/`). El frontend solo formatea y presenta los resultados firmados.
+1. **100 % Cálculos y Reglas en Backend:** Todas las cuotas financieras (TIN/TAE), comprobación de movilidad urbana ZBE y ahorro anual SER/IVTM (`/zbe-mobility-check/`), comprobación de encaje en la economía mensual (`/economy-check/`), comparativas Contado vs. Financiado, impuestos autonómicos ITP/IVA + tasa DGT, presupuesto máximo mensual inverso, coste anual TCO, valoración de vehículo a cambio, termómetro de precio, traducción de dispositivos activos (`device_summary_es`) y puntuación de calidad de anuncios se calculan exclusivamente en Django (`backend/apps/`). El frontend solo formatea y presenta los resultados firmados.
 2. **Canal Cifrado de Extremo a Extremo y Prueba de Posesión:** En la prueba E2E sobre Chromium real se verificaron `93/93` peticiones API protegidas con `ECDH P-256 + HKDF-SHA256 + AES-256-GCM`, firma por petición `X-Vertice-Request-MAC` (HMAC-SHA256), identificador de correlación `X-Vertice-Request-Id` y verificación de integridad `X-Vertice-Content-SHA256`.
 3. **Cifrado en Reposo Verificado:** `38` campos sensibles cifrados en base de datos con `AES-256-GCM` y rotación HKDF verificada (`0` registros pendientes de recifrado).
 4. **Cero Tokens en `localStorage`:** Sesiones gestionadas mediante cookie `vm_sessionid` con atributo `HttpOnly` activo y `SameSite=Lax`.

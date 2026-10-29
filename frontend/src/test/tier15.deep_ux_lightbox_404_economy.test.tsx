@@ -166,7 +166,7 @@ describe("TDD Tier 15 — Ruta 404 amigable, Lightbox accesible y Comprobador de
     });
 
     // Verifica que el ahorro en evolución de precio se muestra sin caracteres rotos
-    expect(screen.getByText(/Ahorro/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ahorro\s*-/i)).toBeInTheDocument();
 
     // Abre el visor ampliado de fotografías (Lightbox accesible)
     const zoomBtn = screen.getByRole("button", { name: /Ampliar fotografías/i });

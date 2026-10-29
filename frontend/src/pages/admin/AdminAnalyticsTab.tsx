@@ -185,14 +185,18 @@ export const AdminAnalyticsTab: React.FC = () => {
               style={{
                 display: "flex",
                 justifyContent: "space-between",
+                alignItems: "center",
                 paddingBottom: "8px",
                 borderBottom: "1px solid var(--vm-border-subtle)",
               }}
             >
-              <span>
-                <strong>{cat.name}</strong> (<code className="vm-mono">{cat.slug}</code>)
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <strong>{cat.name}</strong>
+                <span className="vm-badge">Categoría activa</span>
+              </div>
+              <span className="vm-mono" style={{ fontWeight: 600 }}>
+                {cat.published_count} unidades publicadas
               </span>
-              <span className="vm-mono">{cat.published_count} unidades publicadas</span>
             </div>
           ))}
         </div>

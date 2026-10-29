@@ -728,10 +728,20 @@ export const AdminWorkspacePage: React.FC = () => {
                   }}
                 >
                   <div>
-                    <strong>{u.full_name}</strong> · <span className="vm-mono">{u.email}</span>
-                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      Rol: <strong>{u.role_name}</strong> · Estado: {u.account_status} · MFA:{" "}
-                      {u.mfa_enabled ? "Activo" : "No configurado"}
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                      <strong>{u.full_name}</strong>
+                      <span className="vm-mono" style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                        {u.email}
+                      </span>
+                      <span
+                        className={`vm-badge ${u.account_status === "active" ? "vm-badge-accent" : "vm-badge-sold"}`}
+                      >
+                        {u.account_status === "active" ? "Cuenta activa" : "Suspendida"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                      Rol: <strong>{u.role_name}</strong> · Doble verificación MFA:{" "}
+                      <strong>{u.mfa_enabled ? "Activa" : "No configurada"}</strong>
                     </div>
                   </div>
 
@@ -754,7 +764,7 @@ export const AdminWorkspacePage: React.FC = () => {
                         <select
                           aria-label={`Cambiar rol de ${u.email}`}
                           className="vm-select"
-                          style={{ minHeight: "38px" }}
+                          style={{ minHeight: "38px", width: "auto", minWidth: "185px" }}
                           value={u.role_slug}
                           onChange={(e) =>
                             void handleUpdateUserAccount(u.public_id, { role_slug: e.target.value })
