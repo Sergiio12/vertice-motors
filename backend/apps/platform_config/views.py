@@ -17,7 +17,12 @@ from apps.accounts.permissions import (
     make_permission_class,
 )
 from apps.audit.services import record_audit_event
-from apps.platform_config.defaults import SECTION_METADATA
+from apps.platform_config.defaults import (
+    SECTION_METADATA,
+    TECHNICAL_INTERNAL_CONFIG_KEYS,
+    TECHNICAL_ONLY_SECTIONS,
+    strip_technical_config_for_admin,
+)
 from apps.platform_config.services import (
     build_public_payload,
     compute_config_diff,
@@ -85,21 +90,28 @@ class AdminConfigHubView(APIView):
         filtered_published = {}
         filtered_draft = {}
 
+        functional_order = 0
         for sec_key, meta in sorted(SECTION_METADATA.items(), key=lambda x: x[1]["order"]):
+            if sec_key in TECHNICAL_ONLY_SECTIONS:
+                continue
             req_perm = meta["permission"]
             if user.has_platform_perm(req_perm):
+                functional_order += 1
                 visible_sections.append(
                     {
                         "key": sec_key,
-                        "order": meta["order"],
+                        "order": functional_order,
                         "title": meta["title"],
-                        "permission": req_perm,
                         "public": meta["public"],
                         "requiresReauth": meta["requires_reauth"],
                     }
                 )
-                filtered_published[sec_key] = published.get(sec_key, {})
-                filtered_draft[sec_key] = draft.get(sec_key, {})
+                filtered_published[sec_key] = strip_technical_config_for_admin(
+                    sec_key, published.get(sec_key, {})
+                )
+                filtered_draft[sec_key] = strip_technical_config_for_admin(
+                    sec_key, draft.get(sec_key, {})
+                )
 
         versions = [
             {
@@ -158,6 +170,44 @@ class AdminConfigSectionDraftView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        updates = request.data.get("values") if isinstance(request.data, dict) and "values" in request.data else request.data
+        if not isinstance(updates, dict):
+            return Response(
+                {"error": {"code": "invalid_payload", "message": "Formato de configuración inválido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        current_state = get_or_bootstrap_state()
+        current_sec = deep_merge_with_defaults(current_state.draft_config).get(section_key, {})
+        technical_keys = TECHNICAL_INTERNAL_CONFIG_KEYS.get(section_key, frozenset())
+        mutated_locked_keys = {
+            k for k in technical_keys.intersection(updates.keys()) if updates.get(k) != current_sec.get(k)
+        }
+        if mutated_locked_keys:
+            record_audit_event(
+                domain="security",
+                action="technical_config_edit_blocked",
+                summary=f"Intento bloqueado de modificar parámetros técnicos internos en '{section_key}'.",
+                actor=user,
+                request=request,
+                target_type="PlatformConfigSection",
+                target_id=section_key,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "technical_parameter_locked",
+                        "message": (
+                            "Los parámetros técnicos de infraestructura los gestiona automáticamente "
+                            "el sistema y no son accesibles desde administración."
+                        ),
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        updates = {k: v for k, v in updates.items() if k not in technical_keys}
+
         if meta["requires_reauth"] and not is_reauthenticated_recently(request):
             return Response(
                 {
@@ -167,13 +217,6 @@ class AdminConfigSectionDraftView(APIView):
                     }
                 },
                 status=status.HTTP_403_FORBIDDEN,
-            )
-
-        updates = request.data.get("values") if isinstance(request.data, dict) and "values" in request.data else request.data
-        if not isinstance(updates, dict):
-            return Response(
-                {"error": {"code": "invalid_payload", "message": "Formato de configuración inválido."}},
-                status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
@@ -352,9 +395,21 @@ class AdminConfigDiffView(APIView):
         allowed_sections = {
             sec_key
             for sec_key, meta in SECTION_METADATA.items()
-            if request.user.has_platform_perm(meta["permission"])
+            if sec_key not in TECHNICAL_ONLY_SECTIONS and request.user.has_platform_perm(meta["permission"])
         }
-        changes = compute_config_diff(source_a, source_b, allowed_sections=allowed_sections)
+        raw_changes = compute_config_diff(source_a, source_b, allowed_sections=allowed_sections)
+        changes = []
+        for ch in raw_changes:
+            sec = ch.get("section", "")
+            fld = ch.get("field", "")
+            if fld in TECHNICAL_INTERNAL_CONFIG_KEYS.get(sec, frozenset()):
+                continue
+            changes.append(
+                {
+                    **ch,
+                    "section_title": SECTION_METADATA.get(sec, {}).get("title", sec),
+                }
+            )
         return Response(
             {
                 "from": from_spec,

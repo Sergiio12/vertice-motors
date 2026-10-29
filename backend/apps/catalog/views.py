@@ -14,10 +14,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User, UserSession
+from apps.accounts.models import User
 from apps.accounts.permissions import make_permission_class
 from apps.audit.idempotency import execute_with_idempotency
-from apps.audit.services import record_audit_event, verify_audit_chain_integrity
+from apps.audit.services import record_audit_event
 from apps.catalog.image_security import validate_and_store_listing_image
 from apps.catalog.models import (
     Brand,
@@ -1087,10 +1087,12 @@ class SellerListingCsvExportView(APIView):
 
 
 class AdminAnalyticsOverviewView(APIView):
+    """Resumen ejecutivo 100 % funcional y comercial (sin colas asíncronas ni primitivas criptográficas)."""
+
     permission_classes = [make_permission_class("config.view_admin")]
 
     def get(self, request):
-        from apps.notifications.models import OutboxEvent, SavedSearchAlert
+        from apps.notifications.models import SavedSearchAlert
 
         inv_agg = VehicleListing.objects.aggregate(
             total=Count("id"),
@@ -1101,34 +1103,42 @@ class AdminAnalyticsOverviewView(APIView):
             portfolio_value_eur=Sum("price_eur", filter=Q(status="published")),
         )
 
-        by_category = list(
-            VehicleCategory.objects.annotate(
-                published_count=Count("listings", filter=Q(listings__status="published"))
-            ).values("slug", "name", "published_count")
+        published_total = int(inv_agg["published"] or 0)
+        raw_categories = list(
+            VehicleCategory.objects.filter(is_active=True)
+            .annotate(published_count=Count("listings", filter=Q(listings__status="published")))
+            .values("name", "published_count")
         )
+        by_category = [
+            {
+                "name": row["name"],
+                "published_count": row["published_count"],
+                "share_pct": int(round((row["published_count"] * 100) / published_total)) if published_total > 0 else 0,
+            }
+            for row in raw_categories
+        ]
 
         inq_agg = SellerContactRequest.objects.aggregate(
             total=Count("id"),
             new_count=Count("id", filter=Q(status="new")),
             answered_count=Count("id", filter=Q(status="answered")),
         )
+        inq_total = int(inq_agg["total"] or 0)
+        inq_answered = int(inq_agg["answered_count"] or 0)
+        response_rate_pct = int(round((inq_answered * 100) / inq_total)) if inq_total > 0 else 100
 
-        outbox_agg = OutboxEvent.objects.aggregate(
+        appt_agg = ViewingAppointment.objects.aggregate(
+            total=Count("id"),
             pending=Count("id", filter=Q(status="pending")),
-            delivered=Count("id", filter=Q(status="delivered")),
-            dead_letter=Count("id", filter=Q(status="dead_letter")),
+            confirmed=Count("id", filter=Q(status="confirmed")),
+            completed=Count("id", filter=Q(status="completed")),
         )
-
-        active_sessions = UserSession.objects.filter(
-            is_revoked=False,
-            expires_at__gt=timezone.now(),
-        ).count()
 
         return Response(
             {
                 "inventory": {
                     "total": inv_agg["total"] or 0,
-                    "published": inv_agg["published"] or 0,
+                    "published": published_total,
                     "pendingModeration": inv_agg["pending_moderation"] or 0,
                     "sold": inv_agg["sold"] or 0,
                     "avgPublishedPriceEur": int(round(inv_agg["avg_price_eur"] or 0)),
@@ -1136,21 +1146,31 @@ class AdminAnalyticsOverviewView(APIView):
                     "byCategory": by_category,
                 },
                 "inquiries": {
-                    "total": inq_agg["total"] or 0,
+                    "total": inq_total,
                     "new": inq_agg["new_count"] or 0,
-                    "answered": inq_agg["answered_count"] or 0,
+                    "answered": inq_answered,
+                    "responseRatePct": response_rate_pct,
                     "activeSavedSearchAlerts": SavedSearchAlert.objects.filter(is_active=True).count(),
                 },
-                "trustAndSafety": {
-                    "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
-                    "pendingAppointments": ViewingAppointment.objects.filter(status="pending").count(),
+                "appointments": {
+                    "total": appt_agg["total"] or 0,
+                    "pending": appt_agg["pending"] or 0,
+                    "confirmed": appt_agg["confirmed"] or 0,
+                    "completed": appt_agg["completed"] or 0,
+                },
+                "community": {
+                    "activeBuyers": User.objects.filter(
+                        role_slug="buyer", account_status="active", is_active=True
+                    ).count(),
+                    "activeSellers": User.objects.filter(
+                        role_slug="seller", account_status="active", is_active=True
+                    ).count(),
                     "verifiedDealers": User.objects.filter(
                         seller_type="dealer", account_status="active", dealer_verified=True
                     ).count(),
+                    "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
+                    "resolvedAbuseReports": ListingAbuseReport.objects.exclude(status="open").count(),
                 },
-                "outbox": outbox_agg,
-                "activeSessions": active_sessions,
-                "auditIntegrity": verify_audit_chain_integrity(),
             }
         )
 

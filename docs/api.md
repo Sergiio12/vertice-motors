@@ -88,23 +88,25 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `GET/POST /api/v1/alerts/saved-searches/` · `DELETE /api/v1/alerts/saved-searches/<uuid>/` | Autenticado | Gestión de alertas de búsqueda guardadas para avisos automáticos ante nuevas unidades o bajadas de precio. |
 | `GET /api/v1/notifications/` · `POST /api/v1/notifications/<uuid>/read/` · `POST /api/v1/notifications/read-all/` | Autenticado | Centro de notificaciones en aplicación y marcado individual o masivo de lectura. |
 
-## 4. Endpoints de administración y gobierno
+## 4. Endpoints de administración funcional (aislamiento técnico estricto)
+
+Todos los endpoints bajo `/api/v1/admin/` aplican una **proyección estrictamente funcional**: nunca exponen parámetros de infraestructura (CDN, modos de almacenamiento, cachés, colas Outbox, webhooks, `robots`/JSON-LD internos, umbrales técnicos ni hashes SHA-256). La verificación criptográfica de la cadena de auditoría reside exclusivamente en el comando interno de servidor `python manage.py verify_audit_chain`.
 
 | Método y ruta | Permiso requerido (+ MFA) | Descripción |
 | :--- | :--- | :--- |
-| `GET /api/v1/admin/config/` | `config.view_admin` | Estado publicado, borrador en curso, metadatos de secciones autorizadas e historial de versiones. |
-| `GET /api/v1/admin/config/diff/` | `config.view_admin` | Comparación campo a campo entre el borrador en curso y la versión publicada vigente (filtrada a secciones autorizadas del rol). |
-| `PATCH /api/v1/admin/config/sections/<key>/` | Permiso específico de la sección | Valida y guarda cambios en borrador sobre una de las 14 áreas. |
-| `POST /api/v1/admin/config/publish/` | `config.publish` + Reautenticación | Publica el borrador actual generando nueva versión inmutable e invalidando caché. |
+| `GET /api/v1/admin/config/` | `config.view_admin` | Estado publicado, borrador en curso e historial de versiones sobre las **12 áreas funcionales** (filtrando toda sección o clave técnica interna). |
+| `GET /api/v1/admin/config/diff/` | `config.view_admin` | Comparación campo a campo entre el borrador en curso y la versión publicada vigente sobre claves exclusivamente funcionales. |
+| `PATCH /api/v1/admin/config/sections/<key>/` | Permiso específico de la sección | Valida y guarda cambios en borrador sobre una de las 12 áreas comerciales; rechaza con `403 technical_section_locked` o `403 technical_parameter_locked` cualquier intento de alterar claves técnicas internas. |
+| `POST /api/v1/admin/config/publish/` | `config.publish` + Reautenticación | Publica el borrador actual generando nueva versión inmutable e invalidando caché automáticamente en servidor. |
 | `POST /api/v1/admin/config/discard/` | `config.view_admin` | Descarta cambios no publicados restaurando el borrador al estado vigente. |
-| `POST /api/v1/admin/config/rollback/<ver>/` | `config.publish` + Reautenticación | Restaura una instantánea histórica previa como nueva versión publicada auditada. |
-| `GET /api/v1/admin/moderation/listings/` | `moderation.review_listings` | Cola de moderación y contadores por estado. |
-| `GET /api/v1/admin/moderation/reports/` · `PATCH /api/v1/admin/moderation/reports/<uuid>/` | `moderation.review_listings` | Cola antifraude de reportes ciudadanos y resolución auditada (`upheld` / `dismissed`). |
-| `PATCH /api/v1/admin/moderation/listings/<id>/feature/` | `moderation.feature_listings` | Destaca o retira destacado de un vehículo. |
-| `POST /api/v1/admin/catalog/{categories,brands,attributes}/` | `catalog.manage_schema` | Extensión en caliente del esquema del catálogo sin migraciones. |
-| `GET/POST /api/v1/admin/cms/{pages,faqs}/` | `cms.manage_content` | Administración de páginas públicas y FAQs. |
-| `GET /api/v1/admin/users/` · `PATCH /api/v1/admin/users/<id>/` | `users.view_directory` / `users.manage_accounts` | Directorio y suspensión/cambio de rol (con reautenticación). |
-| `GET/POST /api/v1/admin/roles/` | `users.view_directory` / `users.manage_roles` | Consulta de roles y alta de roles personalizados. |
-| `GET /api/v1/admin/analytics/overview/` | `config.view_admin` | Panel ejecutivo de métricas de inventario, demanda comercial, cola transaccional Outbox y estado de integridad criptográfica. |
-| `GET /api/v1/admin/audit-logs/` · `GET /api/v1/admin/audit-logs/verify-integrity/` | `audit.view_logs` | Consulta de eventos de auditoría sanitizados y verificación criptográfica SHA-256 de la cadena histórica completa. |
+| `POST /api/v1/admin/config/rollback/<ver>/` | `config.publish` + Reautenticación | Restaura una instantánea histórica previa preservando intactos los parámetros técnicos gobernados por el sistema. |
+| `GET /api/v1/admin/moderation/listings/` | `moderation.review_listings` | Cola de revisión de anuncios y contadores por estado. |
+| `GET /api/v1/admin/moderation/reports/` · `PATCH /api/v1/admin/moderation/reports/<uuid>/` | `moderation.review_listings` | Avisos de usuarios sobre anuncios con etiquetas en español (`reason_label`, `status_label`) y resolución auditada. |
+| `PATCH /api/v1/admin/moderation/listings/<id>/feature/` | `moderation.feature_listings` | Destaca o retira destacado de un vehículo en portada. |
+| `POST /api/v1/admin/catalog/{categories,brands,attributes}/` | `catalog.manage_schema` | Alta funcional de categorías, marcas oficiales y características de fichas; el servidor autogenera y deduplica internamente todos los `slug` y `key` a partir del nombre comercial. |
+| `GET/POST /api/v1/admin/cms/{pages,faqs}/` | `cms.manage_content` | Administración editorial de páginas informativas (con autogeneración de ruta en servidor) y preguntas frecuentes. |
+| `GET /api/v1/admin/users/` · `PATCH /api/v1/admin/users/<id>/` | `users.view_directory` / `users.manage_accounts` | Directorio de cuentas y verificación de concesionario, suspensión o cambio de perfil (con reautenticación). |
+| `GET/POST /api/v1/admin/roles/` | `users.view_directory` / `users.manage_roles` | Consulta de perfiles funcionales y alta de perfiles comerciales. |
+| `GET /api/v1/admin/analytics/overview/` | `config.view_admin` | Resumen comercial de inventario, valor del stock publicado, consultas atendidas, citas, alertas y concesionarios verificados (sin métricas de infraestructura). |
+| `GET /api/v1/admin/audit-logs/` | `audit.view_logs` | Historial funcional de actividad administrativa traducido a español (`domain_label`, `action_label`, `actor_role_label`, `outcome_label`), sin exponer hashes SHA-256 ni metadatos internos. |
 | `GET/PUT /api/v1/admin/internal-legal-notice/` | `legal_internal.view_developer_liability_notice` / `edit_developer_liability_notice` | Lectura y actualización versionada del aviso interno reservado exclusivamente a administración autorizada. |

@@ -10,15 +10,15 @@
 
 | Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
 | :--- | :--- | :--- |
-| **Suite Backend (TDD, Criptografía, Negocio, Permisos)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **71 / 71 pruebas superadas** (`0` fallos) |
-| **Suite Frontend (TDD, Flujos Comerciales, Accesibilidad)** | `vitest` + Testing Library + `axe-core` | **44 / 44 pruebas superadas** (`16/16` suites · **115/115 total**) |
+| **Suite Backend (TDD, Criptografía, Negocio, Aislamiento Funcional Admin)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **76 / 76 pruebas superadas** (`0` fallos) |
+| **Suite Frontend (TDD, Flujos Comerciales, Admin 100 % Funcional, WCAG)** | `vitest` + Testing Library + `axe-core` | **46 / 46 pruebas superadas** (`17/17` suites · **122/122 total**) |
 | **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia** (`0` errores TypeScript) |
-| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo y `frontend/src` (48 archivos) | **`0` anti-patrones · `0` avisos de contraste** |
-| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre las **23 vistas y subflujos** (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en las 23 vistas y ambos temas |
+| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo (`/`, `/ayuda`) y `frontend/src` (49 archivos) | **`0` anti-patrones · `0` avisos tipográficos o de contraste** |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre **27 vistas públicas, privadas y subsecciones administrativas** (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en todas las vistas y ambos temas |
 | **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
 | **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en todas las vistas auditadas |
-| **Seguridad E2E, Cookies y Aislamiento Legal** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`93/93` peticiones firmadas (`X-Vertice-Request-MAC`), `vm_sessionid` `HttpOnly`, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
-| **Análisis Estático y Auditoría de Dependencias** | `ruff`, `bandit -ll`, `pip-audit`, `npm audit --omit=dev` | **`0` hallazgos SAST · `0` vulnerabilidades conocidas** |
+| **Seguridad E2E, Cookies, Aislamiento Legal y Aislamiento Técnico Admin** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`85/85` peticiones admin firmadas y cifradas (`X-Vertice-Request-MAC` + `AES-256-GCM`), `0` fugas técnicas al administrador, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
+| **Análisis Estático y Auditoría de Dependencias** | `ruff`, `bandit -ll`, `pip-audit`, `npm audit --omit=dev`, `manage.py verify_audit_chain` | **`0` hallazgos SAST · `0` vulnerabilidades conocidas · Cadena SHA-256 íntegra** |
 
 ---
 
@@ -98,9 +98,9 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
-### 2.10. Consola de Administración y Gobierno sin Código (`/panel-admin` · `1440×920`)
-- **Diagnóstico Antes:** Las 8 pestañas superiores de gobierno empleaban botones fantasma sin jerarquía visual clara respecto a la pestaña activa y el selector de color nativo quedaba comprimido a `44×36px`.
-- **Mejora Después:** Barra superior de pestañas tipo píldora con estado activo inequívoco en lima corporativo, menú lateral de las 14 áreas configurables sin tocar código, selectores cromáticos `44×44px` con validación de contraste y acceso protegido con MFA al aviso interno exclusivo para roles autorizados.
+### 2.10. Gestión Comercial de la Tienda — Personalización 100 % Funcional (`/panel-admin` · `1440×920`)
+- **Diagnóstico Antes:** El panel exponía códigos de permiso internos (`Permiso requerido: config.edit_visual`), cajas de texto hexadecimal crudas (`#0A0D0B`) y 14 secciones que mezclaban ajustes comerciales con infraestructura técnica.
+- **Mejora Después:** Consola **«Gestión Comercial de la Tienda»** 100 % funcional: **12 áreas exclusivamente de negocio** sin una sola mención a permisos crudos, infraestructura ni códigos internos, selectores cromáticos visuales de `44×44px` con validación automática de contraste en servidor, porcentaje de ITP editable por Comunidad Autónoma y comparador de cambios pendientes en español llano.
 
 ![Comparativa Antes y Después — Consola de Administración](capturas-qa/comparativas/10-panel-admin-antes-despues.png)
 
@@ -194,19 +194,35 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
-### 2.22. Consola de Administración — Métricas Ejecutivas, Cadena SHA-256 y Categorías Limpias (`/panel-admin?tab=analytics` · `1440×920`)
-- **Diagnóstico Antes:** La tabla de distribución de inventario mostraba slugs internos crudos de base de datos entre paréntesis: `Coches (coches)` y `Motos (motos)`.
-- **Mejora Después:** Presentación ejecutiva limpia con insignias **«Categoría activa»** y recuento tipográfico alineado sin exponer identificadores técnicos internos.
+### 2.22. Administración Funcional — Resumen Comercial de la Tienda (`/panel-admin?tab=analytics` · `1440×920`)
+- **Diagnóstico Antes:** La vista *«Métricas y escalabilidad»* exponía al administrador asuntos internos del sistema como *«Cola asíncrona Outbox»* (`pendientes / entregados / fallidos`), *«Cadena criptográfica íntegra (SHA-256)»*, *«Hash cabecera: 09ddc2729daa42a7»* y slugs internos de base de datos `Coches (coches)`.
+- **Mejora Después:** Vista **«Resumen comercial»** 100 % enfocada al negocio: *Vehículos en escaparate*, *Valor del stock publicado*, *Consultas de interesados* (con porcentaje de atención), *Visitas y concesionarios verificados*, barras de distribución comercial por categoría y accesos rápidos a revisión de anuncios y avisos ciudadanos. La verificación criptográfica SHA-256 permanece gobernada en el servidor (`manage.py verify_audit_chain`).
 
-![Comparativa Antes y Después — Administración Métricas y Auditoría](capturas-qa/comparativas/24-admin-metricas-auditoria-antes-despues.png)
+![Comparativa Antes y Después — Administración Resumen Comercial](capturas-qa/comparativas/24-admin-metricas-auditoria-antes-despues.png)
 
 ---
 
-### 2.23. Consola de Administración — Directorio de Usuarios con Barra Horizontal Alineada (`/panel-admin?tab=users` · `1440×920`)
-- **Diagnóstico Antes:** Cada fila mostraba el estado crudo en inglés (`Estado: active`) y el selector `.vm-select` (`width: 100%`) forzaba que *«Retirar verificación»*, el selector de rol y *«Suspender»* se apilaran en tres pisos irregulares, dejando ver apenas dos cuentas y media por pantalla.
-- **Mejora Después:** Insignias claras en español (**«Cuenta activa»** / **«Suspendida»**) y barra horizontal compacta en una sola línea (`[Retirar verificación] [Vendedor ▾] [Suspender]`), permitiendo gobernar **6 cuentas completas de un vistazo** con alineación milimétrica.
+### 2.23. Administración Funcional — Directorio de Cuentas de Usuarios (`/panel-admin?tab=users` · `1440×920`)
+- **Diagnóstico Antes:** Mostraba estados en inglés (`Estado: active`), botones apilados en tres pisos, un botón *«Verificar concesionario»* incluso en perfiles administrativos y un constructor inferior de roles que pedía *«Identificador interno (slug)»*, *«Nivel 10–90»* y casillas de permisos técnicos crudos (`config.edit_*`).
+- **Mejora Después:** Directorio limpio en una sola línea horizontal por usuario, verificación de concesionario exclusiva para cuentas de vendedor profesional y gestión mediante perfiles funcionales claros sin exponer slugs ni niveles internos.
 
-![Comparativa Antes y Después — Administración Usuarios y Permisos](capturas-qa/comparativas/25-admin-usuarios-permisos-antes-despues.png)
+![Comparativa Antes y Después — Administración Cuentas de Usuarios](capturas-qa/comparativas/25-admin-usuarios-permisos-antes-despues.png)
+
+---
+
+### 2.24. Administración Funcional — Características de Fichas y Marcas Oficiales (`/panel-admin?tab=schema` · `1440×920`)
+- **Diagnóstico Antes:** Exigía al administrador escribir manualmente una *«Clave interna (slug) ej: autonomia_wltp»*, hablaba de *«Añadir atributo técnico configurable (sin migración)»* y listaba códigos internos como `(coches.etiqueta_dgt)` y `select · Obligatorio`.
+- **Mejora Después:** Formularios 100 % comerciales (*«Añadir característica a las fichas de vehículos»* e *«Incorporar nueva marca oficial»*) donde basta escribir el nombre comercial (*Ej. Autonomía homologada*); el servidor genera y deduplica internamente toda clave o ruta de forma transparente, mostrando *«Lista de opciones · Obligatorio al publicar»*.
+
+![Comparativa Antes y Después — Administración Características y Marcas](capturas-qa/comparativas/27-admin-campos-esquema-antes-despues.png)
+
+---
+
+### 2.25. Administración Funcional — Privacidad de Visitas e Historial en Español (`/panel-admin?tab=config` · `1440×920`)
+- **Diagnóstico Antes:** Exponía secciones de infraestructura (*«Integraciones externas»* con `Media storage mode: local_filesystem`, `External cdn domain`, `Dealer webhook notifications enabled` en inglés) y entradas de actividad con códigos en inglés (`Mfa verified`, `Internal notice viewed`).
+- **Mejora Después:** Sustituida toda exposición de infraestructura por el área funcional **«12. Privacidad de visitas»** (consentimiento y recuento estadístico del catálogo en español claro) y tabla de **«Actividad administrativa reciente»** 100 % traducida en servidor (*«Doble verificación completada»*, *«Consulta del aviso interno exclusivo»*, *«Dirección general»*).
+
+![Comparativa Antes y Después — Administración Privacidad e Historial](capturas-qa/comparativas/28-admin-integraciones-auditoria-antes-despues.png)
 
 ---
 

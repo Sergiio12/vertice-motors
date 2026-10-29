@@ -167,9 +167,11 @@ export interface Brand {
 export interface DynamicAttributeDef {
   id: number;
   category_slug: string;
+  category_name?: string;
   key: string;
   label: string;
   field_type: "text" | "number" | "select" | "boolean";
+  field_type_label?: string;
   unit: string;
   options: string[];
   is_required: boolean;

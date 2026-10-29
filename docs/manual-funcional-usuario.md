@@ -227,20 +227,24 @@ Los usuarios con rol de **Moderador** ven el botón **«Administración»** en l
 
 ---
 
-## 12. Guía para administradores del negocio: personalizar toda la tienda sin programar
+## 12. Guía para administradores del negocio: personalizar toda la tienda sin programar ni ver datos técnicos
 
-Los responsables con rol de **Administrador** o **Superadministrador** cuentan con verificación en dos pasos (código de 6 dígitos en el móvil) para proteger el negocio y acceden al **Centro de Configuración** dentro de **«Administración»**.
+Los responsables con rol de **Administrador** o **Superadministrador** cuentan con verificación en dos pasos (código de 6 dígitos en el móvil) para proteger el negocio y acceden a **«Gestión Comercial de la Tienda»** desde el botón **«Administración»**.
 
-### Cómo cambiar cualquier aspecto de la tienda en 3 pasos seguros
-1. **Paso 1 — Edita con formularios en español:** elige a la izquierda cualquiera de las 14 áreas (*Identidad visual, Portada, Textos y menús, Catálogo, Formularios, Módulos activos, Usuarios, Moderación, Notificaciones, Regional e impuestos, SEO, Integraciones, Operativa o Auditoría*). Cambia colores con el selector visual, activa o desactiva funciones con interruptores o modifica importes e impuestos por comunidad autónoma.
-   - *Protección automática:* si eliges por error una combinación de colores que dificulte leer el texto, el servidor te avisará y no permitirá guardarla para que la tienda nunca se vea mal.
-2. **Paso 2 — Guarda borrador y previsualiza:** pulsa **«Guardar sección en borrador»** y después **«Previsualizar en tienda»**. Podrás navegar por toda la web viendo cómo quedan tus cambios mientras los clientes reales siguen viendo la versión anterior sin interrupciones.
-3. **Paso 3 — Publica (o deshaz cuando quieras):** cuando estés satisfecho, escribe un breve resumen y pulsa **«Publicar versión»**. Si días después prefieres volver a cómo estaba antes, en el historial inferior puedes pulsar **«Restaurar»** sobre cualquier versión pasada.
+> **Garantía de simplicidad comercial (0 % parámetros técnicos):** el panel administrativo está diseñado exclusivamente para decisiones comerciales, editoriales y de atención al cliente. Todas las cuestiones técnicas de la plataforma (servidores, cifrado, claves internas, cachés, colas de envío o seguridad interna) son gestionadas automáticamente por el sistema sin mostrarse nunca al administrador.
 
-Además, desde Administración puedes:
-- Consultar **Analítica ejecutiva** (cuántos vehículos hay publicados, valor total en exposición, citas y estado de envíos).
-- Añadir nuevas **marcas**, **categorías** o **campos técnicos personalizados** (por ejemplo, *Autonomía homologada km*) sin tocar código.
-- Editar **páginas informativas** y **preguntas frecuentes**.
+### Cómo cambiar cualquier aspecto comercial de la tienda en 3 pasos seguros
+1. **Paso 1 — Edita con formularios sencillos en español:** en **«Personalización y reglas»** elige a la izquierda cualquiera de las **12 áreas comerciales** (*Identidad visual, Página de inicio, Textos y navegación, Reglas del catálogo, Formularios de atención, Registro y convivencia, Funciones de la tienda, Mensajes automáticos, Aparición en buscadores, Impuestos y financiación, Avisos globales y fotos* o *Privacidad de visitas*). Cambia colores pulsando sobre su muestra visual, activa o desactiva funciones con interruptores claros o ajusta el porcentaje de ITP de cada Comunidad Autónoma española.
+   - *Protección automática:* si eliges por error una combinación de colores que dificulte leer el texto, el servidor te avisará en lenguaje claro y no permitirá guardarla para que la tienda nunca pierda legibilidad.
+2. **Paso 2 — Guarda borrador, revisa los cambios y previsualiza:** pulsa **«Guardar en borrador»**. Si quieres comprobar qué has cambiado antes de abrirlo al público, pulsa **«Revisar cambios pendientes»** (verás una tabla con el valor actual en tienda y el nuevo valor en español) o **«Previsualizar en tienda»**.
+3. **Paso 3 — Publica en la tienda (o restaura cuando quieras):** cuando estés satisfecho, escribe una nota breve y pulsa **«Publicar en la tienda»**. Si más adelante prefieres volver a cómo estaba antes, en **«Historial de versiones publicadas»** puedes pulsar **«Restaurar esta versión»** sobre cualquier versión pasada.
+
+Además, desde las pestañas superiores de Administración puedes:
+- **Resumen comercial:** consultar vehículos en escaparate, valor total del stock publicado, consultas de interesados, citas solicitadas, concesionarios verificados y distribución por categoría.
+- **Revisión de anuncios y Avisos de usuarios:** aprobar o pedir correcciones sobre vehículos pendientes, destacar unidades en portada y resolver avisos de la comunidad.
+- **Características y marcas:** añadir nuevas marcas oficiales o nuevas características a las fichas (por ejemplo, *Autonomía homologada* en `km`) escribiendo únicamente su nombre comercial; la plataforma genera y conecta todo internamente de forma automática.
+- **Páginas informativas y ayuda:** actualizar textos institucionales y preguntas frecuentes usando un asistente de títulos y listas sin códigos especiales.
+- **Cuentas de usuarios:** verificar exposiciones profesionales, asignar perfiles de trabajo predefinidos o suspender cuentas que incumplan las normas.
 
 ---
 

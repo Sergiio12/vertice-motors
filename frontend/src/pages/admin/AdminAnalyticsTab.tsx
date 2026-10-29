@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { RefreshCw, ShieldCheck } from "lucide-react";
-import { apiRequest, ApiRequestError } from "../../api/client";
+import { useSearchParams } from "react-router-dom";
+import { apiRequest } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
 
-interface AnalyticsOverviewPayload {
+interface AnalyticsOverview {
   inventory: {
     total: number;
     published: number;
@@ -11,45 +11,41 @@ interface AnalyticsOverviewPayload {
     sold: number;
     avgPublishedPriceEur: number;
     publishedPortfolioValueEur: number;
-    byCategory: { slug: string; name: string; published_count: number }[];
+    byCategory: Array<{ name: string; published_count: number; share_pct?: number }>;
   };
   inquiries: {
     total: number;
     new: number;
     answered: number;
+    responseRatePct: number;
     activeSavedSearchAlerts: number;
   };
-  outbox: {
+  appointments: {
+    total: number;
     pending: number;
-    delivered: number;
-    dead_letter: number;
+    confirmed: number;
+    completed?: number;
   };
-  activeSessions: number;
-  auditIntegrity: {
-    valid: boolean;
-    checked_count: number;
-    broken_at_id: number | null;
-    head_hash: string;
+  community: {
+    activeBuyers: number;
+    activeSellers: number;
+    verifiedDealers: number;
+    openAbuseReports: number;
+    resolvedAbuseReports: number;
   };
 }
 
 export const AdminAnalyticsTab: React.FC = () => {
   const { formatPrice } = usePlatform();
-  const [data, setData] = useState<AnalyticsOverviewPayload | null>(null);
+  const [, setSearchParams] = useSearchParams();
+  const [data, setData] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [verifyingChain, setVerifyingChain] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
-    setError("");
     try {
-      const res = await apiRequest<AnalyticsOverviewPayload>("/api/v1/admin/analytics/overview/");
+      const res = await apiRequest<AnalyticsOverview>("/api/v1/admin/analytics/overview/");
       setData(res);
-    } catch (err) {
-      setError(
-        err instanceof ApiRequestError ? err.message : "No se pudieron recuperar los indicadores operativos."
-      );
     } finally {
       setLoading(false);
     }
@@ -59,28 +55,8 @@ export const AdminAnalyticsTab: React.FC = () => {
     void loadOverview();
   }, [loadOverview]);
 
-  const handleReverifyAuditChain = async () => {
-    setVerifyingChain(true);
-    try {
-      const auditIntegrity = await apiRequest<AnalyticsOverviewPayload["auditIntegrity"]>(
-        "/api/v1/admin/audit-logs/verify-integrity/"
-      );
-      setData((prev) => (prev ? { ...prev, auditIntegrity } : prev));
-    } finally {
-      setVerifyingChain(false);
-    }
-  };
-
-  if (loading) {
-    return <div className="vm-panel">Calculando telemetría operativa e integridad de auditoría...</div>;
-  }
-
-  if (error || !data) {
-    return (
-      <div className="vm-alert vm-alert-error" role="alert">
-        {error || "Sin datos disponibles."}
-      </div>
-    );
+  if (loading || !data) {
+    return <div className="vm-panel">Cargando resumen comercial de la tienda...</div>;
   }
 
   return (
@@ -92,115 +68,163 @@ export const AdminAnalyticsTab: React.FC = () => {
           gap: "var(--vm-space-4)",
         }}
       >
-        <section className="vm-panel">
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>Vehículos publicados</div>
-          <div className="vm-mono" style={{ fontSize: "1.8rem", fontWeight: 700, marginTop: "6px" }}>
-            {data.inventory.published} <span style={{ fontSize: "0.95rem", fontWeight: 400 }}>/ {data.inventory.total}</span>
+        <div className="vm-panel">
+          <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+            Vehículos en escaparate
+          </span>
+          <div style={{ fontSize: "2rem", fontWeight: 700, margin: "6px 0" }}>
+            {data.inventory.published}{" "}
+            <span style={{ fontSize: "1rem", color: "var(--vm-text-secondary)", fontWeight: 500 }}>
+              de {data.inventory.total} registrados
+            </span>
           </div>
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "6px" }}>
-            En cola de moderación: <strong className="vm-mono">{data.inventory.pendingModeration}</strong>
+          <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+            Pendientes de revisión: <strong>{data.inventory.pendingModeration}</strong> · Vendidos:{" "}
+            <strong>{data.inventory.sold}</strong>
           </div>
-        </section>
+        </div>
 
-        <section className="vm-panel">
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>Valor cartera publicada</div>
+        <div className="vm-panel">
+          <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+            Valor del stock publicado
+          </span>
           <div
             className="vm-mono"
-            style={{ fontSize: "1.65rem", fontWeight: 700, color: "var(--vm-accent-ink)", marginTop: "6px" }}
+            style={{ fontSize: "1.75rem", fontWeight: 700, margin: "6px 0", color: "var(--vm-accent-ink)" }}
           >
             {formatPrice(data.inventory.publishedPortfolioValueEur)}
           </div>
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "6px" }}>
-            Ticket medio: <strong className="vm-mono">{formatPrice(data.inventory.avgPublishedPriceEur)}</strong>
+          <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+            Precio medio de venta:{" "}
+            <strong className="vm-mono">{formatPrice(data.inventory.avgPublishedPriceEur)}</strong>
           </div>
-        </section>
+        </div>
 
-        <section className="vm-panel">
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>Demanda y alertas activas</div>
-          <div className="vm-mono" style={{ fontSize: "1.8rem", fontWeight: 700, marginTop: "6px" }}>
+        <div className="vm-panel">
+          <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+            Consultas de interesados
+          </span>
+          <div style={{ fontSize: "2rem", fontWeight: 700, margin: "6px 0" }}>
             {data.inquiries.total}
           </div>
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "6px" }}>
-            Respondidas: <strong className="vm-mono">{data.inquiries.answered}</strong> · Alertas:{" "}
-            <strong className="vm-mono">{data.inquiries.activeSavedSearchAlerts}</strong>
+          <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+            Atendidas: <strong>{data.inquiries.answered}</strong> ({data.inquiries.responseRatePct} %) · Alertas
+            activas: <strong>{data.inquiries.activeSavedSearchAlerts}</strong>
+          </div>
+        </div>
+
+        <div className="vm-panel">
+          <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+            Visitas y concesionarios
+          </span>
+          <div style={{ fontSize: "2rem", fontWeight: 700, margin: "6px 0" }}>
+            {data.appointments.total}{" "}
+            <span style={{ fontSize: "1rem", color: "var(--vm-text-secondary)", fontWeight: 500 }}>
+              citas solicitadas
+            </span>
+          </div>
+          <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+            Concesionarios verificados: <strong>{data.community.verifiedDealers}</strong> · Por confirmar:{" "}
+            <strong>{data.appointments.pending}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gap: "var(--vm-space-4)",
+        }}
+      >
+        <section className="vm-panel">
+          <h2 style={{ marginTop: 0, marginBottom: "14px", fontSize: "1.125rem" }}>
+            Distribución comercial por categoría
+          </h2>
+          <div style={{ display: "grid", gap: "14px" }}>
+            {data.inventory.byCategory.map((cat) => {
+              const pct = cat.share_pct ?? 0;
+              return (
+                <div key={cat.name} style={{ display: "grid", gap: "6px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong>{cat.name}</strong>
+                    <span style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                      <strong>{cat.published_count}</strong> vehículos ({pct} %)
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      height: "8px",
+                      borderRadius: "999px",
+                      background: "var(--vm-bg-elevated)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(4, pct)}%`,
+                        height: "100%",
+                        background: "var(--vm-brand-accent)",
+                        borderRadius: "999px",
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
-        <section className="vm-panel">
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>Cola asíncrona Outbox</div>
-          <div className="vm-mono" style={{ fontSize: "1.8rem", fontWeight: 700, marginTop: "6px" }}>
-            {data.outbox.pending} <span style={{ fontSize: "0.95rem", fontWeight: 400 }}>pendientes</span>
+        <section className="vm-panel" style={{ display: "grid", gap: "12px", alignContent: "start" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Atención y convivencia diaria</h2>
+            <button
+              type="button"
+              onClick={() => void loadOverview()}
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+            >
+              Actualizar cifras
+            </button>
           </div>
-          <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "6px" }}>
-            Entregados: <strong className="vm-mono">{data.outbox.delivered}</strong> · Fallidos:{" "}
-            <strong className="vm-mono">{data.outbox.dead_letter}</strong>
+          <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+            Comunidad activa con <strong>{data.community.activeBuyers}</strong> compradores registrados y{" "}
+            <strong>{data.community.activeSellers}</strong> vendedores activos.
+          </p>
+          <div
+            style={{
+              display: "grid",
+              gap: "8px",
+              paddingTop: "8px",
+              borderTop: "1px solid var(--vm-border-subtle)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <span>
+                Anuncios esperando revisión: <strong>{data.inventory.pendingModeration}</strong>
+              </span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => setSearchParams({ tab: "moderation" })}
+              >
+                Ir a revisión
+              </button>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <span>
+                Avisos de usuarios por atender: <strong>{data.community.openAbuseReports}</strong>
+              </span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => setSearchParams({ tab: "reports" })}
+              >
+                Revisar avisos
+              </button>
+            </div>
           </div>
         </section>
       </div>
-
-      <section className="vm-panel">
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "12px",
-          }}
-        >
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <ShieldCheck size={18} style={{ color: "var(--vm-accent-ink)" }} aria-hidden="true" />
-              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>
-                {data.auditIntegrity.valid
-                  ? "Cadena criptográfica íntegra (SHA-256)"
-                  : "Alerta crítica: alteración detectada en auditoría"}
-              </h2>
-            </div>
-            <p style={{ margin: "6px 0 0", fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
-              Eventos verificados: <strong className="vm-mono">{data.auditIntegrity.checked_count}</strong> · Sesiones
-              activas: <strong className="vm-mono">{data.activeSessions}</strong> · Hash cabecera:{" "}
-              <code className="vm-mono">{data.auditIntegrity.head_hash.slice(0, 16)}</code>
-            </p>
-          </div>
-
-          <button
-            type="button"
-            disabled={verifyingChain}
-            onClick={() => void handleReverifyAuditChain()}
-            className="vm-btn vm-btn-secondary vm-btn-sm"
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            <span>{verifyingChain ? "Verificando..." : "Reverificar cadena SHA-256"}</span>
-          </button>
-        </div>
-      </section>
-
-      <section className="vm-panel">
-        <h2 style={{ marginTop: 0, fontSize: "1.2rem" }}>Distribución de inventario por categoría</h2>
-        <div style={{ display: "grid", gap: "10px", marginTop: "12px" }}>
-          {data.inventory.byCategory.map((cat) => (
-            <div
-              key={cat.slug}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                paddingBottom: "8px",
-                borderBottom: "1px solid var(--vm-border-subtle)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <strong>{cat.name}</strong>
-                <span className="vm-badge">Categoría activa</span>
-              </div>
-              <span className="vm-mono" style={{ fontWeight: 600 }}>
-                {cat.published_count} unidades publicadas
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 };

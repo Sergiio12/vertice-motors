@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import UTC
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
@@ -119,43 +120,50 @@ def record_audit_event(
     cleaned_meta = sanitize_audit_payload(metadata or {})
     now = timezone.now()
 
-    with transaction.atomic():
-        last_hash = (
-            AuditLog.objects.select_for_update()
-            .order_by("-id")
-            .values_list("entry_hash", flat=True)
-            .first()
-        )
-        prev_hash = last_hash or "GENESIS"
-        entry_hash = compute_audit_entry_hash(
-            prev_hash=prev_hash,
-            created_at=now,
-            actor_identifier=actor_identifier,
-            actor_role=actor_role,
-            domain=cleaned_domain,
-            action=cleaned_action,
-            target_type=cleaned_target_type,
-            target_id=cleaned_target_id,
-            outcome=outcome,
-            summary=cleaned_summary,
-            metadata=cleaned_meta,
-        )
-        return AuditLog.objects.create(
-            actor=resolved_actor if getattr(resolved_actor, "pk", None) else None,
-            actor_identifier=actor_identifier,
-            actor_role=actor_role,
-            domain=cleaned_domain,
-            action=cleaned_action,
-            target_type=cleaned_target_type,
-            target_id=cleaned_target_id,
-            outcome=outcome,
-            summary=cleaned_summary,
-            metadata=cleaned_meta,
-            ip_hash=hash_request_ip(request),
-            prev_hash=prev_hash,
-            entry_hash=entry_hash,
-            created_at=now,
-        )
+    for attempt in range(4):
+        try:
+            with transaction.atomic():
+                last_hash = (
+                    AuditLog.objects.select_for_update()
+                    .order_by("-id")
+                    .values_list("entry_hash", flat=True)
+                    .first()
+                )
+                prev_hash = last_hash or "GENESIS"
+                entry_hash = compute_audit_entry_hash(
+                    prev_hash=prev_hash,
+                    created_at=now,
+                    actor_identifier=actor_identifier,
+                    actor_role=actor_role,
+                    domain=cleaned_domain,
+                    action=cleaned_action,
+                    target_type=cleaned_target_type,
+                    target_id=cleaned_target_id,
+                    outcome=outcome,
+                    summary=cleaned_summary,
+                    metadata=cleaned_meta,
+                )
+                return AuditLog.objects.create(
+                    actor=resolved_actor if getattr(resolved_actor, "pk", None) else None,
+                    actor_identifier=actor_identifier,
+                    actor_role=actor_role,
+                    domain=cleaned_domain,
+                    action=cleaned_action,
+                    target_type=cleaned_target_type,
+                    target_id=cleaned_target_id,
+                    outcome=outcome,
+                    summary=cleaned_summary,
+                    metadata=cleaned_meta,
+                    ip_hash=hash_request_ip(request),
+                    prev_hash=prev_hash,
+                    entry_hash=entry_hash,
+                    created_at=now,
+                )
+        except OperationalError:
+            if attempt == 3:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    raise RuntimeError("No se pudo registrar el evento de auditoría.")
 
 
 def verify_audit_chain_integrity() -> dict[str, Any]:

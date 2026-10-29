@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
@@ -24,14 +24,54 @@ interface AbuseReportItem {
   listing_title: string;
   listing_slug: string;
   listing_status: string;
+  listing_status_label?: string;
   reporter_identifier: string;
   reason: string;
+  reason_label?: string;
   details: string;
   status: string;
+  status_label?: string;
   resolution_notes: string;
   resolved_at: string | null;
   created_at: string;
 }
+
+const LISTING_STATUS_ES: Record<string, string> = {
+  draft: "Borrador",
+  pending_moderation: "Pendiente de revisión",
+  published: "Publicado",
+  paused: "Pausado",
+  sold: "Vendido",
+  rejected: "Devuelto para corrección",
+  withdrawn: "Retirado",
+};
+
+const REPORT_REASON_ES: Record<string, string> = {
+  precio_enganoso: "Precio o condiciones engañosas",
+  kilometraje_manipulado: "Inconsistencia de kilometraje o historial",
+  suplantacion: "Suplantación o fotografías ajenas",
+  datos_incorrectos: "Datos erróneos del vehículo",
+  otro: "Otra incidencia comunicada",
+};
+
+const REPORT_STATUS_ES: Record<string, string> = {
+  open: "Pendiente de revisión",
+  upheld: "Confirmado y aplicado",
+  dismissed: "Desestimado",
+};
+
+const FIELD_TYPE_ES: Record<string, string> = {
+  text: "Texto corto",
+  number: "Valor numérico",
+  select: "Lista de opciones",
+  boolean: "Sí / No",
+};
+
+const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw", string> = {
+  approve: "Anuncio aprobado y publicado en el escaparate.",
+  reject: "Anuncio devuelto al vendedor con indicaciones de mejora.",
+  withdraw: "Anuncio retirado del catálogo público.",
+};
 
 export const AdminWorkspacePage: React.FC = () => {
   const { user, loading, hasPerm } = useAuth();
@@ -68,15 +108,19 @@ export const AdminWorkspacePage: React.FC = () => {
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
   const [cmsFaqs, setCmsFaqs] = useState<FaqItem[]>([]);
 
-  // Alta dinámica de atributo técnico sin migración
+  // Alta funcional de nueva característica para fichas de vehículos (clave generada por el servidor)
   const [newAttrCat, setNewAttrCat] = useState("coches");
-  const [newAttrKey, setNewAttrKey] = useState("");
   const [newAttrLabel, setNewAttrLabel] = useState("");
   const [newAttrType, setNewAttrType] = useState<"text" | "number" | "select">("text");
   const [newAttrUnit, setNewAttrUnit] = useState("");
   const [newAttrOptions, setNewAttrOptions] = useState("");
 
-  // Alta dinámica de pregunta frecuente
+  // Alta funcional de nueva marca oficial en el catálogo (identificador generado por el servidor)
+  const [newBrandName, setNewBrandName] = useState("");
+  const [newBrandCountry, setNewBrandCountry] = useState("");
+  const [newBrandCategories, setNewBrandCategories] = useState<string[]>(["coches"]);
+
+  // Alta funcional de pregunta frecuente
   const [newFaqQ, setNewFaqQ] = useState("");
   const [newFaqA, setNewFaqA] = useState("");
 
@@ -131,7 +175,7 @@ export const AdminWorkspacePage: React.FC = () => {
   if (loading) {
     return (
       <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
-        <div className="vm-panel">Cargando panel administrativo...</div>
+        <div className="vm-panel">Cargando panel de gestión comercial...</div>
       </div>
     );
   }
@@ -143,6 +187,10 @@ export const AdminWorkspacePage: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
+  const categoryNameBySlug = Object.fromEntries(
+    (metadata?.categories ?? []).map((c) => [c.slug, c.name])
+  );
+
   const handleModAction = async (publicId: string, action: "approve" | "reject" | "withdraw") => {
     setFeedback(null);
     try {
@@ -151,9 +199,12 @@ export const AdminWorkspacePage: React.FC = () => {
         body: { action, notes: rejectNotes[publicId] ?? "" },
       });
       await loadModeration();
-      setFeedback({ ok: true, text: `Acción '${action}' aplicada al anuncio.` });
+      setFeedback({ ok: true, text: MOD_ACTION_CONFIRMATION_ES[action] });
     } catch (err) {
-      setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "Error de moderación." });
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo actualizar el estado del anuncio.",
+      });
     }
   };
 
@@ -173,7 +224,6 @@ export const AdminWorkspacePage: React.FC = () => {
         method: "POST",
         body: {
           category_slug: newAttrCat,
-          key: newAttrKey,
           label: newAttrLabel,
           field_type: newAttrType,
           unit: newAttrUnit,
@@ -190,17 +240,47 @@ export const AdminWorkspacePage: React.FC = () => {
           is_active: true,
         },
       });
-      setNewAttrKey("");
       setNewAttrLabel("");
       setNewAttrUnit("");
       setNewAttrOptions("");
       await refreshCatalogMetadata();
       setFeedback({
         ok: true,
-        text: "Nuevo campo técnico añadido dinámicamente al catálogo sin necesidad de migración.",
+        text: "Nueva característica añadida y disponible de inmediato en las fichas de vehículos.",
       });
     } catch (err) {
-      setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "Error al crear atributo." });
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo guardar la característica.",
+      });
+    }
+  };
+
+  const handleCreateBrand = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    try {
+      await apiRequest("/api/v1/admin/catalog/brands/", {
+        method: "POST",
+        body: {
+          name: newBrandName,
+          country_origin: newBrandCountry,
+          category_slugs: newBrandCategories.length > 0 ? newBrandCategories : ["coches"],
+          is_active: true,
+        },
+      });
+      setNewBrandName("");
+      setNewBrandCountry("");
+      await refreshCatalogMetadata();
+      setFeedback({
+        ok: true,
+        text: "Nueva marca incorporada al catálogo de la tienda.",
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo incorporar la marca.",
+      });
     }
   };
 
@@ -212,7 +292,7 @@ export const AdminWorkspacePage: React.FC = () => {
         body,
       });
       await loadUsersAndRoles();
-      setFeedback({ ok: true, text: "Cuenta actualizada y registrada en auditoría." });
+      setFeedback({ ok: true, text: "Cuenta actualizada correctamente." });
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === "reauth_required") {
         setPendingOp(() => () => handleUpdateUserAccount(targetId, body));
@@ -229,14 +309,22 @@ export const AdminWorkspacePage: React.FC = () => {
     try {
       await apiRequest("/api/v1/admin/cms/faqs/", {
         method: "POST",
-        body: { question: newFaqQ, answer: newFaqA, display_order: cmsFaqs.length + 1, is_visible: true },
+        body: {
+          question: newFaqQ,
+          answer: newFaqA,
+          display_order: cmsFaqs.length + 1,
+          is_visible: true,
+        },
       });
       setNewFaqQ("");
       setNewFaqA("");
       await loadCms();
-      setFeedback({ ok: true, text: "Pregunta frecuente añadida." });
+      setFeedback({ ok: true, text: "Pregunta frecuente publicada en la ayuda." });
     } catch (err) {
-      setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "Error al guardar FAQ." });
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo guardar la pregunta frecuente.",
+      });
     }
   };
 
@@ -266,15 +354,15 @@ export const AdminWorkspacePage: React.FC = () => {
       >
         <div>
           <h1 style={{ marginBottom: "4px", fontSize: "1.75rem" }}>
-            Administración y Gobierno de Plataforma
+            Gestión Comercial de la Tienda
           </h1>
           <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0, fontSize: "0.925rem" }}>
-            Área administrativa independiente · Sesión autenticada como{" "}
-            <strong>{user.full_name.replace(/\s*\([^)]*\)\s*$/, "")}</strong> · Rol:{" "}
+            Panel de administración funcional · Sesión iniciada como{" "}
+            <strong>{user.full_name.replace(/\s*\([^)]*\)\s*$/, "")}</strong> · Perfil:{" "}
             <strong>{user.role_name}</strong>
           </p>
         </div>
-        <span className="vm-badge vm-badge-accent">Control sin código activo · MFA verificado</span>
+        <span className="vm-badge vm-badge-accent">Gestión funcional activa · Acceso verificado</span>
       </div>
 
       {feedback && (
@@ -304,7 +392,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "config" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("config")}
           >
-            Configuración (14 áreas)
+            Personalización y reglas
           </button>
         )}
         {canConfig && (
@@ -313,7 +401,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "analytics" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("analytics")}
           >
-            Métricas y escalabilidad
+            Resumen comercial
           </button>
         )}
         {canModerate && (
@@ -322,7 +410,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "moderation" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("moderation")}
           >
-            Moderación e inventario
+            Revisión de anuncios
           </button>
         )}
         {canModerate && (
@@ -331,7 +419,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "reports" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("reports")}
           >
-            Reportes antifraude
+            Avisos de usuarios
           </button>
         )}
         {canSchema && (
@@ -340,7 +428,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "schema" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("schema")}
           >
-            Campos y categorías
+            Características y marcas
           </button>
         )}
         {canCms && (
@@ -349,7 +437,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "cms" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("cms")}
           >
-            Páginas públicas y FAQs
+            Páginas informativas y ayuda
           </button>
         )}
         {canUsers && (
@@ -358,7 +446,7 @@ export const AdminWorkspacePage: React.FC = () => {
             className={`vm-btn vm-btn-sm ${activeTab === "users" ? "vm-btn-primary" : "vm-btn-secondary"}`}
             onClick={() => setTab("users")}
           >
-            Usuarios y permisos
+            Cuentas de usuarios
           </button>
         )}
         {canInternalNotice && (
@@ -379,32 +467,37 @@ export const AdminWorkspacePage: React.FC = () => {
 
       {activeTab === "reports" && canModerate && (
         <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
-          <h2 style={{ margin: 0 }}>Cola antifraude y reportes ciudadanos ({abuseReports.length})</h2>
+          <h2 style={{ margin: 0 }}>Avisos e incidencias comunicados por usuarios ({abuseReports.length})</h2>
           {abuseReports.length === 0 ? (
-            <div className="vm-panel">No existen incidencias ni reportes antifraude pendientes.</div>
+            <div className="vm-panel">No existen avisos ni incidencias pendientes de revisar.</div>
           ) : (
             abuseReports.map((rep) => (
               <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
                 <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px" }}>
                   <div>
-                    <strong>{rep.listing_title}</strong> · <span className="vm-mono">{rep.reason}</span>
+                    <strong>{rep.listing_title}</strong> ·{" "}
+                    <span>{rep.reason_label ?? REPORT_REASON_ES[rep.reason] ?? "Incidencia reportada"}</span>
                   </div>
                   <div style={{ display: "flex", gap: "8px" }}>
-                    <span className="vm-badge">{rep.listing_status}</span>
-                    <span className="vm-badge vm-badge-accent">{rep.status}</span>
+                    <span className="vm-badge">
+                      {rep.listing_status_label ?? LISTING_STATUS_ES[rep.listing_status] ?? "En revisión"}
+                    </span>
+                    <span className="vm-badge vm-badge-accent">
+                      {rep.status_label ?? REPORT_STATUS_ES[rep.status] ?? "Pendiente"}
+                    </span>
                   </div>
                 </div>
                 <p style={{ margin: 0 }}>{rep.details}</p>
                 <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                  Reportado por: <span className="vm-mono">{rep.reporter_identifier}</span>
+                  Comunicado por: <strong>{rep.reporter_identifier}</strong>
                 </div>
 
                 {rep.status === "open" && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
                     <input
                       type="text"
-                      aria-label={`Nota de resolución para reporte ${rep.public_id}`}
-                      placeholder="Nota de resolución para auditoría..."
+                      aria-label={`Nota de resolución para aviso ${rep.public_id}`}
+                      placeholder="Explicación de la decisión adoptada..."
                       className="vm-input"
                       style={{ flex: 1, minWidth: "220px" }}
                       value={reportNotes[rep.public_id] ?? ""}
@@ -419,7 +512,7 @@ export const AdminWorkspacePage: React.FC = () => {
                           body: { status: "upheld", resolution_notes: reportNotes[rep.public_id] ?? "" },
                         });
                         await loadAbuseReports();
-                        setFeedback({ ok: true, text: "Incidencia confirmada y auditada." });
+                        setFeedback({ ok: true, text: "Incidencia confirmada y gestionada." });
                       }}
                     >
                       Confirmar incidencia
@@ -433,7 +526,7 @@ export const AdminWorkspacePage: React.FC = () => {
                           body: { status: "dismissed", resolution_notes: reportNotes[rep.public_id] ?? "" },
                         });
                         await loadAbuseReports();
-                        setFeedback({ ok: true, text: "Reporte desestimado y auditado." });
+                        setFeedback({ ok: true, text: "Aviso desestimado tras comprobación." });
                       }}
                     >
                       Desestimar
@@ -454,7 +547,7 @@ export const AdminWorkspacePage: React.FC = () => {
               ["pending_moderation", `En revisión (${modCounts.pending_moderation ?? 0})`],
               ["published", `Publicados (${modCounts.published ?? 0})`],
               ["sold", `Vendidos (${modCounts.sold ?? 0})`],
-              ["rejected", `Rechazados (${modCounts.rejected ?? 0})`],
+              ["rejected", `Devueltos (${modCounts.rejected ?? 0})`],
             ].map(([val, label]) => (
               <button
                 key={val}
@@ -479,51 +572,57 @@ export const AdminWorkspacePage: React.FC = () => {
               }}
             >
               <div>
-                <div style={{ display: "flex", gap: "8px", marginBottom: "6px" }}>
-                  <span className="vm-badge">{item.status}</span>
-                  {item.is_featured && <span className="vm-badge vm-badge-accent">Destacado</span>}
+                <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "4px" }}>
+                  <span className="vm-badge">
+                    {item.status_label ?? LISTING_STATUS_ES[item.status] ?? "En catálogo"}
+                  </span>
+                  <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                    {item.category_name} · {item.city}
+                  </span>
                 </div>
-                <h3 style={{ margin: "0 0 4px", fontSize: "1.05rem" }}>{item.title}</h3>
-                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  {formatPrice(item.price_eur)} · {item.city} ({item.province}) · Vendedor:{" "}
-                  {item.seller?.display_name}
+                <strong style={{ fontSize: "1.1rem" }}>{item.title}</strong>
+                <div
+                  className="vm-mono"
+                  style={{ fontWeight: 700, color: "var(--vm-accent-ink)", marginTop: "2px" }}
+                >
+                  {formatPrice(item.price_eur)} · {item.year} · {item.mileage_km.toLocaleString("es-ES")} km
                 </div>
               </div>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
                 <input
                   type="text"
-                  aria-label={`Nota de moderación para ${item.title}`}
-                  placeholder="Nota de revisión..."
+                  aria-label={`Nota de revisión para ${item.title}`}
+                  placeholder="Observaciones para el vendedor..."
                   className="vm-input"
-                  style={{ maxWidth: "220px", minHeight: "38px" }}
+                  style={{ maxWidth: "240px", minHeight: "38px" }}
                   value={rejectNotes[item.public_id] ?? ""}
                   onChange={(e) => setRejectNotes({ ...rejectNotes, [item.public_id]: e.target.value })}
                 />
-                {item.status !== "published" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleModAction(item.public_id, "approve")}
-                    className="vm-btn vm-btn-primary vm-btn-sm"
-                  >
-                    Aprobar
-                  </button>
-                )}
-                {item.status !== "rejected" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleModAction(item.public_id, "reject")}
-                    className="vm-btn vm-btn-danger vm-btn-sm"
-                  >
-                    Rechazar
-                  </button>
+                {item.status === "pending_moderation" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleModAction(item.public_id, "approve")}
+                      className="vm-btn vm-btn-primary vm-btn-sm"
+                    >
+                      Aprobar y publicar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleModAction(item.public_id, "reject")}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Solicitar corrección
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
                   onClick={() => void handleToggleFeatured(item.public_id, !item.is_featured)}
-                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  className={`vm-btn vm-btn-sm ${item.is_featured ? "vm-btn-primary" : "vm-btn-ghost"}`}
                 >
-                  {item.is_featured ? "Quitar destacado" : "Destacar"}
+                  {item.is_featured ? "★ Destacado en portada" : "☆ Destacar"}
                 </button>
               </div>
             </div>
@@ -533,115 +632,229 @@ export const AdminWorkspacePage: React.FC = () => {
 
       {activeTab === "schema" && canSchema && (
         <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
-          <form onSubmit={handleCreateDynamicAttr} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
-            <h2 style={{ marginTop: 0 }}>Añadir atributo técnico configurable (sin migración)</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
-              <div className="vm-field">
-                <label htmlFor="da-cat" className="vm-label">Categoría destino</label>
-                <select
-                  id="da-cat"
-                  className="vm-select"
-                  value={newAttrCat}
-                  onChange={(e) => setNewAttrCat(e.target.value)}
-                >
-                  {metadata.categories.map((c) => (
-                    <option key={c.slug} value={c.slug}>{c.name}</option>
-                  ))}
-                </select>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+              gap: "var(--vm-space-5)",
+            }}
+          >
+            <form onSubmit={handleCreateDynamicAttr} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+              <div>
+                <h2 style={{ marginTop: 0, marginBottom: "4px", fontSize: "1.25rem" }}>
+                  Añadir característica a las fichas de vehículos
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                  Escriba únicamente el nombre comercial del dato; la plataforma lo incorpora automáticamente a los formularios y fichas.
+                </p>
               </div>
-              <div className="vm-field">
-                <label htmlFor="da-key" className="vm-label">Clave interna (slug)</label>
-                <input
-                  id="da-key"
-                  type="text"
-                  required
-                  placeholder="ej. autonomia_wltp"
-                  className="vm-input vm-mono"
-                  value={newAttrKey}
-                  onChange={(e) => setNewAttrKey(e.target.value)}
-                />
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                  gap: "12px",
+                }}
+              >
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="da-cat">
+                    Tipo de vehículo
+                  </label>
+                  <select
+                    id="da-cat"
+                    className="vm-select"
+                    value={newAttrCat}
+                    onChange={(e) => setNewAttrCat(e.target.value)}
+                  >
+                    {metadata?.categories.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="da-label">
+                    Nombre de la característica
+                  </label>
+                  <input
+                    id="da-label"
+                    type="text"
+                    required
+                    className="vm-input"
+                    placeholder="Ej. Autonomía homologada"
+                    value={newAttrLabel}
+                    onChange={(e) => setNewAttrLabel(e.target.value)}
+                  />
+                </div>
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="da-type">
+                    Formato de respuesta
+                  </label>
+                  <select
+                    id="da-type"
+                    className="vm-select"
+                    value={newAttrType}
+                    onChange={(e) => setNewAttrType(e.target.value as "text" | "number" | "select")}
+                  >
+                    <option value="text">Texto corto</option>
+                    <option value="number">Valor numérico</option>
+                    <option value="select">Lista de opciones</option>
+                  </select>
+                </div>
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="da-unit">
+                    Unidad de medida (opcional)
+                  </label>
+                  <input
+                    id="da-unit"
+                    type="text"
+                    className="vm-input"
+                    placeholder="Ej. km, kWh, plazas"
+                    value={newAttrUnit}
+                    onChange={(e) => setNewAttrUnit(e.target.value)}
+                  />
+                </div>
               </div>
-              <div className="vm-field">
-                <label htmlFor="da-label" className="vm-label">Etiqueta visible</label>
-                <input
-                  id="da-label"
-                  type="text"
-                  required
-                  placeholder="Ej. Autonomía WLTP"
-                  className="vm-input"
-                  value={newAttrLabel}
-                  onChange={(e) => setNewAttrLabel(e.target.value)}
-                />
+              {newAttrType === "select" && (
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="da-opts">
+                    Opciones disponibles (separadas por comas)
+                  </label>
+                  <input
+                    id="da-opts"
+                    type="text"
+                    className="vm-input"
+                    placeholder="Ej. Tracción total, Tracción trasera, Tracción delantera"
+                    value={newAttrOptions}
+                    onChange={(e) => setNewAttrOptions(e.target.value)}
+                  />
+                </div>
+              )}
+              <div>
+                <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
+                  Guardar característica
+                </button>
               </div>
-              <div className="vm-field">
-                <label htmlFor="da-type" className="vm-label">Tipo de dato</label>
-                <select
-                  id="da-type"
-                  className="vm-select"
-                  value={newAttrType}
-                  onChange={(e) => setNewAttrType(e.target.value as "text" | "number" | "select")}
-                >
-                  <option value="text">Texto corto</option>
-                  <option value="number">Numérico</option>
-                  <option value="select">Lista desplegable</option>
-                </select>
+            </form>
+
+            <form
+              onSubmit={handleCreateBrand}
+              className="vm-panel"
+              style={{ display: "grid", gap: "14px", alignContent: "start" }}
+            >
+              <div>
+                <h2 style={{ marginTop: 0, marginBottom: "4px", fontSize: "1.25rem" }}>
+                  Incorporar nueva marca oficial
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                  Añada fabricantes de coches o motocicletas para que los vendedores puedan seleccionarlos al publicar.
+                </p>
               </div>
-              <div className="vm-field">
-                <label htmlFor="da-unit" className="vm-label">Unidad (opcional)</label>
-                <input
-                  id="da-unit"
-                  type="text"
-                  placeholder="km, kWh, cc..."
-                  className="vm-input"
-                  value={newAttrUnit}
-                  onChange={(e) => setNewAttrUnit(e.target.value)}
-                />
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                  gap: "12px",
+                }}
+              >
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="nb-name">
+                    Nombre de la marca
+                  </label>
+                  <input
+                    id="nb-name"
+                    type="text"
+                    required
+                    className="vm-input"
+                    placeholder="Ej. Alpine, Aprilia..."
+                    value={newBrandName}
+                    onChange={(e) => setNewBrandName(e.target.value)}
+                  />
+                </div>
+                <div className="vm-field">
+                  <label className="vm-label" htmlFor="nb-country">
+                    País de origen
+                  </label>
+                  <input
+                    id="nb-country"
+                    type="text"
+                    className="vm-input"
+                    placeholder="Ej. Francia, Italia..."
+                    value={newBrandCountry}
+                    onChange={(e) => setNewBrandCountry(e.target.value)}
+                  />
+                </div>
               </div>
-            </div>
-            {newAttrType === "select" && (
-              <div className="vm-field">
-                <label htmlFor="da-opts" className="vm-label">Opciones permitidas (separadas por coma)</label>
-                <input
-                  id="da-opts"
-                  type="text"
-                  required
-                  placeholder="Opción A, Opción B, Opción C"
-                  className="vm-input"
-                  value={newAttrOptions}
-                  onChange={(e) => setNewAttrOptions(e.target.value)}
-                />
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
+                <span className="vm-label" style={{ margin: 0 }}>
+                  Disponible en:
+                </span>
+                {metadata?.categories.map((cat) => {
+                  const checked = newBrandCategories.includes(cat.slug);
+                  return (
+                    <label
+                      key={cat.slug}
+                      style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setNewBrandCategories((prev) =>
+                            e.target.checked
+                              ? [...prev, cat.slug]
+                              : prev.filter((item) => item !== cat.slug)
+                          );
+                        }}
+                      />
+                      <span>{cat.name}</span>
+                    </label>
+                  );
+                })}
               </div>
-            )}
-            <div>
-              <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
-                Incorporar campo al esquema
-              </button>
-            </div>
-          </form>
+              <div>
+                <button type="submit" className="vm-btn vm-btn-secondary vm-btn-sm">
+                  Incorporar marca
+                </button>
+              </div>
+            </form>
+          </div>
 
           <section className="vm-panel">
-            <h3 style={{ marginTop: 0 }}>Atributos dinámicos activos</h3>
+            <h3 style={{ marginTop: 0 }}>Características activas en las fichas</h3>
             <div style={{ display: "grid", gap: "8px" }}>
-              {metadata.dynamicAttributes.map((attr) => (
-                <div
-                  key={attr.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    paddingBottom: "8px",
-                    borderBottom: "1px solid var(--vm-border-subtle)",
-                    fontSize: "0.9375rem",
-                  }}
-                >
-                  <span>
-                    <strong>{attr.label}</strong> (<code className="vm-mono">{attr.category_slug}.{attr.key}</code>)
-                  </span>
-                  <span style={{ color: "var(--vm-text-secondary)" }}>
-                    {attr.field_type} {attr.unit ? `· ${attr.unit}` : ""} ·{" "}
-                    {attr.is_required ? "Obligatorio" : "Opcional"}
-                  </span>
-                </div>
-              ))}
+              {metadata?.dynamicAttributes.map((attr) => {
+                const catTitle =
+                  attr.category_name ?? categoryNameBySlug[attr.category_slug] ?? "Vehículos";
+                const typeTitle =
+                  attr.field_type_label ?? FIELD_TYPE_ES[attr.field_type] ?? "Texto corto";
+                return (
+                  <div
+                    key={attr.id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      paddingBottom: "8px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                      fontSize: "0.9375rem",
+                    }}
+                  >
+                    <span>
+                      <span className="vm-badge" style={{ marginRight: "8px" }}>
+                        {catTitle}
+                      </span>
+                      <strong>{attr.label}</strong>
+                    </span>
+                    <span style={{ color: "var(--vm-text-secondary)" }}>
+                      {typeTitle} {attr.unit ? `(${attr.unit})` : ""} ·{" "}
+                      {attr.is_required ? "Obligatorio al publicar" : "Opcional"}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </section>
         </div>
@@ -649,38 +862,83 @@ export const AdminWorkspacePage: React.FC = () => {
 
       {activeTab === "cms" && canCms && (
         <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
-          <section className="vm-panel">
-            <h2 style={{ marginTop: 0 }}>Páginas públicas informativas y legales del operador</h2>
-            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-              Estas páginas públicas son independientes de la nota interna reservada a administradores.
-            </p>
-            <div style={{ display: "grid", gap: "12px" }}>
-              {cmsPages.map((pg) => (
-                <div
-                  key={pg.slug}
-                  style={{
-                    paddingBottom: "12px",
-                    borderBottom: "1px solid var(--vm-border-subtle)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "12px",
-                  }}
-                >
-                  <div>
-                    <strong>{pg.title}</strong> (<code className="vm-mono">/p/{pg.slug}</code>)
-                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>{pg.summary}</div>
+          <section className="vm-panel" style={{ display: "grid", gap: "16px" }}>
+            <h2 style={{ marginTop: 0 }}>Páginas informativas de la tienda</h2>
+            {cmsPages.map((pg) => (
+              <div
+                key={pg.slug}
+                style={{
+                  padding: "14px",
+                  background: "var(--vm-bg-elevated)",
+                  borderRadius: "var(--vm-radius-md)",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                  <strong>{pg.title}</strong>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <Link
+                      to={`/p/${pg.slug}`}
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                    >
+                      Ver en la tienda
+                    </Link>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
+                          method: "PATCH",
+                          body: {
+                            title: pg.title,
+                            summary: pg.summary,
+                            body_markdown: pg.body_markdown,
+                          },
+                        });
+                        setFeedback({ ok: true, text: `Página '${pg.title}' guardada con éxito.` });
+                      }}
+                    >
+                      Guardar cambios
+                    </button>
                   </div>
-                  <span className="vm-badge">{pg.is_published ? "Publicada" : "Oculta"}</span>
                 </div>
-              ))}
-            </div>
+                <input
+                  type="text"
+                  aria-label={`Título de ${pg.title}`}
+                  className="vm-input"
+                  value={pg.title}
+                  onChange={(e) =>
+                    setCmsPages((prev) =>
+                      prev.map((item) =>
+                        item.slug === pg.slug ? { ...item, title: e.target.value } : item
+                      )
+                    )
+                  }
+                />
+                <textarea
+                  rows={4}
+                  aria-label={`Contenido de ${pg.title}`}
+                  className="vm-textarea"
+                  value={pg.body_markdown}
+                  onChange={(e) =>
+                    setCmsPages((prev) =>
+                      prev.map((item) =>
+                        item.slug === pg.slug ? { ...item, body_markdown: e.target.value } : item
+                      )
+                    )
+                  }
+                />
+              </div>
+            ))}
           </section>
 
-          <form onSubmit={handleCreateFaq} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
-            <h2 style={{ marginTop: 0 }}>Añadir pregunta frecuente</h2>
+          <form onSubmit={handleCreateFaq} className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+            <h3 style={{ marginTop: 0 }}>Añadir nueva pregunta frecuente</h3>
             <div className="vm-field">
-              <label htmlFor="faq-q" className="vm-label">Pregunta</label>
+              <label className="vm-label" htmlFor="faq-q">
+                Pregunta habitual del cliente
+              </label>
               <input
                 id="faq-q"
                 type="text"
@@ -691,9 +949,12 @@ export const AdminWorkspacePage: React.FC = () => {
               />
             </div>
             <div className="vm-field">
-              <label htmlFor="faq-a" className="vm-label">Respuesta</label>
+              <label className="vm-label" htmlFor="faq-a">
+                Respuesta clara
+              </label>
               <textarea
                 id="faq-a"
+                rows={3}
                 required
                 className="vm-textarea"
                 value={newFaqA}
@@ -702,7 +963,7 @@ export const AdminWorkspacePage: React.FC = () => {
             </div>
             <div>
               <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
-                Publicar FAQ
+                Publicar pregunta frecuente
               </button>
             </div>
           </form>
@@ -712,7 +973,7 @@ export const AdminWorkspacePage: React.FC = () => {
       {activeTab === "users" && canUsers && (
         <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
           <section className="vm-panel">
-            <h2 style={{ marginTop: 0 }}>Directorio de cuentas y control de acceso</h2>
+            <h2 style={{ marginTop: 0 }}>Directorio de cuentas de usuarios</h2>
             <div style={{ display: "grid", gap: "12px" }}>
               {usersList.map((u) => (
                 <div
@@ -729,8 +990,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 >
                   <div>
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                      <strong>{u.full_name}</strong>
-                      <span className="vm-mono" style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                      <strong>{u.full_name.replace(/\s*\([^)]*\)\s*$/, "")}</strong>
+                      <span style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
                         {u.email}
                       </span>
                       <span
@@ -740,14 +1001,14 @@ export const AdminWorkspacePage: React.FC = () => {
                       </span>
                     </div>
                     <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
-                      Rol: <strong>{u.role_name}</strong> · Doble verificación MFA:{" "}
+                      Perfil: <strong>{u.role_name}</strong> · Doble verificación:{" "}
                       <strong>{u.mfa_enabled ? "Activa" : "No configurada"}</strong>
                     </div>
                   </div>
 
                   {u.public_id !== user.public_id && hasPerm("users.manage_accounts") && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                      {u.seller_type === "dealer" && (
+                      {u.seller_type === "dealer" && u.role_slug === "seller" && (
                         <button
                           type="button"
                           onClick={() =>
@@ -762,7 +1023,7 @@ export const AdminWorkspacePage: React.FC = () => {
                       )}
                       {hasPerm("users.manage_roles") && (
                         <select
-                          aria-label={`Cambiar rol de ${u.email}`}
+                          aria-label={`Cambiar perfil de ${u.email}`}
                           className="vm-select"
                           style={{ minHeight: "38px", width: "auto", minWidth: "185px" }}
                           value={u.role_slug}
@@ -796,16 +1057,30 @@ export const AdminWorkspacePage: React.FC = () => {
           </section>
 
           <section className="vm-panel">
-            <h3 style={{ marginTop: 0 }}>Matriz activa de roles</h3>
+            <h3 style={{ marginTop: 0 }}>Perfiles de usuario disponibles</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               {rolesList.map((r) => (
                 <div
                   key={r.slug}
-                  style={{ paddingBottom: "10px", borderBottom: "1px solid var(--vm-border-subtle)" }}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    paddingBottom: "10px",
+                    borderBottom: "1px solid var(--vm-border-subtle)",
+                  }}
                 >
-                  <strong>{r.name}</strong> (<code className="vm-mono">{r.slug}</code> · Nivel {r.hierarchy_level} · MFA{" "}
-                  {r.requires_mfa ? "obligatorio" : "opcional"})
-                  <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>{r.description}</div>
+                  <div>
+                    <strong>{r.name}</strong>
+                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                      {r.description}
+                    </div>
+                  </div>
+                  <span className="vm-badge">
+                    {r.requires_mfa ? "Doble verificación obligatoria" : "Acceso con contraseña"}
+                  </span>
                 </div>
               ))}
             </div>

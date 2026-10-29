@@ -1,28 +1,32 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Eye, History, RotateCcw, Save, UploadCloud } from "lucide-react";
+import { Check, Eye, RotateCcw, Save, UploadCloud } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
 import { ReauthModal } from "../../components/ReauthModal";
-import { humanizeAdminKey } from "./adminFieldLabels";
+import { ADMIN_SECTION_DESCRIPTIONS_ES, humanizeAdminKey } from "./adminFieldLabels";
 
 interface SectionMeta {
   key: string;
   order: number;
   title: string;
-  permission: string;
+  permission?: string;
+  canEdit?: boolean;
   public: boolean;
   requiresReauth: boolean;
 }
 
 interface ConfigVersionItem {
-  versionNumber: number;
-  changeSummary: string;
-  publishedBy: string;
-  createdAt: string;
+  versionNumber?: number;
+  version_number?: number;
+  changeSummary?: string;
+  change_summary?: string;
+  publishedBy?: string;
+  published_by_identifier?: string;
+  createdAt?: string;
+  created_at?: string;
 }
 
-interface AdminConfigHubResponse {
+interface AdminConfigHubPayload {
   publishedVersion: number;
   hasUnpublishedChanges: boolean;
   updatedAt: string;
@@ -32,51 +36,149 @@ interface AdminConfigHubResponse {
   versions: ConfigVersionItem[];
 }
 
-interface AuditLogItem {
+interface AuditEventItem {
   id: number;
   actor_identifier: string;
   actor_role: string;
+  actor_role_label?: string;
   domain: string;
+  domain_label?: string;
   action: string;
+  action_label?: string;
   outcome: string;
+  outcome_label?: string;
   summary: string;
   created_at: string;
 }
 
-interface ConfigDiffChange {
+interface DiffChangeItem {
   section: string;
+  section_title?: string;
   field: string;
   before: unknown;
   after: unknown;
 }
 
-export const AdminConfigCenterTab: React.FC = () => {
-  const { enablePreviewMode, refreshPublicConfig } = usePlatform();
-  const navigate = useNavigate();
+interface LinkEntry {
+  label: string;
+  href: string;
+  external?: boolean;
+}
 
-  const [hub, setHub] = useState<AdminConfigHubResponse | null>(null);
+interface SelectOptionEntry {
+  value: string;
+  label: string;
+}
+
+function isLinkArray(val: unknown): val is LinkEntry[] {
+  return (
+    Array.isArray(val) &&
+    val.every(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        "label" in item &&
+        "href" in item &&
+        typeof (item as LinkEntry).label === "string" &&
+        typeof (item as LinkEntry).href === "string"
+    )
+  );
+}
+
+function isSelectOptionArray(val: unknown): val is SelectOptionEntry[] {
+  return (
+    Array.isArray(val) &&
+    val.every(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        "value" in item &&
+        "label" in item &&
+        typeof (item as SelectOptionEntry).value === "string" &&
+        typeof (item as SelectOptionEntry).label === "string"
+    )
+  );
+}
+
+function isStringArray(val: unknown): val is string[] {
+  return Array.isArray(val) && val.every((item) => typeof item === "string");
+}
+
+function isNumberRecord(val: unknown): val is Record<string, number> {
+  if (typeof val !== "object" || val === null || Array.isArray(val)) return false;
+  const entries = Object.values(val as Record<string, unknown>);
+  return entries.length > 0 && entries.every((v) => typeof v === "number");
+}
+
+function isEmailTemplatesMap(
+  key: string,
+  val: unknown
+): val is Record<string, { subject: string; body: string }> {
+  if (key !== "templates" || typeof val !== "object" || val === null || Array.isArray(val)) {
+    return false;
+  }
+  return Object.values(val as Record<string, unknown>).every(
+    (entry) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      "subject" in entry &&
+      "body" in entry
+  );
+}
+
+function toSafeSlugValue(label: string, fallbackIndex: number): string {
+  const normalized = label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return normalized || `opcion_${fallbackIndex}`;
+}
+
+function formatDiffValueEs(val: unknown): string {
+  if (typeof val === "boolean") return val ? "Activado" : "Desactivado";
+  if (val === null || val === undefined || val === "") return "Sin definir";
+  if (typeof val === "number") return String(val);
+  if (typeof val === "string") return val;
+  if (isStringArray(val)) return val.join(", ");
+  if (isSelectOptionArray(val)) return val.map((o) => o.label).join(", ");
+  if (isLinkArray(val)) return val.map((l) => `${l.label} (${l.href})`).join(", ");
+  return "Ajuste actualizado";
+}
+
+export const AdminConfigCenterTab: React.FC = () => {
+  const { refreshPublicConfig, previewMode, enablePreviewMode } = usePlatform();
+  const [hub, setHub] = useState<AdminConfigHubPayload | null>(null);
   const [selectedSection, setSelectedSection] = useState<string>("visual_identity");
   const [sectionDraft, setSectionDraft] = useState<Record<string, unknown>>({});
+  const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
   const [publishSummary, setPublishSummary] = useState("");
-  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
-  const [diffChanges, setDiffChanges] = useState<ConfigDiffChange[] | null>(null);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => Promise<void>) | null>(null);
+  const [diffChanges, setDiffChanges] = useState<DiffChangeItem[] | null>(null);
 
   const loadHub = useCallback(async () => {
+    setLoading(true);
     try {
-      const data = await apiRequest<AdminConfigHubResponse>("/api/v1/admin/config/");
-      setHub(data);
-      const firstKey = data.sectionsMeta[0]?.key ?? "visual_identity";
-      setSelectedSection((curr) =>
-        data.sectionsMeta.some((s) => s.key === curr) ? curr : firstKey
+      const [cfgData, audData] = await Promise.all([
+        apiRequest<AdminConfigHubPayload>("/api/v1/admin/config/"),
+        apiRequest<{ results: AuditEventItem[] }>("/api/v1/admin/audit-logs/").catch(() => ({
+          results: [],
+        })),
+      ]);
+      setHub(cfgData);
+      setAuditEvents(Array.isArray(audData?.results) ? audData.results.slice(0, 12) : []);
+      const firstKey = cfgData.sectionsMeta?.[0]?.key ?? "visual_identity";
+      setSelectedSection((prev) =>
+        cfgData.sectionsMeta.some((s) => s.key === prev) ? prev : firstKey
       );
-    } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No se pudo cargar la configuración.",
-      });
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -88,132 +190,157 @@ export const AdminConfigCenterTab: React.FC = () => {
     if (hub && hub.draft[selectedSection]) {
       setSectionDraft(structuredClone(hub.draft[selectedSection]));
     }
-    if (selectedSection === "audit") {
-      void apiRequest<{ results: AuditLogItem[] }>("/api/v1/admin/audit-logs/")
-        .then((res) => setAuditLogs(res.results))
-        .catch(() => setAuditLogs([]));
-    }
   }, [hub, selectedSection]);
 
-  if (!hub) {
-    return <div className="vm-panel">Cargando las 14 áreas de configuración...</div>;
-  }
-
-  const currentMeta = hub.sectionsMeta.find((s) => s.key === selectedSection);
-
-  const handleFieldChange = (fieldKey: string, val: unknown) => {
-    setSectionDraft((prev) => ({ ...prev, [fieldKey]: val }));
-  };
-
-  const saveCurrentSectionDraft = async () => {
-    setFeedback(null);
+  const runWithReauthSupport = async (fn: () => Promise<void>) => {
     try {
-      await apiRequest(`/api/v1/admin/config/sections/${selectedSection}/`, {
-        method: "PATCH",
-        body: { values: sectionDraft },
-      });
-      await loadHub();
-      setFeedback({
-        ok: true,
-        text: `Borrador guardado y validado en servidor para '${currentMeta?.title}'.`,
-      });
+      await fn();
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingAction(() => saveCurrentSectionDraft);
+        setPendingAction(() => fn);
         setReauthOpen(true);
         return;
       }
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "Configuración rechazada por validación.",
-      });
+      const detailMsg =
+        err instanceof ApiRequestError && err.details
+          ? `${err.message} ${Object.values(err.details).join(" · ")}`
+          : err instanceof Error
+            ? err.message
+            : "No se pudo completar la operación.";
+      setFeedback({ type: "err", msg: detailMsg });
     }
+  };
+
+  const handleSaveSectionDraft = async () => {
+    setFeedback(null);
+    await runWithReauthSupport(async () => {
+      setSaving(true);
+      try {
+        await apiRequest(`/api/v1/admin/config/sections/${selectedSection}/`, {
+          method: "PATCH",
+          body: { values: sectionDraft },
+        });
+        await loadHub();
+        if (previewMode) await refreshPublicConfig(true);
+        setFeedback({
+          type: "ok",
+          msg: "Cambios guardados en borrador. Puede previsualizarlos en la tienda antes de publicarlos.",
+        });
+      } finally {
+        setSaving(false);
+      }
+    });
   };
 
   const handlePublish = async () => {
     setFeedback(null);
-    try {
-      const res = await apiRequest<{ publishedVersion: number }>("/api/v1/admin/config/publish/", {
-        method: "POST",
-        body: { change_summary: publishSummary || "Actualización administrativa publicada" },
-      });
-      setPublishSummary("");
-      await loadHub();
-      await refreshPublicConfig(false);
-      setFeedback({
-        ok: true,
-        text: `Versión v${res.publishedVersion} publicada y aplicada para todos los visitantes.`,
-      });
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingAction(() => handlePublish);
-        setReauthOpen(true);
-        return;
+    await runWithReauthSupport(async () => {
+      setSaving(true);
+      try {
+        await apiRequest("/api/v1/admin/config/publish/", {
+          method: "POST",
+          body: {
+            change_summary: publishSummary || "Actualización comercial desde el panel de administración",
+          },
+        });
+        setPublishSummary("");
+        await loadHub();
+        await refreshPublicConfig(previewMode);
+        setFeedback({
+          type: "ok",
+          msg: "Cambios aplicados y visibles en toda la tienda.",
+        });
+      } finally {
+        setSaving(false);
       }
+    });
+  };
+
+  const handleDiscardDraft = async () => {
+    setFeedback(null);
+    setSaving(true);
+    try {
+      await apiRequest("/api/v1/admin/config/discard/", { method: "POST" });
+      setDiffChanges(null);
+      await loadHub();
+      if (previewMode) await refreshPublicConfig(false);
       setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "Error al publicar la configuración.",
+        type: "ok",
+        msg: "Borrador descartado; se mantiene la versión publicada actual.",
       });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDiscard = async () => {
-    await apiRequest("/api/v1/admin/config/discard/", { method: "POST", body: {} });
-    await loadHub();
-    await refreshPublicConfig(false);
-    setFeedback({ ok: true, text: "Cambios en borrador descartados." });
+  const handleLoadDiff = async () => {
+    const res = await apiRequest<{ changes: DiffChangeItem[] }>(
+      "/api/v1/admin/config/diff/?from=published&to=draft"
+    );
+    setDiffChanges(res.changes);
   };
 
   const handleRollback = async (versionNumber: number) => {
     setFeedback(null);
-    try {
-      const res = await apiRequest<{ publishedVersion: number }>(
-        `/api/v1/admin/config/rollback/${versionNumber}/`,
-        { method: "POST", body: {} }
-      );
-      await loadHub();
-      await refreshPublicConfig(false);
-      setFeedback({
-        ok: true,
-        text: `Configuración restaurada a snapshot v${versionNumber} (publicada como v${res.publishedVersion}).`,
-      });
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingAction(() => () => handleRollback(versionNumber));
-        setReauthOpen(true);
-        return;
+    await runWithReauthSupport(async () => {
+      setSaving(true);
+      try {
+        await apiRequest(`/api/v1/admin/config/rollback/${versionNumber}/`, { method: "POST" });
+        await loadHub();
+        await refreshPublicConfig(previewMode);
+        setFeedback({
+          type: "ok",
+          msg: `Se ha restaurado con éxito la versión anterior v${versionNumber}.`,
+        });
+      } finally {
+        setSaving(false);
       }
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No fue posible revertir esta versión.",
-      });
-    }
+    });
   };
 
-  const renderControlForField = (key: string, value: unknown) => {
-    const id = `cfg-${selectedSection}-${key}`;
+  const updateField = (key: string, val: unknown) => {
+    setSectionDraft((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const updateNestedField = (parentKey: string, childKey: string, val: unknown) => {
+    setSectionDraft((prev) => {
+      const parentObj = (prev[parentKey] as Record<string, unknown>) ?? {};
+      return { ...prev, [parentKey]: { ...parentObj, [childKey]: val } };
+    });
+  };
+
+  if (loading || !hub) {
+    return <div className="vm-panel">Cargando panel de personalización comercial...</div>;
+  }
+
+  const currentMeta = hub.sectionsMeta.find((s) => s.key === selectedSection);
+  const sectionTitlesByKey = Object.fromEntries(hub.sectionsMeta.map((s) => [s.key, s.title]));
+
+  const renderFieldInput = (key: string, value: unknown) => {
+    const labelText = humanizeAdminKey(key);
 
     if (typeof value === "boolean") {
       return (
         <label
           key={key}
-          htmlFor={id}
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: "12px",
-            padding: "10px 0",
-            borderBottom: "1px solid var(--vm-border-subtle)",
+            padding: "10px 14px",
+            background: "var(--vm-bg-elevated)",
+            borderRadius: "var(--vm-radius-sm)",
+            border: "1px solid var(--vm-border-subtle)",
             cursor: "pointer",
           }}
         >
-          <span style={{ fontWeight: 500 }}>{humanizeAdminKey(key)}</span>
+          <span style={{ fontSize: "0.9rem", fontWeight: 500 }}>{labelText}</span>
           <input
-            id={id}
             type="checkbox"
             checked={value}
-            onChange={(e) => handleFieldChange(key, e.target.checked)}
+            onChange={(e) => updateField(key, e.target.checked)}
+            style={{ width: "18px", height: "18px", accentColor: "var(--vm-brand-accent)" }}
           />
         </label>
       );
@@ -222,92 +349,147 @@ export const AdminConfigCenterTab: React.FC = () => {
     if (typeof value === "number") {
       return (
         <div key={key} className="vm-field">
-          <label htmlFor={id} className="vm-label">
-            {humanizeAdminKey(key)}
+          <label className="vm-label" htmlFor={`cfg-${key}`}>
+            {labelText}
           </label>
           <input
-            id={id}
+            id={`cfg-${key}`}
             type="number"
+            step="any"
             className="vm-input vm-mono"
             value={value}
-            onChange={(e) => handleFieldChange(key, Number(e.target.value))}
+            onChange={(e) => updateField(key, Number(e.target.value))}
           />
         </div>
       );
     }
 
     if (typeof value === "string") {
-      const isHexColor = /^#[0-9A-Fa-f]{6}$/.test(value);
-      if (isHexColor) {
+      if (key === "theme_mode" || key === "default_theme_mode") {
         return (
           <div key={key} className="vm-field">
-            <label htmlFor={id} className="vm-label">
-              {humanizeAdminKey(key)}
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
             </label>
-            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-              <input
-                type="color"
-                aria-label={`Selector cromático ${key}`}
-                value={value}
-                onChange={(e) => handleFieldChange(key, e.target.value)}
-                style={{ width: "48px", height: "44px", border: 0, background: "none", cursor: "pointer" }}
-              />
-              <input
-                id={id}
-                type="text"
-                className="vm-input vm-mono"
-                value={value}
-                onChange={(e) => handleFieldChange(key, e.target.value)}
-              />
-            </div>
-          </div>
-        );
-      }
-
-      if (key === "theme_mode") {
-        return (
-          <div key={key} className="vm-field">
-            <label htmlFor={id} className="vm-label">Tema predeterminado</label>
             <select
-              id={id}
+              id={`cfg-${key}`}
               className="vm-select"
               value={value}
-              onChange={(e) => handleFieldChange(key, e.target.value)}
+              onChange={(e) => updateField(key, e.target.value)}
             >
-              <option value="dark">Oscuro VÉRTICE (Obsidiana y Bosque)</option>
-              <option value="light">Claro Showroom</option>
+              <option value="dark">Modo oscuro corporativo</option>
+              <option value="light">Modo claro</option>
             </select>
           </div>
         );
       }
-
+      if (key === "radius_profile") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="sharp">Esquinas rectas y marcadas</option>
+              <option value="precision">Bordes equilibrados</option>
+              <option value="soft">Bordes redondeados suaves</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "card_density") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="compact">Compacto (más fichas en pantalla)</option>
+              <option value="balanced">Equilibrado</option>
+              <option value="spacious">Amplio tipo exposición</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "default_sort") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="-published_at">Más recientes primero</option>
+              <option value="price_asc">Precio: de menor a mayor</option>
+              <option value="price_desc">Precio: de mayor a menor</option>
+              <option value="mileage_asc">Menor kilometraje primero</option>
+              <option value="year_desc">Año de matriculación más reciente</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "default_new_user_role") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="buyer">Usuario comprador</option>
+              <option value="seller">Vendedor particular</option>
+            </select>
+          </div>
+        );
+      }
       if (key === "font_display") {
         return (
           <div key={key} className="vm-field">
-            <label htmlFor={id} className="vm-label">Tipografía de titulares</label>
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
             <select
-              id={id}
+              id={`cfg-${key}`}
               className="vm-select"
               value={value}
-              onChange={(e) => handleFieldChange(key, e.target.value)}
+              onChange={(e) => updateField(key, e.target.value)}
             >
-              <option value="Sora">Sora</option>
-              <option value="Outfit">Outfit</option>
-              <option value="Manrope">Manrope</option>
+              <option value="Sora">Sora (Moderna y editorial)</option>
+              <option value="Outfit">Outfit (Geométrica y limpia)</option>
+              <option value="Manrope">Manrope (Clásica y clara)</option>
             </select>
           </div>
         );
       }
-
       if (key === "font_body") {
         return (
           <div key={key} className="vm-field">
-            <label htmlFor={id} className="vm-label">Tipografía de cuerpo e interfaz</label>
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
             <select
-              id={id}
+              id={`cfg-${key}`}
               className="vm-select"
               value={value}
-              onChange={(e) => handleFieldChange(key, e.target.value)}
+              onChange={(e) => updateField(key, e.target.value)}
             >
               <option value="Manrope">Manrope</option>
               <option value="DM Sans">DM Sans</option>
@@ -316,433 +498,53 @@ export const AdminConfigCenterTab: React.FC = () => {
         );
       }
 
-      if (key === "radius_profile") {
-        return (
-          <div key={key} className="vm-field">
-            <label htmlFor={id} className="vm-label">Perfil de bordes y radios</label>
-            <select
-              id={id}
-              className="vm-select"
-              value={value}
-              onChange={(e) => handleFieldChange(key, e.target.value)}
-            >
-              <option value="sharp">Recto técnico (sharp)</option>
-              <option value="precision">Precisión equilibrada (precision)</option>
-              <option value="soft">Suavizado (soft)</option>
-            </select>
-          </div>
-        );
-      }
-
+      const isHexColor = /^#[0-9A-Fa-f]{6}$/.test(value);
       return (
         <div key={key} className="vm-field">
-          <label htmlFor={id} className="vm-label">
-            {humanizeAdminKey(key)}
+          <label className="vm-label" htmlFor={`cfg-${key}`}>
+            {labelText}
           </label>
-          <input
-            id={id}
-            type="text"
-            className="vm-input"
-            value={value}
-            onChange={(e) => handleFieldChange(key, e.target.value)}
-          />
-        </div>
-      );
-    }
-
-    // Listas simples de textos (ej. etiquetas comerciales, asuntos de contacto, idiomas)
-    if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
-      const strItems = value as string[];
-      return (
-        <div key={key} className="vm-field" style={{ gridColumn: "1 / -1" }}>
-          <span className="vm-label">{humanizeAdminKey(key)}</span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-            {strItems.map((item, idx) => (
-              <span key={`${item}-${idx}`} className="vm-badge" style={{ gap: "8px", padding: "6px 12px" }}>
-                <span>{item}</span>
-                <button
-                  type="button"
-                  aria-label={`Quitar ${item}`}
-                  onClick={() => handleFieldChange(key, strItems.filter((_, i) => i !== idx))}
-                  style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", fontWeight: 700 }}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-          <div style={{ display: "flex", gap: "8px", maxWidth: "460px" }}>
-            <input
-              id={id}
-              type="text"
-              className="vm-input"
-              placeholder="Escriba un nuevo elemento y pulse Enter..."
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  const nextVal = e.currentTarget.value.trim();
-                  if (nextVal && !strItems.includes(nextVal)) {
-                    handleFieldChange(key, [...strItems, nextVal]);
-                    e.currentTarget.value = "";
-                  }
-                }
-              }}
-            />
+          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            {isHexColor ? (
+              <>
+                <input
+                  id={`cfg-${key}`}
+                  type="color"
+                  aria-label={`Selector de ${labelText}`}
+                  value={value}
+                  onChange={(e) => updateField(key, e.target.value)}
+                  style={{
+                    width: "52px",
+                    height: "42px",
+                    border: "1px solid var(--vm-border-strong)",
+                    borderRadius: "8px",
+                    background: "transparent",
+                    cursor: "pointer",
+                  }}
+                />
+                <span style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                  Pulse la muestra para elegir el tono; el sistema comprueba automáticamente que sea fácil de leer.
+                </span>
+              </>
+            ) : (
+              <input
+                id={`cfg-${key}`}
+                type="text"
+                className="vm-input"
+                value={value}
+                onChange={(e) => updateField(key, e.target.value)}
+              />
+            )}
           </div>
         </div>
       );
     }
 
-    // Diccionarios de valores simples (ej. impuestos por comunidad, visibilidad de bloques, datos de empresa)
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      !Array.isArray(value) &&
-      Object.values(value as Record<string, unknown>).every((v) => ["string", "number", "boolean"].includes(typeof v))
-    ) {
-      const objMap = value as Record<string, string | number | boolean>;
-      return (
-        <fieldset
-          key={key}
-          style={{
-            gridColumn: "1 / -1",
-            border: "1px solid var(--vm-border-subtle)",
-            borderRadius: "var(--vm-radius-md)",
-            padding: "16px",
-            margin: 0,
-          }}
-        >
-          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "12px",
-            }}
-          >
-            {Object.entries(objMap).map(([subKey, subVal]) => {
-              const subId = `${id}-${subKey}`;
-              if (typeof subVal === "boolean") {
-                return (
-                  <label
-                    key={subKey}
-                    htmlFor={subId}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}
-                  >
-                    <span>{humanizeAdminKey(subKey)}</span>
-                    <input
-                      id={subId}
-                      type="checkbox"
-                      checked={subVal}
-                      onChange={(e) => handleFieldChange(key, { ...objMap, [subKey]: e.target.checked })}
-                    />
-                  </label>
-                );
-              }
-              return (
-                <div key={subKey} className="vm-field">
-                  <label htmlFor={subId} className="vm-label">
-                    {humanizeAdminKey(subKey)}
-                  </label>
-                  <input
-                    id={subId}
-                    type={typeof subVal === "number" ? "number" : "text"}
-                    step={typeof subVal === "number" ? "0.1" : undefined}
-                    className="vm-input"
-                    value={subVal}
-                    onChange={(e) =>
-                      handleFieldChange(key, {
-                        ...objMap,
-                        [subKey]: typeof subVal === "number" ? Number(e.target.value) : e.target.value,
-                      })
-                    }
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </fieldset>
-      );
-    }
-
-    // Listas visuales de enlaces de navegación ({ label, href })
-    if (
-      Array.isArray(value) &&
-      value.every(
-        (item) => typeof item === "object" && item !== null && "label" in item && "href" in item
-      )
-    ) {
-      const linkItems = value as { label: string; href: string; external?: boolean }[];
-      return (
-        <fieldset
-          key={key}
-          style={{
-            gridColumn: "1 / -1",
-            border: "1px solid var(--vm-border-subtle)",
-            borderRadius: "var(--vm-radius-md)",
-            padding: "16px",
-            margin: 0,
-            display: "grid",
-            gap: "10px",
-          }}
-        >
-          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
-          {linkItems.map((lnk, idx) => (
-            <div
-              key={`${idx}-${lnk.href}`}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr auto",
-                gap: "10px",
-                alignItems: "end",
-              }}
-            >
-              <div className="vm-field">
-                <label htmlFor={`${id}-lbl-${idx}`} className="vm-label">
-                  Texto del enlace #{idx + 1}
-                </label>
-                <input
-                  id={`${id}-lbl-${idx}`}
-                  type="text"
-                  className="vm-input"
-                  value={lnk.label}
-                  onChange={(e) => {
-                    const copy = [...linkItems];
-                    copy[idx] = { ...copy[idx], label: e.target.value };
-                    handleFieldChange(key, copy);
-                  }}
-                />
-              </div>
-              <div className="vm-field">
-                <label htmlFor={`${id}-href-${idx}`} className="vm-label">
-                  Dirección o ruta #{idx + 1}
-                </label>
-                <input
-                  id={`${id}-href-${idx}`}
-                  type="text"
-                  className="vm-input"
-                  value={lnk.href}
-                  onChange={(e) => {
-                    const copy = [...linkItems];
-                    copy[idx] = { ...copy[idx], href: e.target.value };
-                    handleFieldChange(key, copy);
-                  }}
-                />
-              </div>
-              <button
-                type="button"
-                className="vm-btn vm-btn-ghost vm-btn-sm"
-                aria-label={`Eliminar enlace ${lnk.label || idx + 1}`}
-                onClick={() => handleFieldChange(key, linkItems.filter((_, i) => i !== idx))}
-              >
-                Quitar
-              </button>
-            </div>
-          ))}
-          <div>
-            <button
-              type="button"
-              className="vm-btn vm-btn-secondary vm-btn-sm"
-              onClick={() =>
-                handleFieldChange(key, [...linkItems, { label: "Nuevo enlace", href: "/catalogo" }])
-              }
-            >
-              Añadir enlace al menú
-            </button>
-          </div>
-        </fieldset>
-      );
-    }
-
-    // Listas visuales de opciones seleccionables ({ value, label })
-    if (
-      Array.isArray(value) &&
-      value.every(
-        (item) => typeof item === "object" && item !== null && "value" in item && "label" in item
-      )
-    ) {
-      const optItems = value as { value: string; label: string }[];
-      return (
-        <fieldset
-          key={key}
-          style={{
-            gridColumn: "1 / -1",
-            border: "1px solid var(--vm-border-subtle)",
-            borderRadius: "var(--vm-radius-md)",
-            padding: "16px",
-            margin: 0,
-            display: "grid",
-            gap: "10px",
-          }}
-        >
-          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
-          {optItems.map((opt, idx) => (
-            <div
-              key={`${idx}-${opt.value}`}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr auto",
-                gap: "10px",
-                alignItems: "end",
-              }}
-            >
-              <div className="vm-field">
-                <label htmlFor={`${id}-olbl-${idx}`} className="vm-label">
-                  Nombre visible #{idx + 1}
-                </label>
-                <input
-                  id={`${id}-olbl-${idx}`}
-                  type="text"
-                  className="vm-input"
-                  value={opt.label}
-                  onChange={(e) => {
-                    const copy = [...optItems];
-                    copy[idx] = { ...copy[idx], label: e.target.value };
-                    handleFieldChange(key, copy);
-                  }}
-                />
-              </div>
-              <div className="vm-field">
-                <label htmlFor={`${id}-oval-${idx}`} className="vm-label">
-                  Identificador interno #{idx + 1}
-                </label>
-                <input
-                  id={`${id}-oval-${idx}`}
-                  type="text"
-                  className="vm-input vm-mono"
-                  value={opt.value}
-                  onChange={(e) => {
-                    const copy = [...optItems];
-                    copy[idx] = { ...copy[idx], value: e.target.value };
-                    handleFieldChange(key, copy);
-                  }}
-                />
-              </div>
-              <button
-                type="button"
-                className="vm-btn vm-btn-ghost vm-btn-sm"
-                aria-label={`Quitar opción ${opt.label || idx + 1}`}
-                onClick={() => handleFieldChange(key, optItems.filter((_, i) => i !== idx))}
-              >
-                Quitar
-              </button>
-            </div>
-          ))}
-          <div>
-            <button
-              type="button"
-              className="vm-btn vm-btn-secondary vm-btn-sm"
-              onClick={() =>
-                handleFieldChange(key, [...optItems, { value: "nueva_opcion", label: "Nueva opción" }])
-              }
-            >
-              Añadir opción
-            </button>
-          </div>
-        </fieldset>
-      );
-    }
-
-    // Plantillas visuales de correo ({ clave: { subject, body } })
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      !Array.isArray(value) &&
-      Object.values(value as Record<string, unknown>).every(
-        (v) => typeof v === "object" && v !== null && "subject" in v && "body" in v
-      )
-    ) {
-      const tplMap = value as Record<string, { subject: string; body: string }>;
-      return (
-        <fieldset
-          key={key}
-          style={{
-            gridColumn: "1 / -1",
-            border: "1px solid var(--vm-border-subtle)",
-            borderRadius: "var(--vm-radius-md)",
-            padding: "16px",
-            margin: 0,
-            display: "grid",
-            gap: "14px",
-          }}
-        >
-          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
-          {Object.entries(tplMap).map(([tplKey, tplVal]) => (
-            <div
-              key={tplKey}
-              style={{
-                borderBottom: "1px solid var(--vm-border-subtle)",
-                paddingBottom: "12px",
-                display: "grid",
-                gap: "8px",
-              }}
-            >
-              <div style={{ fontWeight: 600 }}>{humanizeAdminKey(tplKey)}</div>
-              <div className="vm-field">
-                <label htmlFor={`${id}-${tplKey}-subj`} className="vm-label">
-                  Asunto del mensaje
-                </label>
-                <input
-                  id={`${id}-${tplKey}-subj`}
-                  type="text"
-                  className="vm-input"
-                  value={tplVal.subject}
-                  onChange={(e) =>
-                    handleFieldChange(key, {
-                      ...tplMap,
-                      [tplKey]: { ...tplVal, subject: e.target.value },
-                    })
-                  }
-                />
-              </div>
-              <div className="vm-field">
-                <label htmlFor={`${id}-${tplKey}-body`} className="vm-label">
-                  Contenido del mensaje
-                </label>
-                <textarea
-                  id={`${id}-${tplKey}-body`}
-                  className="vm-textarea"
-                  value={tplVal.body}
-                  onChange={(e) =>
-                    handleFieldChange(key, {
-                      ...tplMap,
-                      [tplKey]: { ...tplVal, body: e.target.value },
-                    })
-                  }
-                />
-              </div>
-            </div>
-          ))}
-        </fieldset>
-      );
-    }
-
-    // Listas avanzadas (respaldo excepcional)
-    return (
-      <div key={key} className="vm-field" style={{ gridColumn: "1 / -1" }}>
-        <label htmlFor={id} className="vm-label">
-          {humanizeAdminKey(key)}
-        </label>
-        <textarea
-          id={id}
-          className="vm-textarea vm-mono"
-          style={{ fontSize: "0.85rem", minHeight: "130px" }}
-          defaultValue={JSON.stringify(value, null, 2)}
-          onBlur={(e) => {
-            try {
-              const parsed = JSON.parse(e.target.value) as unknown;
-              handleFieldChange(key, parsed);
-            } catch {
-              setFeedback({ ok: false, text: `Formato inválido en el bloque '${humanizeAdminKey(key)}'.` });
-            }
-          }}
-        />
-      </div>
-    );
+    return null;
   };
 
   return (
-    <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+    <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
       <ReauthModal
         open={reauthOpen}
         onClose={() => setReauthOpen(false)}
@@ -752,69 +554,74 @@ export const AdminConfigCenterTab: React.FC = () => {
         }}
       />
 
-      {/* Barra superior de publicación controlada y previsualización */}
       <div
         className="vm-panel"
         style={{
           display: "flex",
           flexWrap: "wrap",
-          alignItems: "center",
           justifyContent: "space-between",
-          gap: "16px",
+          alignItems: "center",
+          gap: "var(--vm-space-4)",
+          background: "linear-gradient(135deg, var(--vm-bg-surface), var(--vm-brand-forest))",
         }}
       >
         <div>
-          <div style={{ fontWeight: 700 }}>
-            Versión activa publicada: <span className="vm-mono">v{hub.publishedVersion}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
+            <strong>Versión activa en tienda: v{hub.publishedVersion}</strong>
+            {hub.hasUnpublishedChanges && (
+              <span className="vm-badge vm-badge-accent">Cambios en borrador sin publicar</span>
+            )}
           </div>
-          <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+          <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
             {hub.hasUnpublishedChanges
-              ? "Existen modificaciones guardadas en borrador pendientes de publicar."
-              : "El borrador coincide actualmente con la versión publicada."}
-          </div>
+              ? "Revise los cambios pendientes o previsualícelos antes de publicarlos para todos los clientes."
+              : "Todos los ajustes visibles coinciden actualmente con lo que ven los clientes en la tienda."}
+          </p>
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
           <button
             type="button"
-            onClick={async () => {
-              await enablePreviewMode(true);
-              navigate("/");
-            }}
-            className="vm-btn vm-btn-secondary vm-btn-sm"
+            className={`vm-btn vm-btn-sm ${previewMode ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onClick={() => void enablePreviewMode(!previewMode)}
           >
-            <Eye size={16} aria-hidden="true" />
-            <span>Previsualizar en tienda</span>
+            <Eye size={15} />
+            {previewMode ? "Salir de vista previa" : "Previsualizar en tienda"}
           </button>
 
           {hub.hasUnpublishedChanges && (
             <>
               <button
                 type="button"
-                onClick={async () => {
-                  const res = await apiRequest<{ changes: ConfigDiffChange[] }>("/api/v1/admin/config/diff/");
-                  setDiffChanges(res.changes);
-                }}
                 className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() => void handleLoadDiff()}
               >
-                <span>Comparar diferencias</span>
+                Ver cambios pendientes
               </button>
               <input
                 type="text"
-                aria-label="Resumen de publicación"
-                placeholder="Motivo de publicación..."
+                aria-label="Resumen de cambios a publicar"
+                placeholder="Breve motivo del cambio..."
                 className="vm-input"
-                style={{ width: "220px", minHeight: "38px" }}
+                style={{ minHeight: "38px", width: "220px" }}
                 value={publishSummary}
                 onChange={(e) => setPublishSummary(e.target.value)}
               />
-              <button type="button" onClick={() => void handlePublish()} className="vm-btn vm-btn-primary vm-btn-sm">
-                <UploadCloud size={16} aria-hidden="true" />
-                <span>Publicar versión</span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-primary vm-btn-sm"
+                disabled={saving}
+                onClick={() => void handlePublish()}
+              >
+                <UploadCloud size={15} /> Publicar en tienda
               </button>
-              <button type="button" onClick={() => void handleDiscard()} className="vm-btn vm-btn-ghost vm-btn-sm">
-                <RotateCcw size={15} aria-hidden="true" />
-                <span>Descartar</span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                disabled={saving}
+                onClick={() => void handleDiscardDraft()}
+              >
+                Descartar borrador
               </button>
             </>
           )}
@@ -822,93 +629,106 @@ export const AdminConfigCenterTab: React.FC = () => {
       </div>
 
       {diffChanges && (
-        <section className="vm-panel">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-            <strong>Diferencias borrador frente a versión publicada ({diffChanges.length})</strong>
-            <button type="button" onClick={() => setDiffChanges(null)} className="vm-btn vm-btn-ghost vm-btn-sm">
-              Cerrar comparación
+        <div
+          className="vm-panel"
+          style={{ border: "1px solid var(--vm-brand-accent)", display: "grid", gap: "10px" }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong>Resumen de cambios pendientes de publicar ({diffChanges.length})</strong>
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={() => setDiffChanges(null)}
+            >
+              Cerrar resumen
             </button>
           </div>
           {diffChanges.length === 0 ? (
-            <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>Sin cambios pendientes en sus secciones autorizadas.</p>
+            <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+              No hay diferencias pendientes respecto a la tienda publicada.
+            </p>
           ) : (
-            <div style={{ display: "grid", gap: "8px" }}>
-              {diffChanges.map((ch) => (
+            <div style={{ display: "grid", gap: "8px", fontSize: "0.875rem" }}>
+              {diffChanges.map((ch, idx) => (
                 <div
-                  key={`${ch.section}.${ch.field}`}
+                  key={`${ch.section}-${ch.field}-${idx}`}
                   style={{
-                    fontSize: "0.875rem",
-                    paddingBottom: "8px",
-                    borderBottom: "1px solid var(--vm-border-subtle)",
+                    padding: "8px 12px",
+                    background: "var(--vm-bg-elevated)",
+                    borderRadius: "var(--vm-radius-sm)",
                   }}
                 >
-                  <code className="vm-mono" style={{ fontWeight: 700 }}>
-                    {ch.section}.{ch.field}
-                  </code>
-                  : <span className="vm-mono">{JSON.stringify(ch.before)}</span> {"->"}{" "}
-                  <strong className="vm-mono" style={{ color: "var(--vm-accent-ink)" }}>
-                    {JSON.stringify(ch.after)}
-                  </strong>
+                  <strong>{ch.section_title ?? sectionTitlesByKey[ch.section] ?? "Ajustes"}</strong> ·{" "}
+                  <span>{humanizeAdminKey(ch.field)}</span>:{" "}
+                  <span style={{ color: "var(--vm-text-secondary)" }}>
+                    Antes: {formatDiffValueEs(ch.before)}
+                  </span>{" "}
+                  · <strong style={{ color: "var(--vm-accent-ink)" }}>Ahora: {formatDiffValueEs(ch.after)}</strong>
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </div>
       )}
 
       {feedback && (
-        <div role="alert" className={`vm-alert ${feedback.ok ? "vm-alert-success" : "vm-alert-error"}`}>
-          {feedback.text}
+        <div
+          role="alert"
+          className={`vm-alert ${feedback.type === "ok" ? "vm-alert-success" : "vm-alert-error"}`}
+        >
+          {feedback.msg}
         </div>
       )}
 
       <div
+        className="vm-admin-config-grid"
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(230px, 270px) 1fr",
-          gap: "var(--vm-space-5)",
+          gridTemplateColumns: "minmax(230px, 280px) minmax(0, 1fr)",
+          gap: "var(--vm-space-6)",
           alignItems: "start",
         }}
-        className="vm-admin-config-grid"
       >
-        {/* Navegación lateral de las 14 áreas filtrada según permisos del rol */}
-        <nav aria-label="Secciones de configuración" className="vm-panel" style={{ padding: "12px" }}>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "4px" }}>
-            {hub.sectionsMeta.map((sec) => {
-              const active = sec.key === selectedSection;
-              return (
-                <li key={sec.key}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSection(sec.key);
-                      setFeedback(null);
-                    }}
-                    style={{
-                      width: "100%",
-                      textAlign: "left",
-                      padding: "10px 12px",
-                      borderRadius: "var(--vm-radius-md)",
-                      border: 0,
-                      cursor: "pointer",
-                      fontFamily: "var(--vm-font-body)",
-                      fontSize: "0.9rem",
-                      fontWeight: active ? 700 : 500,
-                      backgroundColor: active ? "var(--vm-brand-forest)" : "transparent",
-                      color: active ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
-                    }}
-                  >
-                    {sec.order}. {sec.title}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+        <nav
+          aria-label="Áreas funcionales de personalización"
+          className="vm-panel"
+          style={{ padding: "var(--vm-space-3)", display: "grid", gap: "4px" }}
+        >
+          {hub.sectionsMeta.map((sec) => {
+            const active = sec.key === selectedSection;
+            return (
+              <button
+                key={sec.key}
+                type="button"
+                onClick={() => {
+                  setSelectedSection(sec.key);
+                  setFeedback(null);
+                }}
+                style={{
+                  textAlign: "left",
+                  padding: "10px 12px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  border: active ? "1px solid var(--vm-border-strong)" : "1px solid transparent",
+                  cursor: "pointer",
+                  background: active ? "var(--vm-brand-forest)" : "transparent",
+                  color: active ? "var(--vm-text-primary)" : "var(--vm-text-secondary)",
+                  fontWeight: active ? 600 : 500,
+                  fontSize: "0.875rem",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span>
+                  {sec.order}. {sec.title}
+                </span>
+              </button>
+            );
+          })}
         </nav>
 
-        {/* Editor de la sección activa */}
-        <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
-          <section className="vm-panel">
+        <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+          <section className="vm-panel" style={{ display: "grid", gap: "var(--vm-space-5)" }}>
             <div
               style={{
                 display: "flex",
@@ -916,127 +736,548 @@ export const AdminConfigCenterTab: React.FC = () => {
                 justifyContent: "space-between",
                 alignItems: "center",
                 gap: "12px",
-                marginBottom: "18px",
               }}
             >
               <div>
-                <h2 style={{ margin: 0, fontSize: "1.35rem" }}>{currentMeta?.title}</h2>
-                <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-                  Permiso requerido: <code className="vm-mono">{currentMeta?.permission}</code>
-                  {currentMeta?.requiresReauth ? " · Exige reautenticación" : ""}
+                <h2 style={{ marginBottom: "4px", fontSize: "1.35rem" }}>{currentMeta?.title}</h2>
+                <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                  {ADMIN_SECTION_DESCRIPTIONS_ES[selectedSection] ??
+                    "Ajustes comerciales aplicables de forma inmediata sin conocimientos técnicos."}
                 </span>
               </div>
-
               <button
                 type="button"
-                onClick={() => void saveCurrentSectionDraft()}
+                onClick={() => void handleSaveSectionDraft()}
+                disabled={saving}
                 className="vm-btn vm-btn-primary vm-btn-sm"
               >
-                <Save size={16} aria-hidden="true" />
-                <span>Guardar en borrador</span>
+                <Save size={15} /> Guardar en borrador
               </button>
             </div>
 
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                gap: "16px",
+                gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+                gap: "var(--vm-space-4)",
               }}
             >
-              {Object.entries(sectionDraft).map(([k, v]) => renderControlForField(k, v))}
+              {Object.entries(sectionDraft).map(([k, v]) => renderFieldInput(k, v))}
             </div>
 
-            {selectedSection === "audit" && (
-              <div style={{ marginTop: "24px" }}>
-                <h3>Últimos eventos registrados en auditoría</h3>
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Fecha</th>
-                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Actor</th>
-                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Dominio / Acción</th>
-                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Resultado</th>
-                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Resumen</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {auditLogs.slice(0, 30).map((ev) => (
-                        <tr key={ev.id}>
-                          <td className="vm-mono" style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
-                            {new Date(ev.created_at).toLocaleString("es-ES")}
-                          </td>
-                          <td style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
-                            {ev.actor_identifier} ({ev.actor_role})
-                          </td>
-                          <td className="vm-mono" style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
-                            {ev.domain}.{ev.action}
-                          </td>
-                          <td style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
-                            {ev.outcome}
-                          </td>
-                          <td style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
-                            {ev.summary}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Historial de versiones con reversión controlada */}
-          <section className="vm-panel">
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
-              <History size={18} aria-hidden="true" />
-              <h3 style={{ margin: 0 }}>Historial de versiones publicadas</h3>
-            </div>
-            <div style={{ display: "grid", gap: "10px" }}>
-              {hub.versions.map((ver) => (
+            {/* Mapas autonómicos o numéricos (ej. ITP % por Comunidad Autónoma) */}
+            {Object.entries(sectionDraft).map(([k, v]) => {
+              if (!isNumberRecord(v)) return null;
+              return (
                 <div
-                  key={ver.versionNumber}
+                  key={k}
                   style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    paddingTop: "var(--vm-space-4)",
+                    display: "grid",
                     gap: "12px",
-                    paddingBottom: "10px",
-                    borderBottom: "1px solid var(--vm-border-subtle)",
                   }}
                 >
                   <div>
-                    <strong className="vm-mono">v{ver.versionNumber}</strong> — {ver.changeSummary}
-                    <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-                      Publicado por {ver.publishedBy} · {new Date(ver.createdAt).toLocaleString("es-ES")}
-                    </div>
+                    <h3 style={{ fontSize: "1rem", margin: "0 0 4px" }}>{humanizeAdminKey(k)}</h3>
+                    <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                      Indique el porcentaje aplicable en cada comunidad para la calculadora orientativa de cambio de titularidad.
+                    </p>
                   </div>
-                  {ver.versionNumber !== hub.publishedVersion && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    {Object.entries(v).map(([regionName, rateVal]) => (
+                      <div key={regionName} className="vm-field">
+                        <label className="vm-label" htmlFor={`cfg-num-${k}-${regionName}`}>
+                          {regionName} (%)
+                        </label>
+                        <input
+                          id={`cfg-num-${k}-${regionName}`}
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          max={20}
+                          className="vm-input vm-mono"
+                          value={rateVal}
+                          onChange={(e) =>
+                            updateNestedField(k, regionName, Number(e.target.value))
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Diccionarios planos de textos o interruptores (ej. ui_labels, corporate_info, sections_visibility) */}
+            {Object.entries(sectionDraft).map(([k, v]) => {
+              if (
+                typeof v === "object" &&
+                v !== null &&
+                !Array.isArray(v) &&
+                !isNumberRecord(v) &&
+                !isEmailTemplatesMap(k, v)
+              ) {
+                const entries = Object.entries(v as Record<string, unknown>);
+                const isSimpleMap = entries.every(
+                  ([, cv]) => typeof cv === "string" || typeof cv === "boolean"
+                );
+                if (isSimpleMap) {
+                  return (
+                    <div
+                      key={k}
+                      style={{
+                        borderTop: "1px solid var(--vm-border-subtle)",
+                        paddingTop: "var(--vm-space-4)",
+                      }}
+                    >
+                      <h3 style={{ fontSize: "1rem", marginBottom: "12px" }}>{humanizeAdminKey(k)}</h3>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                          gap: "12px",
+                        }}
+                      >
+                        {entries.map(([ck, cv]) =>
+                          typeof cv === "boolean" ? (
+                            <label
+                              key={ck}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: "10px",
+                                padding: "8px 12px",
+                                background: "var(--vm-bg-elevated)",
+                                borderRadius: "6px",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <span style={{ fontSize: "0.875rem" }}>{humanizeAdminKey(ck)}</span>
+                              <input
+                                type="checkbox"
+                                checked={cv}
+                                onChange={(e) => updateNestedField(k, ck, e.target.checked)}
+                              />
+                            </label>
+                          ) : (
+                            <div key={ck} className="vm-field">
+                              <label className="vm-label" htmlFor={`cfg-nested-${k}-${ck}`}>
+                                {humanizeAdminKey(ck)}
+                              </label>
+                              <input
+                                id={`cfg-nested-${k}-${ck}`}
+                                type="text"
+                                className="vm-input"
+                                value={String(cv)}
+                                onChange={(e) => updateNestedField(k, ck, e.target.value)}
+                              />
+                            </div>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+              }
+              return null;
+            })}
+
+            {/* Enlaces de menú y pie de página */}
+            {Object.entries(sectionDraft).map(([k, v]) => {
+              if (!isLinkArray(v)) return null;
+              return (
+                <div
+                  key={k}
+                  style={{
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    paddingTop: "var(--vm-space-4)",
+                    display: "grid",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3 style={{ fontSize: "1rem", margin: 0 }}>{humanizeAdminKey(k)}</h3>
                     <button
                       type="button"
-                      onClick={() => void handleRollback(ver.versionNumber)}
                       className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() =>
+                        updateField(k, [...v, { label: "Nuevo enlace", href: "/catalogo", external: false }])
+                      }
                     >
-                      Revertir a v{ver.versionNumber}
+                      + Añadir enlace al menú
                     </button>
-                  )}
+                  </div>
+                  {v.map((link, idx) => (
+                    <div
+                      key={`${k}-${idx}`}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "minmax(140px, 1fr) minmax(160px, 1.2fr) auto",
+                        gap: "8px",
+                        alignItems: "center",
+                        padding: "8px 10px",
+                        background: "var(--vm-bg-elevated)",
+                        borderRadius: "var(--vm-radius-sm)",
+                      }}
+                    >
+                      <input
+                        type="text"
+                        aria-label={`Texto del enlace #${idx + 1} en ${humanizeAdminKey(k)}`}
+                        className="vm-input"
+                        placeholder="Texto visible (ej. Catálogo)"
+                        value={link.label}
+                        onChange={(e) => {
+                          const next = [...v];
+                          next[idx] = { ...next[idx], label: e.target.value };
+                          updateField(k, next);
+                        }}
+                      />
+                      <input
+                        type="text"
+                        aria-label={`Destino del enlace #${idx + 1} en ${humanizeAdminKey(k)}`}
+                        className="vm-input"
+                        placeholder="Dirección (ej. /catalogo)"
+                        value={link.href}
+                        onChange={(e) => {
+                          const next = [...v];
+                          next[idx] = { ...next[idx], href: e.target.value };
+                          updateField(k, next);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                        onClick={() => updateField(k, v.filter((_, i) => i !== idx))}
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              );
+            })}
+
+            {/* Listas de opciones comerciales (sin exponer identificadores internos) */}
+            {Object.entries(sectionDraft).map(([k, v]) => {
+              if (!isSelectOptionArray(v)) return null;
+              return (
+                <div
+                  key={k}
+                  style={{
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    paddingTop: "var(--vm-space-4)",
+                    display: "grid",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3 style={{ fontSize: "1rem", margin: 0 }}>{humanizeAdminKey(k)}</h3>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() =>
+                        updateField(k, [
+                          ...v,
+                          { value: `opcion_${v.length + 1}`, label: "Nueva opción" },
+                        ])
+                      }
+                    >
+                      + Añadir opción
+                    </button>
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "8px",
+                    }}
+                  >
+                    {v.map((opt, idx) => (
+                      <div
+                        key={`${k}-opt-${idx}`}
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          alignItems: "center",
+                          padding: "8px 10px",
+                          background: "var(--vm-bg-elevated)",
+                          borderRadius: "var(--vm-radius-sm)",
+                        }}
+                      >
+                        <input
+                          type="text"
+                          aria-label={`Nombre visible #${idx + 1} en ${humanizeAdminKey(k)}`}
+                          className="vm-input"
+                          placeholder="Etiqueta mostrada al cliente"
+                          value={opt.label}
+                          onChange={(e) => {
+                            const nextLabel = e.target.value;
+                            const next = [...v];
+                            const shouldSyncValue = opt.value.startsWith("opcion_");
+                            next[idx] = {
+                              value: shouldSyncValue
+                                ? toSafeSlugValue(nextLabel, idx + 1)
+                                : opt.value,
+                              label: nextLabel,
+                            };
+                            updateField(k, next);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          onClick={() => updateField(k, v.filter((_, i) => i !== idx))}
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Listas simples de etiquetas o motivos */}
+            {Object.entries(sectionDraft).map(([k, v]) => {
+              if (!isStringArray(v)) return null;
+              return (
+                <div
+                  key={k}
+                  style={{
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    paddingTop: "var(--vm-space-4)",
+                    display: "grid",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3 style={{ fontSize: "1rem", margin: 0 }}>{humanizeAdminKey(k)}</h3>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() => updateField(k, [...v, "Nuevo elemento"])}
+                    >
+                      + Añadir elemento
+                    </button>
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "8px",
+                    }}
+                  >
+                    {v.map((item, idx) => (
+                      <div key={`${k}-str-${idx}`} style={{ display: "flex", gap: "6px" }}>
+                        <input
+                          type="text"
+                          aria-label={`Elemento #${idx + 1} de ${humanizeAdminKey(k)}`}
+                          className="vm-input"
+                          value={item}
+                          onChange={(e) => {
+                            const next = [...v];
+                            next[idx] = e.target.value;
+                            updateField(k, next);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          onClick={() => updateField(k, v.filter((_, i) => i !== idx))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Avisos automáticos a clientes */}
+            {Object.entries(sectionDraft).map(([k, v]) => {
+              if (!isEmailTemplatesMap(k, v)) return null;
+              return (
+                <div
+                  key={k}
+                  style={{
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    paddingTop: "var(--vm-space-4)",
+                    display: "grid",
+                    gap: "14px",
+                  }}
+                >
+                  <div>
+                    <h3 style={{ fontSize: "1rem", margin: "0 0 4px" }}>{humanizeAdminKey(k)}</h3>
+                    <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                      Redacte con naturalidad el asunto y el texto de cada aviso enviado automáticamente a compradores y vendedores.
+                    </p>
+                  </div>
+                  {Object.entries(v).map(([tplKey, tplVal]) => (
+                    <div
+                      key={tplKey}
+                      style={{
+                        padding: "12px",
+                        background: "var(--vm-bg-elevated)",
+                        borderRadius: "var(--vm-radius-sm)",
+                        display: "grid",
+                        gap: "8px",
+                      }}
+                    >
+                      <strong style={{ fontSize: "0.9rem" }}>{humanizeAdminKey(tplKey)}</strong>
+                      <div className="vm-field">
+                        <label className="vm-label" htmlFor={`tpl-subj-${tplKey}`}>
+                          Asunto del correo
+                        </label>
+                        <input
+                          id={`tpl-subj-${tplKey}`}
+                          type="text"
+                          className="vm-input"
+                          value={tplVal.subject}
+                          onChange={(e) =>
+                            updateNestedField(k, tplKey, { ...tplVal, subject: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div className="vm-field">
+                        <label className="vm-label" htmlFor={`tpl-body-${tplKey}`}>
+                          Mensaje principal
+                        </label>
+                        <input
+                          id={`tpl-body-${tplKey}`}
+                          type="text"
+                          className="vm-input"
+                          value={tplVal.body}
+                          onChange={(e) =>
+                            updateNestedField(k, tplKey, { ...tplVal, body: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="vm-panel">
+            <h3 style={{ fontSize: "1.1rem", marginBottom: "12px" }}>
+              Historial de versiones publicadas
+            </h3>
+            <div style={{ display: "grid", gap: "8px" }}>
+              {hub.versions.slice(0, 8).map((ver, idx) => {
+                const vNum = ver.versionNumber ?? ver.version_number ?? idx + 1;
+                const vSummary = ver.changeSummary ?? ver.change_summary ?? "Publicación registrada";
+                const vBy = ver.publishedBy ?? ver.published_by_identifier ?? "Administración";
+                const vDate = ver.createdAt ?? ver.created_at ?? "";
+                return (
+                  <div
+                    key={`ver-${vNum}`}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      padding: "10px 12px",
+                      background: "var(--vm-bg-elevated)",
+                      borderRadius: "var(--vm-radius-sm)",
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                        Versión {vNum}
+                      </span>{" "}
+                      — <span>{vSummary}</span>
+                      <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                        Publicado por {vBy}
+                        {vDate ? ` · ${new Date(vDate).toLocaleString("es-ES")}` : ""}
+                      </div>
+                    </div>
+                    {vNum === hub.publishedVersion ? (
+                      <span className="vm-badge vm-badge-accent">
+                        <Check size={12} /> Activa ahora
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleRollback(vNum)}
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                      >
+                        <RotateCcw size={13} /> Restaurar esta versión
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
+
+          {auditEvents.length > 0 && (
+            <section className="vm-panel">
+              <h3 style={{ fontSize: "1.1rem", marginBottom: "12px" }}>
+                Actividad administrativa reciente
+              </h3>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                  <thead>
+                    <tr
+                      style={{
+                        borderBottom: "1px solid var(--vm-border-subtle)",
+                        textAlign: "left",
+                        color: "var(--vm-text-secondary)",
+                      }}
+                    >
+                      <th style={{ padding: "8px" }}>Fecha y hora</th>
+                      <th style={{ padding: "8px" }}>Responsable</th>
+                      <th style={{ padding: "8px" }}>Operación</th>
+                      <th style={{ padding: "8px" }}>Estado</th>
+                      <th style={{ padding: "8px" }}>Detalle</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditEvents.map((ev) => (
+                      <tr key={ev.id} style={{ borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                        <td style={{ padding: "8px", whiteSpace: "nowrap" }}>
+                          {new Date(ev.created_at).toLocaleString("es-ES")}
+                        </td>
+                        <td style={{ padding: "8px" }}>
+                          <strong>{ev.actor_identifier}</strong>{" "}
+                          <span style={{ color: "var(--vm-text-secondary)" }}>
+                            ({ev.actor_role_label ?? "Administración"})
+                          </span>
+                        </td>
+                        <td style={{ padding: "8px" }}>
+                          {ev.action_label ?? "Operación administrativa"}
+                        </td>
+                        <td style={{ padding: "8px" }}>
+                          <span
+                            className={`vm-badge ${
+                              ev.outcome === "success" ? "vm-badge-accent" : "vm-badge-sold"
+                            }`}
+                          >
+                            {ev.outcome_label ??
+                              (ev.outcome === "success" ? "Completado" : "Rechazado")}
+                          </span>
+                        </td>
+                        <td style={{ padding: "8px" }}>{ev.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
       </div>
-
-      <style>{`
-        @media (max-width: 900px) {
-          .vm-admin-config-grid {
-            grid-template-columns: 1fr !important;
-          }
-        }
-      `}</style>
     </div>
   );
 };

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.utils.text import slugify
 from rest_framework import serializers
 
 from apps.catalog.models import (
@@ -20,14 +21,46 @@ from apps.catalog.models import (
 from apps.catalog.services import get_allowed_listing_actions, validate_dynamic_attributes_for_category
 from apps.platform_config.services import get_published_section
 
+FIELD_TYPE_LABELS_ES: dict[str, str] = {
+    "text": "Texto corto",
+    "number": "Valor numérico",
+    "select": "Lista de opciones",
+    "boolean": "Sí / No",
+}
+
+REPORT_STATUS_LABELS_ES: dict[str, str] = {
+    "open": "Pendiente de revisión",
+    "upheld": "Confirmado y aplicado",
+    "dismissed": "Desestimado",
+}
+
+
+def _build_unique_slug(model_cls, base_text: str, *, field_name: str = "slug", sep: str = "-", extra_filters: dict | None = None) -> str:
+    raw = slugify(base_text or "").replace("-", sep).strip(sep)[:42] or "elemento"
+    filters = dict(extra_filters or {})
+    candidate = raw
+    counter = 2
+    while model_cls.objects.filter(**filters, **{field_name: candidate}).exists():
+        candidate = f"{raw}{sep}{counter}"
+        counter += 1
+    return candidate
+
 
 class VehicleCategorySerializer(serializers.ModelSerializer):
+    slug = serializers.SlugField(required=False, allow_blank=True)
+
     class Meta:
         model = VehicleCategory
         fields = ["id", "slug", "name", "singular_name", "description", "is_active", "display_order"]
 
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not attrs.get("slug") and self.instance is None:
+            attrs["slug"] = _build_unique_slug(VehicleCategory, str(attrs.get("name", "")))
+        return attrs
+
 
 class BrandSerializer(serializers.ModelSerializer):
+    slug = serializers.SlugField(required=False, allow_blank=True)
     category_slugs = serializers.SlugRelatedField(
         source="categories",
         many=True,
@@ -38,6 +71,11 @@ class BrandSerializer(serializers.ModelSerializer):
     class Meta:
         model = Brand
         fields = ["id", "slug", "name", "country_origin", "category_slugs", "is_active"]
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not attrs.get("slug") and self.instance is None:
+            attrs["slug"] = _build_unique_slug(Brand, str(attrs.get("name", "")))
+        return attrs
 
 
 class VehicleModelSerializer(serializers.ModelSerializer):
@@ -55,15 +93,21 @@ class DynamicAttributeDefinitionSerializer(serializers.ModelSerializer):
         slug_field="slug",
         queryset=VehicleCategory.objects.all(),
     )
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    key = serializers.SlugField(required=False, allow_blank=True)
+    field_type_label = serializers.SerializerMethodField()
 
     class Meta:
         model = DynamicAttributeDefinition
+        validators = []
         fields = [
             "id",
             "category_slug",
+            "category_name",
             "key",
             "label",
             "field_type",
+            "field_type_label",
             "unit",
             "options",
             "is_required",
@@ -73,6 +117,27 @@ class DynamicAttributeDefinitionSerializer(serializers.ModelSerializer):
             "display_order",
             "is_active",
         ]
+
+    def get_field_type_label(self, obj: DynamicAttributeDefinition) -> str:
+        return FIELD_TYPE_LABELS_ES.get(obj.field_type, "Texto corto")
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        category = attrs.get("category") or getattr(self.instance, "category", None)
+        if not attrs.get("key") and self.instance is None:
+            attrs["key"] = _build_unique_slug(
+                DynamicAttributeDefinition,
+                str(attrs.get("label", "")),
+                field_name="key",
+                sep="_",
+                extra_filters={"category": category} if category is not None else None,
+            )
+        elif attrs.get("key") and category is not None:
+            qs = DynamicAttributeDefinition.objects.filter(category=category, key=attrs["key"])
+            if self.instance is not None:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({"label": "Ya existe una característica equivalente en esta categoría."})
+        return attrs
 
 
 class ListingImageSerializer(serializers.ModelSerializer):
@@ -460,6 +525,9 @@ class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
     listing_title = serializers.CharField(source="listing.title", read_only=True)
     listing_slug = serializers.CharField(source="listing.slug", read_only=True)
     listing_status = serializers.CharField(source="listing.status", read_only=True)
+    listing_status_label = serializers.CharField(source="listing.get_status_display", read_only=True)
+    reason_label = serializers.CharField(source="get_reason_display", read_only=True)
+    status_label = serializers.SerializerMethodField()
     reporter_identifier = serializers.SerializerMethodField()
 
     class Meta:
@@ -469,14 +537,20 @@ class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
             "listing_title",
             "listing_slug",
             "listing_status",
+            "listing_status_label",
             "reporter_identifier",
             "reason",
+            "reason_label",
             "details",
             "status",
+            "status_label",
             "resolution_notes",
             "resolved_at",
             "created_at",
         ]
+
+    def get_status_label(self, obj: ListingAbuseReport) -> str:
+        return REPORT_STATUS_LABELS_ES.get(obj.status, obj.get_status_display())
 
     def get_reporter_identifier(self, obj: ListingAbuseReport) -> str:
         if obj.reporter_user_id and obj.reporter_user:

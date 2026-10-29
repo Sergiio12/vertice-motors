@@ -474,5 +474,7 @@ def test_admin_executive_analytics_overview_rbac_and_metrics(users):
     payload = resp.json()
     assert "inventory" in payload
     assert "inquiries" in payload
-    assert "outbox" in payload
-    assert "auditIntegrity" in payload
+    assert "appointments" in payload
+    assert "community" in payload
+    assert "outbox" not in payload
+    assert "auditIntegrity" not in payload

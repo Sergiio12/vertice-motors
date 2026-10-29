@@ -21,89 +21,119 @@ SECTION_METADATA: dict[str, dict[str, Any]] = {
     },
     "content_pages": {
         "order": 3,
-        "title": "Contenido y páginas",
+        "title": "Textos y navegación",
         "permission": "cms.manage_content",
         "public": True,
         "requires_reauth": False,
     },
     "catalog_schema": {
         "order": 4,
-        "title": "Catálogo y campos de vehículos",
+        "title": "Reglas del catálogo",
         "permission": "catalog.manage_schema",
         "public": True,
         "requires_reauth": False,
     },
     "forms_workflows": {
         "order": 5,
-        "title": "Formularios y flujos",
+        "title": "Formularios de atención",
         "permission": "config.edit_functional",
         "public": True,
         "requires_reauth": False,
     },
     "users_permissions": {
         "order": 6,
-        "title": "Usuarios y permisos",
+        "title": "Registro y convivencia",
         "permission": "config.edit_commercial",
         "public": False,
         "requires_reauth": False,
     },
     "modules_features": {
         "order": 7,
-        "title": "Módulos y funcionalidades",
+        "title": "Funciones de la tienda",
         "permission": "config.edit_functional",
         "public": True,
         "requires_reauth": False,
     },
     "communications": {
         "order": 8,
-        "title": "Comunicaciones y notificaciones",
+        "title": "Mensajes automáticos",
         "permission": "config.edit_communications",
         "public": False,
         "requires_reauth": False,
     },
     "seo": {
         "order": 9,
-        "title": "SEO",
+        "title": "Aparición en buscadores",
         "permission": "config.edit_regional_seo",
         "public": True,
         "requires_reauth": False,
     },
     "regional": {
         "order": 10,
-        "title": "Configuración regional",
+        "title": "Impuestos y financiación",
         "permission": "config.edit_regional_seo",
         "public": True,
         "requires_reauth": False,
     },
     "operational": {
         "order": 11,
-        "title": "Opciones operativas",
+        "title": "Avisos globales y fotos",
         "permission": "config.edit_operational",
         "public": False,
         "requires_reauth": False,
     },
     "security_critical": {
         "order": 12,
-        "title": "Configuración de seguridad autorizada",
+        "title": "Políticas internas de seguridad",
         "permission": "security.manage_critical",
         "public": False,
         "requires_reauth": True,
     },
     "audit": {
         "order": 13,
-        "title": "Auditoría",
+        "title": "Motor interno de auditoría",
         "permission": "audit.view_logs",
         "public": False,
         "requires_reauth": False,
     },
     "integrations": {
         "order": 14,
-        "title": "Integraciones externas",
+        "title": "Privacidad de visitas",
         "permission": "config.edit_operational",
         "public": False,
         "requires_reauth": False,
     },
 }
+
+# Secciones y claves estrictamente técnicas gobernadas internamente por el servidor (inaccesibles para administración funcional)
+TECHNICAL_ONLY_SECTIONS: frozenset[str] = frozenset({"security_critical", "audit"})
+
+TECHNICAL_INTERNAL_CONFIG_KEYS: dict[str, frozenset[str]] = {
+    "visual_identity": frozenset({"favicon_url", "font_mono"}),
+    "homepage": frozenset({"sections_order"}),
+    "seo": frozenset({"enable_vehicle_jsonld", "disallow_private_routes_indexing"}),
+    "regional": frozenset(
+        {
+            "default_locale",
+            "supported_locales",
+            "currency_code",
+            "supported_currencies",
+            "timezone",
+            "timezone_display",
+            "market_country",
+        }
+    ),
+    "operational": frozenset({"cache_ttl_seconds"}),
+    "integrations": frozenset(
+        {"media_storage_mode", "external_cdn_domain", "dealer_webhook_notifications_enabled"}
+    ),
+}
+
+
+def strip_technical_config_for_admin(section_key: str, values: dict[str, Any]) -> dict[str, Any]:
+    """Filtra claves técnicas internas para exponer únicamente parámetros funcionales al área de administración."""
+    hidden = TECHNICAL_INTERNAL_CONFIG_KEYS.get(section_key, frozenset())
+    return {k: copy.deepcopy(v) for k, v in values.items() if k not in hidden}
 
 DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     "visual_identity": {

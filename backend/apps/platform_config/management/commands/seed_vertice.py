@@ -132,7 +132,7 @@ class Command(BaseCommand):
         moto_attrs = [
             ("tipo_moto", "Segmento de moto", "select", "", ["Superbike / Sport", "Adventure / Trail", "Naked", "Café Racer / Classic", "Touring"], True, True, None, None, 1),
             ("cilindrada_cc", "Cilindrada", "number", "cc", [], True, False, 49, 2600, 2),
-            ("carnet_requerido", "Permiso requerido", "select", "", ["A", "A2", "A1 / B"], True, True, None, None, 3),
+            ("carnet_requerido", "Carnet de conducir", "select", "", ["A", "A2", "A1 / B"], True, True, None, None, 3),
             ("peso_kg", "Peso en orden de marcha", "number", "kg", [], False, False, 80, 450, 4),
         ]
         for key, label, ftype, unit, opts, req, filt, minv, maxv, order in moto_attrs:

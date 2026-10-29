@@ -285,10 +285,15 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
                   { slug: "motos", name: "Motos", published_count: 8 },
                 ],
               },
-              inquiries: { total: 14, new: 4, answered: 10, activeSavedSearchAlerts: 9 },
-              outbox: { pending: 0, delivered: 42, dead_letter: 0 },
-              activeSessions: 7,
-              auditIntegrity: { valid: true, checked_count: 64, broken_at_id: null, head_hash: "8f3c91ab22" },
+              inquiries: { total: 14, new: 4, answered: 10, responseRatePct: 71, activeSavedSearchAlerts: 9 },
+              appointments: { total: 6, pending: 2, confirmed: 4 },
+              community: {
+                activeBuyers: 18,
+                activeSellers: 7,
+                verifiedDealers: 3,
+                openAbuseReports: 0,
+                resolvedAbuseReports: 2,
+              },
             }),
             { status: 200 }
           );
@@ -300,9 +305,11 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
     const { container } = renderWithProviders("/panel-admin?tab=analytics");
 
     await waitFor(() => {
-      expect(screen.getByText(/Cadena criptográfica íntegra/i)).toBeInTheDocument();
+      expect(screen.getByText(/Consultas de interesados/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Cola asíncrona Outbox/i)).toBeInTheDocument();
+    expect(screen.getByText(/Visitas y concesionarios/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Cola asíncrona Outbox/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SHA-256/i)).not.toBeInTheDocument();
 
     await expectZeroAxeViolations(container);
   });
