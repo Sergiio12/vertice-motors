@@ -1,0 +1,283 @@
+"""Serializadores del catálogo, fichas detalladas, atributos dinámicos y contactos seguros."""
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.catalog.models import (
+    Brand,
+    DynamicAttributeDefinition,
+    ListingImage,
+    SellerContactRequest,
+    VehicleCategory,
+    VehicleListing,
+    VehicleModel,
+)
+from apps.catalog.services import validate_dynamic_attributes_for_category
+from apps.platform_config.services import get_published_section
+
+
+class VehicleCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VehicleCategory
+        fields = ["id", "slug", "name", "singular_name", "description", "is_active", "display_order"]
+
+
+class BrandSerializer(serializers.ModelSerializer):
+    category_slugs = serializers.SlugRelatedField(
+        source="categories",
+        many=True,
+        read_only=True,
+        slug_field="slug",
+    )
+
+    class Meta:
+        model = Brand
+        fields = ["id", "slug", "name", "country_origin", "category_slugs", "is_active"]
+
+
+class VehicleModelSerializer(serializers.ModelSerializer):
+    brand_slug = serializers.CharField(source="brand.slug", read_only=True)
+    category_slug = serializers.CharField(source="category.slug", read_only=True)
+
+    class Meta:
+        model = VehicleModel
+        fields = ["id", "slug", "name", "brand_slug", "category_slug", "default_body_style", "is_active"]
+
+
+class DynamicAttributeDefinitionSerializer(serializers.ModelSerializer):
+    category_slug = serializers.SlugRelatedField(
+        source="category",
+        slug_field="slug",
+        queryset=VehicleCategory.objects.all(),
+    )
+
+    class Meta:
+        model = DynamicAttributeDefinition
+        fields = [
+            "id",
+            "category_slug",
+            "key",
+            "label",
+            "field_type",
+            "unit",
+            "options",
+            "is_required",
+            "is_filterable",
+            "min_value",
+            "max_value",
+            "display_order",
+            "is_active",
+        ]
+
+
+class ListingImageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ListingImage
+        fields = ["id", "image_url", "alt_text", "width", "height", "display_order"]
+
+
+class PublicSellerSummarySerializer(serializers.Serializer):
+    display_name = serializers.SerializerMethodField()
+    seller_type = serializers.CharField()
+    city = serializers.CharField()
+
+    def get_display_name(self, user) -> str:
+        if user.seller_type == "dealer" and user.company_name:
+            return user.company_name
+        # Minimización de datos públicos: mostrar nombre y primera inicial de apellido
+        parts = (user.full_name or "Vendedor").split()
+        if len(parts) > 1:
+            return f"{parts[0]} {parts[1][0]}."
+        return parts[0]
+
+
+class VehicleListingListSerializer(serializers.ModelSerializer):
+    category_slug = serializers.CharField(source="category.slug", read_only=True)
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    brand_name = serializers.CharField(source="brand.name", read_only=True)
+    brand_slug = serializers.CharField(source="brand.slug", read_only=True)
+    primary_image = serializers.SerializerMethodField()
+    is_favorited = serializers.SerializerMethodField()
+
+    class Meta:
+        model = VehicleListing
+        fields = [
+            "public_id",
+            "slug",
+            "title",
+            "category_slug",
+            "category_name",
+            "brand_name",
+            "brand_slug",
+            "model_name",
+            "year",
+            "price_eur",
+            "mileage_km",
+            "power_cv",
+            "fuel_type",
+            "transmission",
+            "province",
+            "city",
+            "commercial_tags",
+            "dynamic_attributes",
+            "primary_image",
+            "is_featured",
+            "status",
+            "is_favorited",
+            "published_at",
+        ]
+
+    def get_primary_image(self, obj: VehicleListing) -> str:
+        first_img = obj.images.first()
+        if first_img:
+            return first_img.image_url
+        return obj.cover_image_url or "/media/vehicles/porsche-911-gt.jpg"
+
+    def get_is_favorited(self, obj: VehicleListing) -> bool:
+        fav_ids: set[int] = self.context.get("favorited_ids", set())
+        return obj.pk in fav_ids
+
+
+class VehicleListingDetailSerializer(VehicleListingListSerializer):
+    images = ListingImageSerializer(many=True, read_only=True)
+    seller = PublicSellerSummarySerializer(source="owner", read_only=True)
+    is_owner = serializers.SerializerMethodField()
+    moderation_notes = serializers.SerializerMethodField()
+
+    class Meta(VehicleListingListSerializer.Meta):
+        fields = VehicleListingListSerializer.Meta.fields + [
+            "color",
+            "description",
+            "images",
+            "seller",
+            "is_owner",
+            "moderation_notes",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_is_owner(self, obj: VehicleListing) -> bool:
+        req = self.context.get("request")
+        return bool(req and req.user.is_authenticated and req.user.pk == obj.owner_id)
+
+    def get_moderation_notes(self, obj: VehicleListing) -> str:
+        # Las notas internas de moderación solo se muestran al propietario o a moderadores/admins
+        req = self.context.get("request")
+        if req and req.user.is_authenticated:
+            if req.user.pk == obj.owner_id or req.user.has_platform_perm("moderation.review_listings"):
+                return obj.moderation_notes
+        return ""
+
+
+class VehicleListingWriteSerializer(serializers.Serializer):
+    PROTECTED_FIELDS = {"status", "is_featured", "owner", "moderation_notes", "public_id", "published_at"}
+
+    category_slug = serializers.SlugField()
+    brand_slug = serializers.SlugField()
+    model_name = serializers.CharField(max_length=96)
+    title = serializers.CharField(max_length=160)
+    year = serializers.IntegerField(min_value=1950, max_value=2028)
+    price_eur = serializers.IntegerField(min_value=250, max_value=5_000_000)
+    mileage_km = serializers.IntegerField(min_value=0, max_value=1_500_000)
+    power_cv = serializers.IntegerField(min_value=5, max_value=2500)
+    fuel_type = serializers.CharField(max_length=32)
+    transmission = serializers.CharField(max_length=32)
+    color = serializers.CharField(max_length=48, required=False, allow_blank=True, default="")
+    province = serializers.CharField(max_length=64)
+    city = serializers.CharField(max_length=80)
+    description = serializers.CharField(max_length=6000)
+    commercial_tags = serializers.ListField(
+        child=serializers.CharField(max_length=64),
+        required=False,
+        default=list,
+    )
+    dynamic_attributes = serializers.DictField(required=False, default=dict)
+
+    def validate(self, attrs):
+        raw = getattr(self, "initial_data", {}) or {}
+        request = self.context.get("request")
+        is_mod = bool(
+            request and request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        )
+        forbidden_used = self.PROTECTED_FIELDS.intersection(raw.keys())
+        if forbidden_used and not is_mod:
+            raise serializers.ValidationError(
+                {"security": f"No está autorizado para asignar campos protegidos: {', '.join(sorted(forbidden_used))}."}
+            )
+
+        category = VehicleCategory.objects.filter(slug=attrs["category_slug"], is_active=True).first()
+        if category is None:
+            raise serializers.ValidationError({"category_slug": "Categoría de vehículo no disponible."})
+
+        brand = Brand.objects.filter(slug=attrs["brand_slug"], is_active=True).first()
+        if brand is None:
+            raise serializers.ValidationError({"brand_slug": "Marca no disponible en el catálogo."})
+
+        cat_cfg = get_published_section("catalog_schema")
+        allowed_fuels = {f["value"] for f in cat_cfg.get("allowed_fuel_types", [])}
+        if allowed_fuels and attrs["fuel_type"] not in allowed_fuels:
+            raise serializers.ValidationError({"fuel_type": "Tipo de combustible no admitido por la configuración actual."})
+
+        allowed_trans = {t["value"] for t in cat_cfg.get("allowed_transmissions", [])}
+        if allowed_trans and attrs["transmission"] not in allowed_trans:
+            raise serializers.ValidationError({"transmission": "Transmisión no admitida."})
+
+        forms_cfg = get_published_section("forms_workflows")
+        min_desc = int(forms_cfg.get("listing_min_description_chars", 40))
+        if len(attrs["description"].strip()) < min_desc:
+            raise serializers.ValidationError(
+                {"description": f"La descripción debe tener al menos {min_desc} caracteres."}
+            )
+
+        for field_name in ("title", "description", "model_name", "city", "province"):
+            txt = attrs.get(field_name, "")
+            if "<script" in txt.lower() or "javascript:" in txt.lower():
+                raise serializers.ValidationError({field_name: "Contenido ejecutable no permitido."})
+
+        allowed_tags = set(cat_cfg.get("commercial_tags", []))
+        attrs["commercial_tags"] = [t for t in attrs.get("commercial_tags", []) if t in allowed_tags][:6]
+        attrs["dynamic_attributes"] = validate_dynamic_attributes_for_category(
+            category, attrs.get("dynamic_attributes", {})
+        )
+        attrs["category_obj"] = category
+        attrs["brand_obj"] = brand
+        return attrs
+
+
+class SellerContactRequestCreateSerializer(serializers.Serializer):
+    sender_name = serializers.CharField(max_length=120)
+    sender_email = serializers.EmailField()
+    sender_phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
+    topic = serializers.CharField(max_length=120, required=False, default="Solicitud de información general")
+    message = serializers.CharField(min_length=12, max_length=2000)
+
+    def validate(self, attrs):
+        forms_cfg = get_published_section("forms_workflows")
+        if forms_cfg.get("contact_require_phone", False) and not attrs.get("sender_phone", "").strip():
+            raise serializers.ValidationError({"sender_phone": "El teléfono de contacto es obligatorio."})
+        max_len = int(forms_cfg.get("contact_max_message_chars", 1200))
+        if len(attrs["message"]) > max_len:
+            raise serializers.ValidationError({"message": f"El mensaje no puede superar {max_len} caracteres."})
+        if "<script" in attrs["message"].lower() or "javascript:" in attrs["message"].lower():
+            raise serializers.ValidationError({"message": "Contenido no permitido."})
+        return attrs
+
+
+class SellerContactRequestReadSerializer(serializers.ModelSerializer):
+    listing_title = serializers.CharField(source="listing.title", read_only=True)
+    listing_slug = serializers.CharField(source="listing.slug", read_only=True)
+
+    class Meta:
+        model = SellerContactRequest
+        fields = [
+            "id",
+            "listing_title",
+            "listing_slug",
+            "sender_name",
+            "sender_email",
+            "sender_phone",
+            "topic",
+            "message",
+            "status",
+            "created_at",
+        ]

@@ -1,0 +1,837 @@
+"""Vistas de autenticación, MFA administrativo, gestión de sesiones, recuperación y gobierno de roles."""
+from __future__ import annotations
+
+import hashlib
+import secrets
+from datetime import timedelta
+
+import pyotp
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
+from django.middleware.csrf import get_token
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.models import PasswordResetToken, RoleDefinition, User, UserSession
+from apps.accounts.permissions import (
+    is_reauthenticated_recently,
+    is_session_mfa_satisfied,
+    make_permission_class,
+)
+from apps.accounts.permissions_catalog import ALL_PERMISSIONS
+from apps.accounts.serializers import (
+    AdminUserUpdateSerializer,
+    ProfileUpdateSerializer,
+    RegisterSerializer,
+    RoleDefinitionSerializer,
+    UserProfileSerializer,
+    UserSessionSerializer,
+    actor_can_grant_permissions,
+)
+from apps.audit.services import hash_request_ip, record_audit_event
+from vertice_config.throttles import AuthSensitiveThrottle
+
+
+def _complete_authenticated_session(request, user: User, *, mfa_verified: bool) -> UserSession:
+    from apps.platform_config.services import get_published_section
+
+    sec_cfg = get_published_section("security_critical")
+    ttl_minutes = int(sec_cfg.get("session_timeout_minutes", 480))
+
+    login(request, user)
+    request.session.cycle_key()
+    request.session["vm_mfa_verified"] = bool(mfa_verified)
+    if not request.session.session_key:
+        request.session.save()
+
+    tracked = UserSession.create_for_request(
+        user=user,
+        django_session_key=request.session.session_key or "",
+        user_agent=request.META.get("HTTP_USER_AGENT", ""),
+        ip_hash=hash_request_ip(request),
+        mfa_verified=mfa_verified,
+        ttl_minutes=ttl_minutes,
+    )
+    request.session["vm_tracked_session_id"] = tracked.session_token
+    request.session.set_expiry(ttl_minutes * 60)
+    return tracked
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class CsrfTokenView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({"csrfToken": get_token(request)})
+
+
+class CurrentUserView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        if not request.user or not request.user.is_authenticated:
+            return Response(
+                {
+                    "authenticated": False,
+                    "csrfToken": get_token(request),
+                }
+            )
+        return Response(
+            {
+                "authenticated": True,
+                "mfaSatisfied": is_session_mfa_satisfied(request),
+                "reauthenticatedRecently": is_reauthenticated_recently(request),
+                "csrfToken": get_token(request),
+                "user": UserProfileSerializer(request.user).data,
+            }
+        )
+
+
+class RegisterView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        from apps.platform_config.services import get_published_section
+
+        modules_cfg = get_published_section("modules_features")
+        if not modules_cfg.get("user_registration", True):
+            return Response(
+                {
+                    "error": {
+                        "code": "registration_disabled",
+                        "message": "El registro público de nuevas cuentas está desactivado temporalmente.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        forms_cfg = get_published_section("forms_workflows")
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        if forms_cfg.get("registration_require_phone", False) and not data.get("phone", "").strip():
+            return Response(
+                {
+                    "error": {
+                        "code": "phone_required",
+                        "message": "El teléfono de contacto es obligatorio según la configuración vigente.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        requested_kind = data["account_kind"]
+        if requested_kind == "seller" and not forms_cfg.get("allow_seller_self_registration", True):
+            requested_kind = "buyer"
+
+        with transaction.atomic():
+            user = User.objects.create_user(
+                email=data["email"],
+                password=data["password"],
+                full_name=data["full_name"],
+                phone=data.get("phone", ""),
+                city=data.get("city", ""),
+                seller_type=data.get("seller_type", "private"),
+                company_name=data.get("company_name", ""),
+                marketing_opt_in=data.get("marketing_opt_in", False),
+                role_slug=requested_kind,
+            )
+            _complete_authenticated_session(request, user, mfa_verified=False)
+            record_audit_event(
+                domain="auth",
+                action="user_registered",
+                summary=f"Registro completado para cuenta con rol '{user.role_slug}'.",
+                actor=user,
+                request=request,
+                target_type="User",
+                target_id=str(user.public_id),
+            )
+
+        return Response(
+            {
+                "authenticated": True,
+                "user": UserProfileSerializer(user).data,
+                "csrfToken": get_token(request),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LoginView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        email = str(request.data.get("email", "")).strip().lower()
+        password = str(request.data.get("password", ""))
+
+        if not email or not password:
+            return Response(
+                {"error": {"code": "invalid_credentials", "message": "Credenciales inválidas."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = authenticate(request, username=email, password=password)
+        if user is None:
+            record_audit_event(
+                domain="auth",
+                action="login_failed",
+                summary="Intento de inicio de sesión fallido.",
+                request=request,
+                outcome="denied",
+                metadata={"email_hint": email[:3] + "***"},
+            )
+            return Response(
+                {"error": {"code": "invalid_credentials", "message": "Correo electrónico o contraseña incorrectos."}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if not user.is_active or user.account_status != "active":
+            record_audit_event(
+                domain="auth",
+                action="login_blocked_status",
+                summary="Intento de acceso a cuenta inactiva o suspendida.",
+                actor=user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {"error": {"code": "account_inactive", "message": "Esta cuenta no se encuentra activa."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # Cuentas administrativas: exigen MFA TOTP antes de establecer sesión autenticada
+        if user.requires_admin_mfa():
+            secret = user.ensure_mfa_secret()
+            request.session["vm_pending_mfa_uid"] = str(user.public_id)
+            request.session["vm_pending_mfa_ts"] = timezone.now().timestamp()
+
+            payload: dict[str, object] = {
+                "authenticated": False,
+                "mfaRequired": True,
+                "mfaSetupRequired": not user.mfa_enabled,
+            }
+            if not user.mfa_enabled:
+                totp = pyotp.TOTP(secret)
+                payload["provisioningUri"] = totp.provisioning_uri(
+                    name=user.email,
+                    issuer_name="VERTICE Motors",
+                )
+                payload["manualEntryKey"] = secret
+            return Response(payload, status=status.HTTP_200_OK)
+
+        _complete_authenticated_session(request, user, mfa_verified=False)
+        record_audit_event(
+            domain="auth",
+            action="login_success",
+            summary="Inicio de sesión completado.",
+            actor=user,
+            request=request,
+        )
+        return Response(
+            {
+                "authenticated": True,
+                "mfaRequired": False,
+                "csrfToken": get_token(request),
+                "user": UserProfileSerializer(user).data,
+            }
+        )
+
+
+class MfaVerifyView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        pending_uid = request.session.get("vm_pending_mfa_uid")
+        pending_ts = request.session.get("vm_pending_mfa_ts")
+        code = str(request.data.get("code", "")).strip()
+
+        if not pending_uid or not pending_ts:
+            return Response(
+                {"error": {"code": "mfa_session_missing", "message": "Inicie sesión nuevamente para verificar MFA."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if timezone.now().timestamp() - float(pending_ts) > 300:
+            request.session.pop("vm_pending_mfa_uid", None)
+            request.session.pop("vm_pending_mfa_ts", None)
+            return Response(
+                {"error": {"code": "mfa_expired", "message": "El desafío MFA ha expirado. Vuelva a iniciar sesión."}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        user = User.objects.filter(public_id=pending_uid, is_active=True, account_status="active").first()
+        if user is None or not user.verify_totp(code):
+            record_audit_event(
+                domain="auth",
+                action="mfa_failed",
+                summary="Código MFA administrativo inválido.",
+                actor=user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {"error": {"code": "invalid_mfa_code", "message": "Código de verificación MFA inválido."}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if not user.mfa_enabled:
+            user.mfa_enabled = True
+            user.save(update_fields=["mfa_enabled", "updated_at"])
+
+        request.session.pop("vm_pending_mfa_uid", None)
+        request.session.pop("vm_pending_mfa_ts", None)
+
+        _complete_authenticated_session(request, user, mfa_verified=True)
+        record_audit_event(
+            domain="auth",
+            action="mfa_verified",
+            summary="Autenticación multifactor administrativa verificada.",
+            actor=user,
+            request=request,
+        )
+        return Response(
+            {
+                "authenticated": True,
+                "mfaSatisfied": True,
+                "csrfToken": get_token(request),
+                "user": UserProfileSerializer(user).data,
+            }
+        )
+
+
+class ReauthenticateView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        password = str(request.data.get("password", ""))
+        mfa_code = str(request.data.get("code", "")).strip()
+        user: User = request.user
+
+        if not user.check_password(password):
+            record_audit_event(
+                domain="security",
+                action="reauth_failed",
+                summary="Reautenticación fallida por contraseña incorrecta.",
+                actor=user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {"error": {"code": "invalid_password", "message": "Contraseña de confirmación incorrecta."}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if user.requires_admin_mfa() and user.mfa_enabled and not user.verify_totp(mfa_code):
+            record_audit_event(
+                domain="security",
+                action="reauth_mfa_failed",
+                summary="Reautenticación fallida por código MFA incorrecto.",
+                actor=user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_mfa_code",
+                        "message": "Debe introducir un código MFA válido para confirmar esta operación crítica.",
+                    }
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        from apps.platform_config.services import get_published_section
+
+        sec_cfg = get_published_section("security_critical")
+        window_min = int(sec_cfg.get("reauth_window_minutes", 10))
+        until = timezone.now() + timedelta(minutes=max(2, min(15, window_min)))
+        request.session["vm_sudo_until_ts"] = until.timestamp()
+
+        record_audit_event(
+            domain="security",
+            action="reauth_verified",
+            summary="Ventana temporal de reautenticación administrativa abierta.",
+            actor=user,
+            request=request,
+        )
+        return Response({"reauthenticated": True, "validUntil": until.isoformat()})
+
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        tracked_token = request.session.get("vm_tracked_session_id")
+        if tracked_token:
+            UserSession.objects.filter(session_token=tracked_token, user=user).update(is_revoked=True)
+        record_audit_event(
+            domain="auth",
+            action="logout",
+            summary="Cierre de sesión realizado por el usuario.",
+            actor=user,
+            request=request,
+        )
+        logout(request)
+        return Response({"authenticated": False})
+
+
+class ProfileUpdateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(instance=request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        record_audit_event(
+            domain="accounts",
+            action="profile_updated",
+            summary="Datos de perfil actualizados por el titular.",
+            actor=request.user,
+            request=request,
+            target_type="User",
+            target_id=str(request.user.public_id),
+        )
+        return Response({"user": UserProfileSerializer(request.user).data})
+
+
+class UserSessionListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = UserSession.objects.filter(user=request.user, is_revoked=False, expires_at__gt=timezone.now())
+        return Response({"sessions": UserSessionSerializer(qs, many=True, context={"request": request}).data})
+
+
+class UserSessionRevokeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, session_token: str):
+        session_obj = get_object_or_404(UserSession, session_token=session_token, user=request.user)
+        session_obj.is_revoked = True
+        session_obj.save(update_fields=["is_revoked"])
+
+        record_audit_event(
+            domain="auth",
+            action="session_revoked",
+            summary="Sesión activa revocada por el titular.",
+            actor=request.user,
+            request=request,
+            target_type="UserSession",
+            target_id=session_token[:12],
+        )
+
+        if request.session.get("vm_tracked_session_id") == session_token:
+            logout(request)
+            return Response({"revoked": True, "loggedOutCurrent": True})
+        return Response({"revoked": True, "loggedOutCurrent": False})
+
+
+class UserSessionRevokeOthersView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        current_token = request.session.get("vm_tracked_session_id", "")
+        revoked_count = (
+            UserSession.objects.filter(user=request.user, is_revoked=False)
+            .exclude(session_token=current_token)
+            .update(is_revoked=True)
+        )
+        record_audit_event(
+            domain="auth",
+            action="other_sessions_revoked",
+            summary=f"Revocadas {revoked_count} sesiones adicionales.",
+            actor=request.user,
+            request=request,
+        )
+        return Response({"revokedCount": revoked_count})
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        email = str(request.data.get("email", "")).strip().lower()
+        user = User.objects.filter(email=email, is_active=True, account_status="active").first()
+        if user is not None:
+            raw_token = secrets.token_urlsafe(32)
+            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            PasswordResetToken.objects.create(
+                user=user,
+                token_hash=token_hash,
+                expires_at=timezone.now() + timedelta(minutes=30),
+            )
+            record_audit_event(
+                domain="auth",
+                action="password_reset_requested",
+                summary="Solicitud de recuperación de contraseña generada.",
+                actor=user,
+                request=request,
+            )
+        # Respuesta idéntica para evitar enumeración de correos registrados
+        return Response(
+            {
+                "message": "Si existe una cuenta activa asociada a ese correo, recibirá instrucciones de recuperación."
+            }
+        )
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        raw_token = str(request.data.get("token", "")).strip()
+        new_password = str(request.data.get("new_password", ""))
+        if not raw_token or not new_password:
+            return Response(
+                {"error": {"code": "missing_fields", "message": "Token y nueva contraseña obligatorios."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        reset_obj = PasswordResetToken.objects.select_related("user").filter(
+            token_hash=token_hash,
+            used_at__isnull=True,
+            expires_at__gt=timezone.now(),
+        ).first()
+        if reset_obj is None:
+            return Response(
+                {"error": {"code": "invalid_token", "message": "El enlace de recuperación no es válido o ha caducado."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        validate_password(new_password, user=reset_obj.user)
+        with transaction.atomic():
+            reset_obj.user.set_password(new_password)
+            reset_obj.user.save(update_fields=["password", "updated_at"])
+            reset_obj.used_at = timezone.now()
+            reset_obj.save(update_fields=["used_at"])
+            UserSession.objects.filter(user=reset_obj.user, is_revoked=False).update(is_revoked=True)
+            record_audit_event(
+                domain="auth",
+                action="password_reset_completed",
+                summary="Contraseña restablecida y sesiones previas revocadas.",
+                actor=reset_obj.user,
+                request=request,
+            )
+        return Response({"message": "Contraseña actualizada correctamente."})
+
+
+class AccountDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        password = str(request.data.get("password", ""))
+        user: User = request.user
+        if not user.check_password(password):
+            return Response(
+                {"error": {"code": "invalid_password", "message": "Confirme su contraseña actual para eliminar la cuenta."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if user.role_slug == "superadmin" and User.objects.filter(role_slug="superadmin", is_active=True).count() <= 1:
+            return Response(
+                {
+                    "error": {
+                        "code": "last_superadmin",
+                        "message": "No puede eliminar la única cuenta de superadministración activa de la plataforma.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            from apps.catalog.models import VehicleListing
+
+            VehicleListing.objects.filter(owner=user).exclude(status="sold").update(status="withdrawn")
+            UserSession.objects.filter(user=user).update(is_revoked=True)
+
+            anon_suffix = str(user.public_id)[:8]
+            user.email = f"deleted-{anon_suffix}@anon.verticemotors.invalid"
+            user.full_name = "Cuenta eliminada"
+            user.phone = ""
+            user.city = ""
+            user.company_name = ""
+            user.mfa_secret = ""
+            user.mfa_enabled = False
+            user.custom_permissions = []
+            user.account_status = "deleted"
+            user.is_active = False
+            user.set_unusable_password()
+            user.save()
+
+            record_audit_event(
+                domain="accounts",
+                action="account_deleted",
+                summary="Eliminación y anonimización de cuenta solicitada por su titular.",
+                request=request,
+                target_type="User",
+                target_id=str(user.public_id),
+            )
+            logout(request)
+
+        return Response({"deleted": True})
+
+
+# --- Gobernanza administrativa de Usuarios y Roles ---
+
+
+class AdminUserListView(APIView):
+    permission_classes = [make_permission_class("users.view_directory")]
+
+    def get(self, request):
+        search = str(request.query_params.get("q", "")).strip()
+        role_filter = str(request.query_params.get("role", "")).strip()
+        qs = User.objects.exclude(account_status="deleted")
+        if search:
+            qs = qs.filter(models_q_user_search(search))
+        if role_filter:
+            qs = qs.filter(role_slug=role_filter)
+        users = qs[:100]
+        return Response(
+            {
+                "results": UserProfileSerializer(users, many=True).data,
+                "availablePermissions": [
+                    {"code": code, **meta} for code, meta in ALL_PERMISSIONS.items()
+                ],
+            }
+        )
+
+
+def models_q_user_search(term: str):
+    from django.db.models import Q
+
+    return Q(email__icontains=term) | Q(full_name__icontains=term) | Q(company_name__icontains=term)
+
+
+class AdminUserDetailView(APIView):
+    permission_classes = [make_permission_class("users.manage_accounts")]
+
+    def patch(self, request, public_id: str):
+        actor: User = request.user
+        target = get_object_or_404(User, public_id=public_id)
+
+        if target.pk == actor.pk:
+            return Response(
+                {
+                    "error": {
+                        "code": "self_modification_blocked",
+                        "message": "No puede modificar su propio rol o estado administrativo desde esta vista.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if target.hierarchy_level >= actor.hierarchy_level and actor.role_slug != "superadmin":
+            record_audit_event(
+                domain="security",
+                action="privilege_escalation_blocked",
+                summary="Intento bloqueado de modificar una cuenta de igual o mayor jerarquía.",
+                actor=actor,
+                request=request,
+                target_type="User",
+                target_id=str(target.public_id),
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "hierarchy_violation",
+                        "message": "No está autorizado para gestionar cuentas de jerarquía igual o superior.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = AdminUserUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        changes = serializer.validated_data
+
+        modifying_privileges = "role_slug" in changes or "custom_permissions" in changes
+        if modifying_privileges:
+            if not actor.has_platform_perm("users.manage_roles"):
+                record_audit_event(
+                    domain="security",
+                    action="unauthorized_role_change_attempt",
+                    summary="Intento bloqueado de modificar roles sin permiso 'users.manage_roles'.",
+                    actor=actor,
+                    request=request,
+                    target_type="User",
+                    target_id=str(target.public_id),
+                    outcome="denied",
+                )
+                return Response(
+                    {
+                        "error": {
+                            "code": "missing_role_permission",
+                            "message": "La modificación de roles y permisos exige privilegios de gestión de roles.",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if not is_reauthenticated_recently(request):
+                return Response(
+                    {
+                        "error": {
+                            "code": "reauth_required",
+                            "message": "Confirme su identidad (reautenticación) antes de modificar roles o privilegios.",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        with transaction.atomic():
+            if "role_slug" in changes:
+                new_role_slug = changes["role_slug"]
+                role_obj = RoleDefinition.objects.filter(slug=new_role_slug).first()
+                if role_obj is None:
+                    return Response(
+                        {"error": {"code": "unknown_role", "message": "El rol indicado no existe."}},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if role_obj.hierarchy_level > actor.hierarchy_level or (
+                    new_role_slug == "superadmin" and actor.role_slug != "superadmin"
+                ):
+                    return Response(
+                        {
+                            "error": {
+                                "code": "privilege_escalation_blocked",
+                                "message": "No puede asignar un rol con privilegios superiores a los suyos.",
+                            }
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                if not actor_can_grant_permissions(actor, set(role_obj.clean_permissions())):
+                    return Response(
+                        {
+                            "error": {
+                                "code": "permission_subset_violation",
+                                "message": "El rol destino contiene permisos que su cuenta no puede delegar.",
+                            }
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                target.role_slug = new_role_slug
+
+            if "custom_permissions" in changes:
+                req_perms = set(changes["custom_permissions"])
+                if not actor_can_grant_permissions(actor, req_perms):
+                    return Response(
+                        {
+                            "error": {
+                                "code": "permission_subset_violation",
+                                "message": "No puede conceder permisos superiores a los que posee.",
+                            }
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                target.custom_permissions = sorted(req_perms)
+
+            if "account_status" in changes:
+                target.account_status = changes["account_status"]
+                target.is_active = changes["account_status"] == "active"
+                if not target.is_active:
+                    UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
+
+            target.save()
+            record_audit_event(
+                domain="accounts",
+                action="admin_user_updated",
+                summary=f"Cuenta '{target.email}' actualizada administrativamente.",
+                actor=actor,
+                request=request,
+                target_type="User",
+                target_id=str(target.public_id),
+                metadata={"changes": changes},
+            )
+
+        return Response({"user": UserProfileSerializer(target).data})
+
+
+class AdminRoleListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [make_permission_class("users.view_directory")()]
+        return [make_permission_class("users.manage_roles", require_reauth=True)()]
+
+    def get(self, request):
+        roles = RoleDefinition.objects.all()
+        return Response(
+            {
+                "roles": RoleDefinitionSerializer(roles, many=True).data,
+                "permissionsCatalog": [
+                    {"code": code, **meta} for code, meta in ALL_PERMISSIONS.items()
+                ],
+            }
+        )
+
+    def post(self, request):
+        serializer = RoleDefinitionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        perms = set(serializer.validated_data.get("permissions", []))
+        if not actor_can_grant_permissions(request.user, perms):
+            return Response(
+                {"error": {"code": "permission_subset_violation", "message": "Permisos fuera de su alcance de delegación."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        role = serializer.save(is_system=False)
+        record_audit_event(
+            domain="accounts",
+            action="custom_role_created",
+            summary=f"Nuevo rol personalizado '{role.slug}' creado.",
+            actor=request.user,
+            request=request,
+            target_type="RoleDefinition",
+            target_id=role.slug,
+        )
+        return Response({"role": RoleDefinitionSerializer(role).data}, status=status.HTTP_201_CREATED)
+
+
+class AdminRoleDetailView(APIView):
+    permission_classes = [make_permission_class("users.manage_roles", require_reauth=True)]
+
+    def patch(self, request, slug: str):
+        role = get_object_or_404(RoleDefinition, slug=slug)
+        if role.slug == "superadmin":
+            return Response(
+                {
+                    "error": {
+                        "code": "immutable_superadmin_role",
+                        "message": "El rol del sistema 'superadmin' no puede restringirse ni alterarse.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = RoleDefinitionSerializer(instance=role, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        if "permissions" in serializer.validated_data:
+            if not actor_can_grant_permissions(request.user, set(serializer.validated_data["permissions"])):
+                return Response(
+                    {"error": {"code": "permission_subset_violation", "message": "Permisos fuera de alcance."}},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        role = serializer.save()
+        record_audit_event(
+            domain="accounts",
+            action="role_updated",
+            summary=f"Definición del rol '{role.slug}' actualizada.",
+            actor=request.user,
+            request=request,
+            target_type="RoleDefinition",
+            target_id=role.slug,
+        )
+        return Response({"role": RoleDefinitionSerializer(role).data})

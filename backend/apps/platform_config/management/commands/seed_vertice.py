@@ -1,0 +1,560 @@
+"""Inicialización idempotente de roles, configuración base, aviso interno y datos sintéticos opcionales."""
+from __future__ import annotations
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
+
+from apps.accounts.models import RoleDefinition, User
+from apps.accounts.permissions_catalog import DEFAULT_ROLE_DEFINITIONS
+from apps.catalog.models import (
+    Brand,
+    DynamicAttributeDefinition,
+    ListingImage,
+    VehicleCategory,
+    VehicleListing,
+    VehicleModel,
+)
+from apps.cms.models import FaqItem, PublicPage
+from apps.legal_internal.models import DeveloperLiabilityNotice
+from apps.platform_config.services import get_or_bootstrap_state
+
+
+class Command(BaseCommand):
+    help = "Inicializa la estructura base de VÉRTICE Motors y opcionalmente datos sintéticos de demostración."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--with-demo-data",
+            action="store_true",
+            help="Crea catálogo sintético y cuentas locales de prueba (prohibido en producción).",
+        )
+
+    def handle(self, *args, **options):
+        with_demo = bool(options.get("with_demo_data"))
+        if with_demo and settings.IS_PRODUCTION:
+            raise CommandError("No se permite cargar cuentas o datos sintéticos de demostración en producción.")
+
+        # 1. Roles base del sistema
+        for rdef in DEFAULT_ROLE_DEFINITIONS:
+            RoleDefinition.objects.update_or_create(
+                slug=rdef["slug"],
+                defaults={
+                    "name": rdef["name"],
+                    "description": rdef["description"],
+                    "hierarchy_level": rdef["hierarchy_level"],
+                    "is_system": True,
+                    "requires_mfa": rdef["requires_mfa"],
+                    "permissions": rdef["permissions"],
+                },
+            )
+
+        # 2. Estado de configuración centralizada y aviso interno restringido
+        get_or_bootstrap_state()
+        DeveloperLiabilityNotice.get_or_bootstrap()
+
+        # 3. Categorías base y atributos técnicos dinámicos
+        cat_cars, _ = VehicleCategory.objects.update_or_create(
+            slug="coches",
+            defaults={
+                "name": "Coches",
+                "singular_name": "Coche",
+                "description": "Turismos, deportivos, berlinas ejecutivas y SUV seleccionados.",
+                "display_order": 1,
+                "is_active": True,
+            },
+        )
+        cat_motos, _ = VehicleCategory.objects.update_or_create(
+            slug="motos",
+            defaults={
+                "name": "Motos",
+                "singular_name": "Moto",
+                "description": "Motocicletas deportivas, adventure touring, naked y clásicas modernas.",
+                "display_order": 2,
+                "is_active": True,
+            },
+        )
+
+        car_attrs = [
+            ("carroceria", "Carrocería", "select", "", ["Coupé", "Berlina", "SUV", "Compacto", "Familiar", "Cabrio"], True, True, None, None, 1),
+            ("etiqueta_dgt", "Distintivo ambiental DGT", "select", "", ["0 Emisiones", "ECO", "C", "B"], True, True, None, None, 2),
+            ("traccion", "Tracción", "select", "", ["Trasera (RWD)", "Total (AWD)", "Delantera (FWD)"], False, True, None, None, 3),
+            ("puertas", "Puertas", "number", "puertas", [], False, False, 2, 5, 4),
+        ]
+        for key, label, ftype, unit, opts, req, filt, minv, maxv, order in car_attrs:
+            DynamicAttributeDefinition.objects.update_or_create(
+                category=cat_cars,
+                key=key,
+                defaults={
+                    "label": label,
+                    "field_type": ftype,
+                    "unit": unit,
+                    "options": opts,
+                    "is_required": req,
+                    "is_filterable": filt,
+                    "min_value": minv,
+                    "max_value": maxv,
+                    "display_order": order,
+                    "is_active": True,
+                },
+            )
+
+        moto_attrs = [
+            ("tipo_moto", "Segmento de moto", "select", "", ["Superbike / Sport", "Adventure / Trail", "Naked", "Café Racer / Classic", "Touring"], True, True, None, None, 1),
+            ("cilindrada_cc", "Cilindrada", "number", "cc", [], True, False, 49, 2600, 2),
+            ("carnet_requerido", "Permiso requerido", "select", "", ["A", "A2", "A1 / B"], True, True, None, None, 3),
+            ("peso_kg", "Peso en orden de marcha", "number", "kg", [], False, False, 80, 450, 4),
+        ]
+        for key, label, ftype, unit, opts, req, filt, minv, maxv, order in moto_attrs:
+            DynamicAttributeDefinition.objects.update_or_create(
+                category=cat_motos,
+                key=key,
+                defaults={
+                    "label": label,
+                    "field_type": ftype,
+                    "unit": unit,
+                    "options": opts,
+                    "is_required": req,
+                    "is_filterable": filt,
+                    "min_value": minv,
+                    "max_value": maxv,
+                    "display_order": order,
+                    "is_active": True,
+                },
+            )
+
+        # 4. Marcas y modelos iniciales
+        brands_spec = [
+            ("porsche", "Porsche", "Alemania", [cat_cars]),
+            ("bmw", "BMW", "Alemania", [cat_cars, cat_motos]),
+            ("audi", "Audi", "Alemania", [cat_cars]),
+            ("mercedes-benz", "Mercedes-Benz", "Alemania", [cat_cars]),
+            ("land-rover", "Land Rover", "Reino Unido", [cat_cars]),
+            ("ducati", "Ducati", "Italia", [cat_motos]),
+            ("triumph", "Triumph", "Reino Unido", [cat_motos]),
+            ("yamaha", "Yamaha", "Japón", [cat_motos]),
+        ]
+        brand_objs = {}
+        for bslug, bname, origin, cats in brands_spec:
+            b, _ = Brand.objects.update_or_create(
+                slug=bslug,
+                defaults={"name": bname, "country_origin": origin, "is_active": True},
+            )
+            b.categories.set(cats)
+            brand_objs[bslug] = b
+
+        models_spec = [
+            ("porsche", cat_cars, "911-carrera-gts", "911 Carrera GTS", "Coupé"),
+            ("porsche", cat_cars, "taycan-4s", "Taycan 4S Performance", "Berlina"),
+            ("land-rover", cat_cars, "range-rover-sport", "Range Rover Sport P550e", "SUV"),
+            ("bmw", cat_cars, "m3-touring", "M3 Competition Touring", "Familiar"),
+            ("ducati", cat_motos, "panigale-v4-s", "Panigale V4 S", "Superbike / Sport"),
+            ("bmw", cat_motos, "r-1300-gs", "R 1300 GS Trophy", "Adventure / Trail"),
+            ("triumph", cat_motos, "thruxton-rs", "Thruxton RS", "Café Racer / Classic"),
+        ]
+        for bslug, cat_obj, mslug, mname, style in models_spec:
+            VehicleModel.objects.update_or_create(
+                brand=brand_objs[bslug],
+                category=cat_obj,
+                slug=mslug,
+                defaults={"name": mname, "default_body_style": style, "is_active": True},
+            )
+
+        # 5. Páginas públicas informativas y legales del operador (separadas del aviso interno)
+        pages_spec = [
+            (
+                "sobre-nosotros",
+                "Sobre VÉRTICE Motors",
+                "Plataforma especializada en compra-venta transparente de coches y motocicletas.",
+                (
+                    "VÉRTICE Motors conecta a compradores exigentes con concesionarios oficiales, especialistas "
+                    "multimarca y propietarios particulares en toda España.\n\n"
+                    "Cada anuncio incorpora especificaciones estructuradas, trazabilidad de estado comercial "
+                    "y herramientas de comparación técnica entre coches y motocicletas."
+                ),
+            ),
+            (
+                "garantia-y-certificacion",
+                "Criterios de Selección y Certificación",
+                "Estándares de verificación documental, kilometraje y revisión visual previa.",
+                (
+                    "Los vehículos identificados con la etiqueta **Certificado VÉRTICE** superan una revisión de "
+                    "coherencia documental, historial de mantenimiento y validación de fotografías reales.\n\n"
+                    "Antes de formalizar cualquier operación, recomendamos concertar inspección presencial y "
+                    "verificar las condiciones específicas de garantía con el vendedor correspondiente."
+                ),
+            ),
+            (
+                "aviso-legal-operador",
+                "Aviso Legal y Condiciones Generales del Operador",
+                "Información legal pública del titular comercial de la plataforma (pendiente de datos societarios definitivos del cliente).",
+                (
+                    "**Nota de configuración para el cliente empresarial:** esta página pública corresponde a las "
+                    "obligaciones informativas frente a usuarios y consumidores (LSSI-CE / normativa de consumo). "
+                    "Antes de la salida a producción comercial, el cliente debe completar desde el panel de "
+                    "administración su denominación social, NIF, domicilio social, datos registrales y canales de contacto."
+                ),
+            ),
+            (
+                "privacidad",
+                "Política de Privacidad y Protección de Datos",
+                "Información sobre el tratamiento de datos personales conforme al RGPD y la LOPDGDD.",
+                (
+                    "VÉRTICE Motors aplica el principio de minimización de datos: únicamente se recaban los datos "
+                    "estrictamente necesarios para gestionar cuentas registradas, publicar anuncios y tramitar "
+                    "solicitudes de contacto con vendedores.\n\n"
+                    "Los usuarios autenticados pueden revocar sus sesiones activas y solicitar la eliminación "
+                    "y anonimización directa de su cuenta desde su área privada."
+                ),
+            ),
+        ]
+        for slug, title, summary, body in pages_spec:
+            PublicPage.objects.update_or_create(
+                slug=slug,
+                defaults={
+                    "title": title,
+                    "summary": summary,
+                    "body_markdown": body,
+                    "meta_title": f"{title} | VÉRTICE Motors",
+                    "meta_description": summary,
+                    "is_published": True,
+                    "is_indexable": True,
+                },
+            )
+
+        faqs_spec = [
+            (
+                "¿Qué diferencia hay entre vendedores particulares y profesionales en VÉRTICE Motors?",
+                "Cada ficha identifica claramente si el anunciante actúa como concesionario profesional o como propietario particular, junto con la ubicación del vehículo y las etiquetas aplicables.",
+                1,
+            ),
+            (
+                "¿Cómo funciona la publicación y moderación de un coche o moto?",
+                "Tras crear el anuncio y subir fotografías reales verificadas, el anuncio pasa a revisión del equipo de moderación antes de mostrarse públicamente en el catálogo.",
+                2,
+            ),
+            (
+                "¿Puedo comparar especificaciones técnicas entre varios vehículos?",
+                "Sí. Puede añadir hasta tres vehículos simultáneos al comparador técnico para contrastar precio, potencia, kilometraje, combustible y atributos específicos.",
+                3,
+            ),
+            (
+                "¿Cómo gestiono mis sesiones o elimino mi cuenta?",
+                "Desde 'Mi cuenta > Seguridad y sesiones' puede cerrar sesiones abiertas en otros dispositivos o ejecutar el borrado y anonimización inmediata de su perfil.",
+                4,
+            ),
+        ]
+        for q_txt, a_txt, order in faqs_spec:
+            FaqItem.objects.update_or_create(
+                question=q_txt,
+                defaults={"answer": a_txt, "display_order": order, "is_visible": True},
+            )
+
+        if with_demo:
+            self._seed_synthetic_demo_data(cat_cars, cat_motos, brand_objs)
+            self.stdout.write(self.style.SUCCESS("Estructura base y catálogo sintético local inicializados."))
+        else:
+            self.stdout.write(self.style.SUCCESS("Estructura base de VÉRTICE Motors inicializada correctamente."))
+
+    def _seed_synthetic_demo_data(self, cat_cars, cat_motos, brand_objs):
+        # Cuentas sintéticas EXCLUSIVAMENTE para desarrollo/pruebas locales (nunca en producción)
+        demo_accounts = [
+            ("superadmin.demo@verticemotors.local", "VerticeDemo!2026#Sup", "Elena Vázquez (Superadmin)", "superadmin", "dealer", "VÉRTICE Dirección Técnica", "Madrid", True, "JBSWY3DPEHPK3PXP"),
+            ("admin.demo@verticemotors.local", "VerticeDemo!2026#Adm", "Carlos Mendoza (Admin)", "admin", "dealer", "VÉRTICE Operaciones", "Madrid", True, "JBSWY3DPEHPK3PXQ"),
+            ("moderador.demo@verticemotors.local", "VerticeDemo!2026#Mod", "Laura Salas (Moderación)", "moderator", "private", "", "Cáceres", False, ""),
+            ("vendedor.demo@verticemotors.local", "VerticeDemo!2026#Sel", "Javier Ortega", "seller", "dealer", "Vértice Selección Madrid Norte", "Madrid", False, ""),
+            ("comprador.demo@verticemotors.local", "VerticeDemo!2026#Buy", "Marta Domínguez", "buyer", "private", "", "Cáceres", False, ""),
+        ]
+        users_by_role = {}
+        for email, pwd, fname, role, stype, comp, city, mfa_on, mfa_sec in demo_accounts:
+            user, created = User.objects.get_or_create(
+                email=email,
+                defaults={
+                    "full_name": fname,
+                    "role_slug": role,
+                    "seller_type": stype,
+                    "company_name": comp,
+                    "city": city,
+                    "phone": "+34 600 123 456",
+                    "email_verified": True,
+                    "mfa_enabled": mfa_on,
+                    "mfa_secret": mfa_sec,
+                    "is_staff": role in ("admin", "superadmin"),
+                    "is_superuser": role == "superadmin",
+                },
+            )
+            if created:
+                user.set_password(pwd)
+                user.save()
+            users_by_role[role] = user
+
+        seller = users_by_role["seller"]
+        now = timezone.now()
+
+        listings_spec = [
+            {
+                "slug": "porsche-911-carrera-gts-2024",
+                "category": cat_cars,
+                "brand": brand_objs["porsche"],
+                "model_name": "911 Carrera GTS",
+                "title": "Porsche 911 Carrera GTS Coupé PDK",
+                "year": 2024,
+                "price_eur": 168900,
+                "mileage_km": 9400,
+                "power_cv": 480,
+                "fuel_type": "gasolina",
+                "transmission": "automatico",
+                "color": "Gris Ágata Metalizado",
+                "province": "Madrid",
+                "city": "Madrid",
+                "cover_image_url": "/media/vehicles/porsche-911-gt.jpg",
+                "extra_images": ["/media/vehicles/porsche-911-gt.jpg", "/media/vehicles/taycan-performance.jpg"],
+                "commercial_tags": ["Certificado VÉRTICE", "Único propietario", "Libro mantenimiento oficial"],
+                "dynamic_attributes": {
+                    "carroceria": "Coupé",
+                    "etiqueta_dgt": "C",
+                    "traccion": "Trasera (RWD)",
+                    "puertas": 2,
+                },
+                "is_featured": True,
+                "status": "published",
+                "description": (
+                    "Unidad nacional de único propietario con historial íntegro en Centro Oficial. "
+                    "Equipa paquete Sport Chrono, sistema de escape deportivo, eje trasero direccional "
+                    "y frenos cerámicos PCCB. Estado estético y mecánico de reestreno absoluto."
+                ),
+            },
+            {
+                "slug": "porsche-taycan-4s-performance-plus-2025",
+                "category": cat_cars,
+                "brand": brand_objs["porsche"],
+                "model_name": "Taycan 4S Performance Plus",
+                "title": "Porsche Taycan 4S Batería Performance Plus AWD",
+                "year": 2025,
+                "price_eur": 109500,
+                "mileage_km": 6200,
+                "power_cv": 598,
+                "fuel_type": "electrico",
+                "transmission": "automatico",
+                "color": "Plata Hielo Metalizado",
+                "province": "Madrid",
+                "city": "Alcobendas",
+                "cover_image_url": "/media/vehicles/taycan-performance.jpg",
+                "extra_images": ["/media/vehicles/taycan-performance.jpg"],
+                "commercial_tags": ["Certificado VÉRTICE", "IVA deducible", "Garantía 24 meses"],
+                "dynamic_attributes": {
+                    "carroceria": "Berlina",
+                    "etiqueta_dgt": "0 Emisiones",
+                    "traccion": "Total (AWD)",
+                    "puertas": 4,
+                },
+                "is_featured": True,
+                "status": "published",
+                "description": (
+                    "Arquitectura de 800V con batería Performance Plus de alta capacidad, suspensión neumática "
+                    "adaptativa PASM y cargador de a bordo de 22 kW. Factura con IVA deducible para empresas."
+                ),
+            },
+            {
+                "slug": "range-rover-sport-p550e-autobiography-2025",
+                "category": cat_cars,
+                "brand": brand_objs["land-rover"],
+                "model_name": "Range Rover Sport P550e",
+                "title": "Land Rover Range Rover Sport P550e Autobiography PHEV",
+                "year": 2025,
+                "price_eur": 124800,
+                "mileage_km": 14800,
+                "power_cv": 550,
+                "fuel_type": "hibrido",
+                "transmission": "automatico",
+                "color": "Verde Bosque Metalizado",
+                "province": "Cáceres",
+                "city": "Cáceres",
+                "cover_image_url": "/media/vehicles/suv-executive.jpg",
+                "extra_images": ["/media/vehicles/suv-executive.jpg"],
+                "commercial_tags": ["Certificado VÉRTICE", "Entrega inmediata", "Garantía 24 meses"],
+                "dynamic_attributes": {
+                    "carroceria": "SUV",
+                    "etiqueta_dgt": "0 Emisiones",
+                    "traccion": "Total (AWD)",
+                    "puertas": 5,
+                },
+                "is_featured": True,
+                "status": "published",
+                "description": (
+                    "Híbrido enchufable de seis cilindros con autonomía eléctrica real superior a 100 km WLTP. "
+                    "Acabado Autobiography con cuero Windsor perforado, techo panorámico deslizante y sonido Meridian 3D."
+                ),
+            },
+            {
+                "slug": "ducati-panigale-v4-s-carbon-2025",
+                "category": cat_motos,
+                "brand": brand_objs["ducati"],
+                "model_name": "Panigale V4 S",
+                "title": "Ducati Panigale V4 S Stealth Carbon Edition",
+                "year": 2025,
+                "price_eur": 31900,
+                "mileage_km": 2100,
+                "power_cv": 216,
+                "fuel_type": "gasolina",
+                "transmission": "manual",
+                "color": "Negro Carbono Mate",
+                "province": "Madrid",
+                "city": "Las Rozas",
+                "cover_image_url": "/media/vehicles/ducati-panigale.jpg",
+                "extra_images": ["/media/vehicles/ducati-panigale.jpg"],
+                "commercial_tags": ["Certificado VÉRTICE", "Único propietario", "Libro mantenimiento oficial"],
+                "dynamic_attributes": {
+                    "tipo_moto": "Superbike / Sport",
+                    "cilindrada_cc": 1103,
+                    "carnet_requerido": "A",
+                    "peso_kg": 187,
+                },
+                "is_featured": True,
+                "status": "published",
+                "description": (
+                    "Suspensión electrónica Öhlins Smart EC 3.0, pinzas radiales Brembo Hypure, llantas forjadas "
+                    "y paquete electrónico completo con Ducati Quick Shift bidireccional. Jamás entrada en circuito."
+                ),
+            },
+            {
+                "slug": "bmw-r-1300-gs-adventure-pack-2025",
+                "category": cat_motos,
+                "brand": brand_objs["bmw"],
+                "model_name": "R 1300 GS",
+                "title": "BMW R 1300 GS Paquete Dinámico y Touring",
+                "year": 2025,
+                "price_eur": 22450,
+                "mileage_km": 5800,
+                "power_cv": 145,
+                "fuel_type": "gasolina",
+                "transmission": "manual",
+                "color": "Plata Metalizado / Negro",
+                "province": "Cáceres",
+                "city": "Plasencia",
+                "cover_image_url": "/media/vehicles/bmw-adventure-moto.jpg",
+                "extra_images": ["/media/vehicles/bmw-adventure-moto.jpg"],
+                "commercial_tags": ["Certificado VÉRTICE", "Garantía 24 meses", "Entrega inmediata"],
+                "dynamic_attributes": {
+                    "tipo_moto": "Adventure / Trail",
+                    "cilindrada_cc": 1300,
+                    "carnet_requerido": "A",
+                    "peso_kg": 237,
+                },
+                "is_featured": True,
+                "status": "published",
+                "description": (
+                    "Motor bóxer de nueva generación con control dinámico de altura adaptativa DSA, faro Matrix LED, "
+                    "radar de crucero activo ACC y preinstalación de navegación conectada."
+                ),
+            },
+            {
+                "slug": "triumph-thruxton-rs-modern-classic-2024",
+                "category": cat_motos,
+                "brand": brand_objs["triumph"],
+                "model_name": "Thruxton RS",
+                "title": "Triumph Thruxton RS Edición Verde Competición",
+                "year": 2024,
+                "price_eur": 16800,
+                "mileage_km": 4300,
+                "power_cv": 105,
+                "fuel_type": "gasolina",
+                "transmission": "manual",
+                "color": "Aluminio Cepillado y Verde Inglés",
+                "province": "Sevilla",
+                "city": "Sevilla",
+                "cover_image_url": "/media/vehicles/triumph-cafe-racer.jpg",
+                "extra_images": ["/media/vehicles/triumph-cafe-racer.jpg"],
+                "commercial_tags": ["Único propietario", "Libro mantenimiento oficial"],
+                "dynamic_attributes": {
+                    "tipo_moto": "Café Racer / Classic",
+                    "cilindrada_cc": 1200,
+                    "carnet_requerido": "A",
+                    "peso_kg": 197,
+                },
+                "is_featured": False,
+                "status": "published",
+                "description": (
+                    "Café racer pura con horquilla Showa BPF, amortiguadores traseros Öhlins y pinzas Brembo M50. "
+                    "Conservada en garaje climatizado con revisión anual recién sellada."
+                ),
+            },
+            {
+                "slug": "bmw-m3-competition-touring-vendido-2024",
+                "category": cat_cars,
+                "brand": brand_objs["bmw"],
+                "model_name": "M3 Competition Touring",
+                "title": "BMW M3 Competition M xDrive Touring",
+                "year": 2024,
+                "price_eur": 114900,
+                "mileage_km": 11200,
+                "power_cv": 510,
+                "fuel_type": "gasolina",
+                "transmission": "automatico",
+                "color": "Gris Brooklyn",
+                "province": "Barcelona",
+                "city": "Barcelona",
+                "cover_image_url": "/media/vehicles/porsche-911-gt.jpg",
+                "extra_images": ["/media/vehicles/porsche-911-gt.jpg"],
+                "commercial_tags": ["Certificado VÉRTICE"],
+                "dynamic_attributes": {
+                    "carroceria": "Familiar",
+                    "etiqueta_dgt": "C",
+                    "traccion": "Total (AWD)",
+                    "puertas": 5,
+                },
+                "is_featured": False,
+                "status": "sold",
+                "description": "Unidad adjudicada a través del programa Selección VÉRTICE. Mostrada como referencia de historial.",
+            },
+            {
+                "slug": "ducati-monster-sp-en-revision-2025",
+                "category": cat_motos,
+                "brand": brand_objs["ducati"],
+                "model_name": "Monster SP",
+                "title": "Ducati Monster SP Termignoni Homologado",
+                "year": 2025,
+                "price_eur": 14950,
+                "mileage_km": 1900,
+                "power_cv": 111,
+                "fuel_type": "gasolina",
+                "transmission": "manual",
+                "color": "Negro / Rojo GP",
+                "province": "Valencia",
+                "city": "Valencia",
+                "cover_image_url": "/media/vehicles/ducati-panigale.jpg",
+                "extra_images": ["/media/vehicles/ducati-panigale.jpg"],
+                "commercial_tags": ["Único propietario"],
+                "dynamic_attributes": {
+                    "tipo_moto": "Naked",
+                    "cilindrada_cc": 937,
+                    "carnet_requerido": "A",
+                    "peso_kg": 186,
+                },
+                "is_featured": False,
+                "status": "pending_moderation",
+                "description": "Anuncio pendiente de verificación por el equipo de moderación para validar el flujo de cola administrativa.",
+            },
+        ]
+
+        for item in listings_spec:
+            extra_imgs = item.pop("extra_images")
+            slug = item.pop("slug")
+            listing, _ = VehicleListing.objects.update_or_create(
+                slug=slug,
+                defaults={
+                    "owner": seller,
+                    "published_at": now if item["status"] in ("published", "sold") else None,
+                    **item,
+                },
+            )
+            if not listing.images.exists():
+                for idx, url in enumerate(extra_imgs, start=1):
+                    ListingImage.objects.create(
+                        listing=listing,
+                        image_url=url,
+                        alt_text=f"{listing.title} — vista {idx}",
+                        width=1600,
+                        height=1000,
+                        display_order=idx,
+                    )

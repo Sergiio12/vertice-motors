@@ -1,0 +1,22 @@
+from rest_framework import serializers
+
+from apps.audit.models import AuditLog
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AuditLog
+        fields = [
+            "id",
+            "actor_identifier",
+            "actor_role",
+            "domain",
+            "action",
+            "target_type",
+            "target_id",
+            "outcome",
+            "summary",
+            "metadata",
+            "ip_hash",
+            "created_at",
+        ]

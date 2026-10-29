@@ -1,0 +1,199 @@
+"""Serializadores seguros de cuentas, perfiles, sesiones y administración de roles."""
+from __future__ import annotations
+
+from django.contrib.auth.password_validation import validate_password
+from rest_framework import serializers
+
+from apps.accounts.models import RoleDefinition, User, UserSession
+from apps.accounts.permissions_catalog import ALL_PERMISSIONS, PRIVILEGED_PERMISSIONS
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    permissions = serializers.SerializerMethodField()
+    role_name = serializers.SerializerMethodField()
+    requires_mfa = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "public_id",
+            "email",
+            "full_name",
+            "phone",
+            "city",
+            "seller_type",
+            "company_name",
+            "role_slug",
+            "role_name",
+            "account_status",
+            "email_verified",
+            "mfa_enabled",
+            "requires_mfa",
+            "marketing_opt_in",
+            "permissions",
+            "created_at",
+        ]
+        read_only_fields = [
+            "public_id",
+            "email",
+            "role_slug",
+            "role_name",
+            "account_status",
+            "email_verified",
+            "mfa_enabled",
+            "requires_mfa",
+            "permissions",
+            "created_at",
+        ]
+
+    def get_permissions(self, obj: User) -> list[str]:
+        return sorted(obj.get_effective_permissions())
+
+    def get_role_name(self, obj: User) -> str:
+        return str(obj.get_role_definition().get("name", obj.role_slug))
+
+    def get_requires_mfa(self, obj: User) -> bool:
+        return obj.requires_admin_mfa()
+
+
+class ProfileUpdateSerializer(serializers.ModelSerializer):
+    """Restringe estrictamente los campos editables por el titular de la cuenta."""
+
+    FORBIDDEN_SELF_FIELDS = {
+        "role_slug",
+        "is_staff",
+        "is_superuser",
+        "custom_permissions",
+        "account_status",
+        "mfa_enabled",
+        "mfa_secret",
+        "email_verified",
+    }
+
+    class Meta:
+        model = User
+        fields = ["full_name", "phone", "city", "seller_type", "company_name", "marketing_opt_in"]
+
+    def validate(self, attrs):
+        raw = getattr(self, "initial_data", {}) or {}
+        attempted_forbidden = self.FORBIDDEN_SELF_FIELDS.intersection(raw.keys())
+        if attempted_forbidden:
+            raise serializers.ValidationError(
+                {"security": "No está permitido modificar atributos de rol, estado o privilegios desde el perfil."}
+            )
+        return attrs
+
+
+class RegisterSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, min_length=10, max_length=128)
+    full_name = serializers.CharField(max_length=140)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
+    city = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    account_kind = serializers.ChoiceField(choices=[("buyer", "Comprador"), ("seller", "Vendedor")], default="buyer")
+    seller_type = serializers.ChoiceField(
+        choices=[("private", "Particular"), ("dealer", "Profesional")],
+        required=False,
+        default="private",
+    )
+    company_name = serializers.CharField(max_length=140, required=False, allow_blank=True, default="")
+    accept_terms = serializers.BooleanField()
+    marketing_opt_in = serializers.BooleanField(required=False, default=False)
+
+    def validate_email(self, value: str) -> str:
+        normalized = value.strip().lower()
+        if User.objects.filter(email=normalized).exists():
+            raise serializers.ValidationError("No es posible completar el registro con los datos indicados.")
+        return normalized
+
+    def validate_accept_terms(self, value: bool) -> bool:
+        if not value:
+            raise serializers.ValidationError("Debe aceptar las condiciones de uso y la política de privacidad.")
+        return value
+
+    def validate_password(self, value: str) -> str:
+        validate_password(value)
+        return value
+
+    def validate(self, attrs):
+        raw = getattr(self, "initial_data", {}) or {}
+        for forbidden in ("role_slug", "is_superuser", "is_staff", "custom_permissions"):
+            if forbidden in raw:
+                raise serializers.ValidationError({forbidden: "Atributo protegido no admitido en el registro."})
+        return attrs
+
+
+class UserSessionSerializer(serializers.ModelSerializer):
+    is_current = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UserSession
+        fields = [
+            "session_token",
+            "user_agent",
+            "mfa_verified",
+            "created_at",
+            "last_seen_at",
+            "expires_at",
+            "is_revoked",
+            "is_current",
+        ]
+
+    def get_is_current(self, obj: UserSession) -> bool:
+        request = self.context.get("request")
+        if not request:
+            return False
+        return request.session.get("vm_tracked_session_id") == obj.session_token
+
+
+class RoleDefinitionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RoleDefinition
+        fields = [
+            "slug",
+            "name",
+            "description",
+            "hierarchy_level",
+            "is_system",
+            "requires_mfa",
+            "permissions",
+            "updated_at",
+        ]
+        read_only_fields = ["is_system", "updated_at"]
+
+    def validate_hierarchy_level(self, value: int) -> int:
+        if value < 1 or value >= 100:
+            raise serializers.ValidationError("El nivel jerárquico de roles personalizados debe situarse entre 1 y 95.")
+        return value
+
+    def validate_permissions(self, value: list[str]) -> list[str]:
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Los permisos deben enviarse como una lista.")
+        unknown = [p for p in value if p not in ALL_PERMISSIONS]
+        if unknown:
+            raise serializers.ValidationError(f"Permisos desconocidos no admitidos: {', '.join(unknown)}")
+        return sorted(set(value))
+
+
+class AdminUserUpdateSerializer(serializers.Serializer):
+    account_status = serializers.ChoiceField(choices=["active", "suspended"], required=False)
+    role_slug = serializers.SlugField(max_length=48, required=False)
+    custom_permissions = serializers.ListField(
+        child=serializers.CharField(max_length=80),
+        required=False,
+    )
+
+    def validate_custom_permissions(self, value: list[str]) -> list[str]:
+        unknown = [p for p in value if p not in ALL_PERMISSIONS]
+        if unknown:
+            raise serializers.ValidationError(f"Permisos desconocidos: {', '.join(unknown)}")
+        return sorted(set(value))
+
+
+def actor_can_grant_permissions(actor: User, requested_perms: set[str]) -> bool:
+    actor_perms = actor.get_effective_permissions()
+    if not requested_perms.issubset(actor_perms):
+        return False
+    if requested_perms.intersection(PRIVILEGED_PERMISSIONS) and actor.role_slug != "superadmin":
+        return False
+    return True

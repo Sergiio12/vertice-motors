@@ -1,0 +1,12 @@
+from django.urls import path
+
+from apps.platform_config import views
+
+urlpatterns = [
+    path("config/public/", views.PublicPlatformConfigView.as_view(), name="config-public"),
+    path("admin/config/", views.AdminConfigHubView.as_view(), name="admin-config-hub"),
+    path("admin/config/publish/", views.AdminConfigPublishView.as_view(), name="admin-config-publish"),
+    path("admin/config/discard/", views.AdminConfigDiscardDraftView.as_view(), name="admin-config-discard"),
+    path("admin/config/rollback/<int:version_number>/", views.AdminConfigRollbackView.as_view(), name="admin-config-rollback"),
+    path("admin/config/sections/<str:section_key>/", views.AdminConfigSectionDraftView.as_view(), name="admin-config-section"),
+]

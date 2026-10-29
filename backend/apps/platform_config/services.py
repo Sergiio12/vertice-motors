@@ -1,0 +1,199 @@
+"""Servicios de lectura en caché, actualización por secciones, publicación y reversión."""
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from django.core.cache import cache
+from django.db import OperationalError, ProgrammingError, transaction
+
+from apps.platform_config.defaults import SECTION_METADATA, get_default_config_copy
+from apps.platform_config.models import PlatformConfigState, PlatformConfigVersion
+from apps.platform_config.validators import validate_full_platform_config
+
+CACHE_KEY_PUBLISHED_CONFIG = "vertice:published_platform_config:v1"
+
+
+def deep_merge_with_defaults(stored: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    merged = get_default_config_copy()
+    if not isinstance(stored, dict):
+        return merged
+    for section_key, default_section in merged.items():
+        incoming_sec = stored.get(section_key)
+        if isinstance(incoming_sec, dict):
+            for k, v in incoming_sec.items():
+                if isinstance(v, dict) and isinstance(default_section.get(k), dict):
+                    default_section[k] = {**default_section[k], **v}
+                else:
+                    default_section[k] = copy.deepcopy(v)
+    return merged
+
+
+def get_or_bootstrap_state() -> PlatformConfigState:
+    defaults = get_default_config_copy()
+    state, created = PlatformConfigState.objects.get_or_create(
+        singleton_key="primary",
+        defaults={
+            "published_config": defaults,
+            "draft_config": copy.deepcopy(defaults),
+            "published_version": 1,
+            "has_unpublished_changes": False,
+        },
+    )
+    if created or not state.versions.exists():
+        PlatformConfigVersion.objects.get_or_create(
+            state=state,
+            version_number=state.published_version,
+            defaults={
+                "snapshot": state.published_config,
+                "change_summary": "Configuración base inicial de VÉRTICE Motors.",
+                "published_by_identifier": "sistema",
+            },
+        )
+    return state
+
+
+def invalidate_config_cache() -> None:
+    cache.delete(CACHE_KEY_PUBLISHED_CONFIG)
+
+
+def get_published_config() -> dict[str, dict[str, Any]]:
+    cached = cache.get(CACHE_KEY_PUBLISHED_CONFIG)
+    if isinstance(cached, dict):
+        return cached
+    try:
+        state = get_or_bootstrap_state()
+        merged = deep_merge_with_defaults(state.published_config)
+        ttl = int(merged.get("operational", {}).get("cache_ttl_seconds", 120))
+        cache.set(CACHE_KEY_PUBLISHED_CONFIG, merged, timeout=max(10, min(600, ttl)))
+        return merged
+    except (OperationalError, ProgrammingError):
+        return get_default_config_copy()
+
+
+def get_published_section(section_key: str) -> dict[str, Any]:
+    return get_published_config().get(section_key, get_default_config_copy().get(section_key, {}))
+
+
+def build_public_payload(*, use_draft: bool = False) -> dict[str, Any]:
+    if use_draft:
+        state = get_or_bootstrap_state()
+        source = deep_merge_with_defaults(state.draft_config)
+        version = state.published_version
+    else:
+        source = get_published_config()
+        try:
+            version = get_or_bootstrap_state().published_version
+        except (OperationalError, ProgrammingError):
+            version = 1
+
+    public_sections: dict[str, Any] = {}
+    for sec_key, meta in SECTION_METADATA.items():
+        if meta["public"]:
+            public_sections[sec_key] = source.get(sec_key, {})
+
+    # Exponer solo banderas operativas seguras de cara al visitante (modo mantenimiento/solo lectura)
+    ops = source.get("operational", {})
+    public_sections["operational_public"] = {
+        "maintenance_banner_active": bool(ops.get("maintenance_banner_active", False)),
+        "maintenance_message": str(ops.get("maintenance_message", "")),
+        "read_only_marketplace": bool(ops.get("read_only_marketplace", False)),
+        "max_photos_per_listing": int(ops.get("max_photos_per_listing", 10)),
+        "max_upload_size_mb": int(ops.get("max_upload_size_mb", 6)),
+    }
+
+    return {
+        "version": version,
+        "isPreview": use_draft,
+        "sections": public_sections,
+    }
+
+
+def save_draft_section(*, actor, section_key: str, updates: dict[str, Any]) -> PlatformConfigState:
+    if section_key not in SECTION_METADATA:
+        raise ValueError(f"Sección de configuración desconocida: {section_key}")
+
+    with transaction.atomic():
+        state = get_or_bootstrap_state()
+        draft = deep_merge_with_defaults(state.draft_config)
+        current_sec = draft[section_key]
+        for k, v in updates.items():
+            if k not in current_sec:
+                continue
+            if isinstance(v, dict) and isinstance(current_sec.get(k), dict):
+                current_sec[k] = {**current_sec[k], **v}
+            else:
+                current_sec[k] = v
+
+        validate_full_platform_config(draft)
+        state.draft_config = draft
+        state.has_unpublished_changes = draft != deep_merge_with_defaults(state.published_config)
+        state.updated_by = actor
+        state.save()
+        return state
+
+
+def publish_current_draft(*, actor, change_summary: str) -> PlatformConfigState:
+    with transaction.atomic():
+        state = get_or_bootstrap_state()
+        draft = deep_merge_with_defaults(state.draft_config)
+        validate_full_platform_config(draft)
+
+        next_version = state.published_version + 1
+        state.published_config = copy.deepcopy(draft)
+        state.draft_config = copy.deepcopy(draft)
+        state.published_version = next_version
+        state.has_unpublished_changes = False
+        state.updated_by = actor
+        state.save()
+
+        PlatformConfigVersion.objects.create(
+            state=state,
+            version_number=next_version,
+            snapshot=copy.deepcopy(draft),
+            change_summary=change_summary[:280],
+            published_by=actor,
+            published_by_identifier=getattr(actor, "email", "admin"),
+        )
+        invalidate_config_cache()
+        return state
+
+
+def discard_draft(*, actor) -> PlatformConfigState:
+    with transaction.atomic():
+        state = get_or_bootstrap_state()
+        state.draft_config = copy.deepcopy(deep_merge_with_defaults(state.published_config))
+        state.has_unpublished_changes = False
+        state.updated_by = actor
+        state.save()
+        return state
+
+
+def rollback_published_version(*, actor, target_version_number: int) -> PlatformConfigState:
+    with transaction.atomic():
+        state = get_or_bootstrap_state()
+        version_obj = state.versions.filter(version_number=target_version_number).first()
+        if version_obj is None:
+            raise ValueError("La versión solicitada no existe.")
+
+        restored = deep_merge_with_defaults(version_obj.snapshot)
+        validate_full_platform_config(restored)
+
+        next_version = state.published_version + 1
+        state.published_config = copy.deepcopy(restored)
+        state.draft_config = copy.deepcopy(restored)
+        state.published_version = next_version
+        state.has_unpublished_changes = False
+        state.updated_by = actor
+        state.save()
+
+        PlatformConfigVersion.objects.create(
+            state=state,
+            version_number=next_version,
+            snapshot=copy.deepcopy(restored),
+            change_summary=f"Reversión controlada a la versión v{target_version_number}.",
+            published_by=actor,
+            published_by_identifier=getattr(actor, "email", "admin"),
+        )
+        invalidate_config_cache()
+        return state
