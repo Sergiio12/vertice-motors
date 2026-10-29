@@ -2217,6 +2217,71 @@ class PublicListingSummarySheetView(APIView):
         return Response(build_buyer_plain_summary_sheet(listing), status=status.HTTP_200_OK)
 
 
+class PublicListingCashVsFinancingView(APIView):
+    """Comparador llave en mano 100 % Backend: Pago al Contado vs. Financiado."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import compute_cash_vs_financing_comparison
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+            status="published",
+        )
+        body = request.data if isinstance(request.data, dict) else {}
+        region = str(body.get("region") or listing.province or "Madrid")[:64]
+        try:
+            dp_pct = float(body.get("down_payment_pct", 20.0))
+        except (TypeError, ValueError):
+            dp_pct = 20.0
+        try:
+            months = int(body.get("months", 60))
+        except (TypeError, ValueError):
+            months = 60
+        result = compute_cash_vs_financing_comparison(
+            listing,
+            region=region,
+            down_payment_pct=dp_pct,
+            months=months,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class SellerListingPriceImpactView(APIView):
+    """Simulador privado 100 % Backend de impacto comercial al ajustar el precio del anuncio."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, public_id: str):
+        from apps.catalog.calculators import compute_seller_price_impact_simulation
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand"),
+            public_id=public_id,
+            owner=request.user,
+        )
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            sim_price = int(body.get("simulated_price_eur", listing.price_eur))
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "error": {
+                        "code": "validation_error",
+                        "message": "Indique un importe numérico válido en euros.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            compute_seller_price_impact_simulation(listing, simulated_price_eur=sim_price),
+            status=status.HTTP_200_OK,
+        )
+
+
+
 
 
 

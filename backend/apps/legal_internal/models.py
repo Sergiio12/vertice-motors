@@ -78,14 +78,18 @@ class DeveloperLiabilityNoticeVersion(models.Model):
     title = EncryptedTextField(crypto_context="internal_notice_ver_title")
     body = EncryptedTextField(crypto_context="internal_notice_ver_body")
     legal_review_advisory = EncryptedTextField(crypto_context="internal_notice_ver_advisory")
-    change_reason = models.CharField(max_length=280)
+    change_reason = EncryptedTextField(crypto_context="internal_notice_ver_reason")
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
     )
-    changed_by_identifier = models.CharField(max_length=180, blank=True, default="sistema")
+    changed_by_identifier = EncryptedTextField(
+        blank=True,
+        default="sistema",
+        crypto_context="internal_notice_ver_actor",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

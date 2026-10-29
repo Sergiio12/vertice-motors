@@ -11,6 +11,7 @@ let inMemoryCsrfToken = "";
 interface ActiveCryptoChannel {
   channelId: string;
   aesKey: CryptoKey;
+  macKey: CryptoKey;
   expiresAtMs: number;
 }
 
@@ -104,6 +105,21 @@ function bytesToUrlSafeBase64(bytes: Uint8Array): string {
   return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+async function signChannelRequestMac(
+  channel: ActiveCryptoChannel,
+  method: string,
+  pathOnly: string,
+  reqId: string
+): Promise<string> {
+  const ts = Math.floor(Date.now() / 1000);
+  const msg = new TextEncoder().encode(`${method.toUpperCase()}:${pathOnly}:${reqId}:${ts}`);
+  const sigBuf = await globalThis.crypto.subtle.sign("HMAC", channel.macKey, msg);
+  const hex = Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `${ts}.${hex}`;
+}
+
 async function negotiateCryptoChannel(): Promise<ActiveCryptoChannel | null> {
   if (channelUnavailableInMockEnv) return null;
   if (activeChannel && Date.now() < activeChannel.expiresAtMs - 30_000) {
@@ -175,11 +191,24 @@ async function negotiateCryptoChannel(): Promise<ActiveCryptoChannel | null> {
         false,
         ["encrypt", "decrypt"]
       );
+      const macKey = await subtle.deriveKey(
+        {
+          name: "HKDF",
+          hash: "SHA-256",
+          salt: new TextEncoder().encode(data.channelId),
+          info: new TextEncoder().encode("vertice-api-request-mac-v1"),
+        },
+        hkdfKey,
+        { name: "HMAC", hash: "SHA-256", length: 256 },
+        false,
+        ["sign"]
+      );
 
       const ttlSec = data.expiresInSeconds ?? 1800;
       activeChannel = {
         channelId: data.channelId,
         aesKey,
+        macKey,
         expiresAtMs: Date.now() + ttlSec * 1000,
       };
       return activeChannel;
@@ -367,6 +396,7 @@ export async function apiRequest<T>(
   const reqId = `vreq-${randomHexNonce(12)}`;
   if (channel) {
     headers["X-Vertice-Request-Id"] = reqId;
+    headers["X-Vertice-Request-MAC"] = await signChannelRequestMac(channel, method, pathOnly, reqId);
   }
   const rawQuery = extractRawQuery(path);
   let wireUrl = path;

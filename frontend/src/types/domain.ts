@@ -580,6 +580,51 @@ export interface ListingSummarySheet {
   };
 }
 
+export interface CashVsFinancingResponse {
+  region: string;
+  sale_mode: string;
+  cash_option: {
+    label_es: string;
+    vehicle_price_eur: number;
+    taxes_and_dgt_eur: number;
+    initial_outlay_eur: number;
+    total_outlay_eur: number;
+    summary_es: string;
+  };
+  financed_option: {
+    label_es: string;
+    down_payment_pct: number;
+    down_payment_eur: number;
+    opening_fee_eur: number;
+    taxes_and_dgt_eur: number;
+    initial_outlay_eur: number;
+    months: number;
+    monthly_installment_eur: number;
+    tin_pct: number;
+    tae_pct: number;
+    total_interest_eur: number;
+    total_outlay_eur: number;
+    summary_es: string;
+  };
+  extra_financing_cost_eur: number;
+  liquidity_preserved_day_one_eur: number;
+  recommendation_es: string;
+}
+
+export interface SellerPriceImpactSimulation {
+  listing_public_id: string;
+  current_price_eur: number;
+  simulated_price_eur: number;
+  delta_eur: number;
+  delta_pct: number;
+  current_market_indicator: MarketPriceIndicator;
+  new_market_indicator: MarketPriceIndicator;
+  buyer_monthly_from_eur: number;
+  qualifies_for_homepage_drop_spotlight: boolean;
+  plain_explanation_es: string;
+}
+
+
 
 
 

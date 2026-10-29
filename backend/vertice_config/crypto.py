@@ -155,6 +155,23 @@ class EncryptedTextField(models.TextField):
 class EncryptedJSONField(EncryptedTextField):
     """Campo ORM que serializa estructuras JSON y las cifra con AES-256-GCM en reposo."""
 
+    def __init__(self, *args, require_aead: bool = False, **kwargs):
+        self.require_aead = require_aead
+        super().__init__(*args, **kwargs)
+
+    def deconstruct(self):
+        name, path, args, kwargs = super().deconstruct()
+        if self.require_aead:
+            kwargs["require_aead"] = True
+        return name, path, args, kwargs
+
+    def _empty_default(self) -> Any:
+        if callable(self.default):
+            return self.default()
+        if self.default is not models.NOT_PROVIDED:
+            return self.default
+        return {}
+
     def get_prep_value(self, value: Any) -> Any:
         if value is None:
             return None
@@ -163,27 +180,29 @@ class EncryptedJSONField(EncryptedTextField):
         serialized = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         return encrypt_field_value(serialized, context=self.crypto_context)
 
-    def _decode_json(self, raw: Any) -> Any:
+    def _decode_json(self, raw: Any, *, from_database: bool = False) -> Any:
         if raw is None or raw == "":
-            return {}
-        if isinstance(raw, (dict, list, int, float, bool)):
+            return self._empty_default()
+        if not from_database and isinstance(raw, (dict, list, int, float, bool)):
             return raw
         text = str(raw)
+        if self.require_aead and from_database and not text.startswith(ENC_PREFIX):
+            return self._empty_default()
         if text.startswith(ENC_PREFIX):
             try:
                 text = decrypt_field_value(text, context=self.crypto_context)
             except Exception:  # noqa: BLE001
-                return {}
+                return self._empty_default()
         try:
             return json.loads(text)
         except Exception:  # noqa: BLE001
-            return {}
+            return self._empty_default()
 
     def from_db_value(self, value: Any, _expression, _connection) -> Any:
-        return self._decode_json(value)
+        return self._decode_json(value, from_database=True)
 
     def to_python(self, value: Any) -> Any:
-        return self._decode_json(value)
+        return self._decode_json(value, from_database=False)
 
 
 # --- Canal Cifrado Efímero ECDH P-256 + HKDF-SHA256 + AES-256-GCM para la API ---
@@ -236,10 +255,20 @@ def perform_server_ecdh_handshake(
         salt=channel_id.encode("utf-8"),
         info=b"vertice-api-channel-v1",
     ).derive(shared_secret)
+    mac_key = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=channel_id.encode("utf-8"),
+        info=b"vertice-api-request-mac-v1",
+    ).derive(shared_secret)
 
     cache.set(
         f"vertice:crypto_channel:{channel_id}",
-        {"k": base64.b64encode(aes_key).decode("ascii"), "fp": client_fingerprint},
+        {
+            "k": base64.b64encode(aes_key).decode("ascii"),
+            "mk": base64.b64encode(mac_key).decode("ascii"),
+            "fp": client_fingerprint,
+        },
         timeout=CHANNEL_TTL_SECONDS,
     )
     return {
@@ -290,6 +319,71 @@ def consume_channel_operation(channel_id: str) -> None:
             status_code=401,
         )
     cache.set(ops_key, current_ops, timeout=CHANNEL_TTL_SECONDS)
+
+
+def verify_channel_request_mac(
+    channel_id: str,
+    *,
+    method: str,
+    path: str,
+    req_id: str,
+    mac_header: str,
+    client_fingerprint: str = "",
+) -> None:
+    """
+    Verifica la Prueba de Posesión criptográfica HMAC-SHA256 por petición (incluso en GET y FormData)
+    derivada del secreto compartido ECDH P-256 y bloquea repeticiones de (channel_id, req_id).
+    """
+    cached_entry = cache.get(f"vertice:crypto_channel:{channel_id}")
+    if not isinstance(cached_entry, dict) or not cached_entry.get("mk"):
+        raise EnvelopeSecurityError(
+            "channel_expired",
+            "El canal cifrado ha expirado o carece de clave de prueba de posesión.",
+            status_code=401,
+        )
+    stored_fp = str(cached_entry.get("fp", ""))
+    if stored_fp and client_fingerprint and not hmac.compare_digest(stored_fp, client_fingerprint):
+        raise EnvelopeSecurityError(
+            "channel_binding_mismatch",
+            "El canal cifrado está vinculado criptográficamente a otro dispositivo u origen.",
+            status_code=401,
+        )
+    if not req_id or not (8 <= len(req_id) <= 64):
+        raise EnvelopeSecurityError(
+            "invalid_request_mac",
+            "Identificador de petición ausente o inválido para verificar la prueba de posesión.",
+            status_code=401,
+        )
+    parts = mac_header.split(".", 1)
+    if len(parts) != 2 or not parts[0].isdigit() or len(parts[1]) != 64:
+        raise EnvelopeSecurityError(
+            "invalid_request_mac",
+            "Formato de firma HMAC-SHA256 de petición inválido.",
+            status_code=401,
+        )
+    ts_int = int(parts[0])
+    if abs(int(time.time()) - ts_int) > REPLAY_WINDOW_SECONDS:
+        raise EnvelopeSecurityError(
+            "invalid_request_mac",
+            "Firma HMAC-SHA256 de petición expirada fuera de la ventana anti-replay.",
+            status_code=401,
+        )
+    mac_key = base64.b64decode(str(cached_entry["mk"]))
+    msg = f"{method.upper()}:{path}:{req_id}:{ts_int}".encode()
+    expected_hex = hmac.new(mac_key, msg, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected_hex, parts[1].lower()):
+        raise EnvelopeSecurityError(
+            "invalid_request_mac",
+            "La prueba de posesión criptográfica de la petición no coincide con el canal activo.",
+            status_code=401,
+        )
+    pop_nonce_key = f"vertice:crypto_pop_nonce:{channel_id}:{req_id}"
+    if not cache.add(pop_nonce_key, "1", timeout=REPLAY_WINDOW_SECONDS + 30):
+        raise EnvelopeSecurityError(
+            "replay_detected",
+            "Petición repetida bloqueada por la protección anti-replay de prueba de posesión.",
+            status_code=401,
+        )
 
 
 def unseal_api_envelope(

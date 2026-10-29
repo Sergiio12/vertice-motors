@@ -166,6 +166,12 @@ class UserSessionSerializer(serializers.ModelSerializer):
 
 
 class RoleDefinitionSerializer(serializers.ModelSerializer):
+    permissions = serializers.ListField(
+        child=serializers.CharField(max_length=80),
+        required=False,
+        default=list,
+    )
+
     class Meta:
         model = RoleDefinition
         fields = [

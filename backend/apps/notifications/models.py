@@ -104,13 +104,13 @@ class OutboxEvent(models.Model):
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
     event_type = models.CharField(max_length=64, db_index=True)
-    recipient = models.CharField(max_length=260)
+    recipient = EncryptedTextField(crypto_context="outbox_recipient")
     payload = EncryptedJSONField(default=dict, crypto_context="outbox_payload")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     max_attempts = models.PositiveSmallIntegerField(default=5)
     next_retry_at = models.DateTimeField(default=timezone.now, db_index=True)
-    last_error = models.CharField(max_length=300, blank=True, default="")
+    last_error = EncryptedTextField(blank=True, default="", crypto_context="outbox_last_error")
     processed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

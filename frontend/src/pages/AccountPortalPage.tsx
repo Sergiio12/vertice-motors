@@ -7,6 +7,7 @@ import { usePlatform } from "../context/PlatformContext";
 import type {
   SellerDashboardSummaryResponse,
   SellerListingQualityScore,
+  SellerPriceImpactSimulation,
   ValuationEstimateResponse,
   VehicleListing,
 } from "../types/domain";
@@ -112,6 +113,10 @@ export const AccountPortalPage: React.FC = () => {
   const [sellerSummary, setSellerSummary] = useState<SellerDashboardSummaryResponse | null>(null);
   const [qualityScores, setQualityScores] = useState<Record<string, SellerListingQualityScore>>({});
   const [loadingQualityId, setLoadingQualityId] = useState<string | null>(null);
+  const [openPriceSimIds, setOpenPriceSimIds] = useState<Record<string, boolean>>({});
+  const [priceSimInputs, setPriceSimInputs] = useState<Record<string, number>>({});
+  const [priceSimResults, setPriceSimResults] = useState<Record<string, SellerPriceImpactSimulation>>({});
+  const [loadingPriceSimId, setLoadingPriceSimId] = useState<string | null>(null);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [mySentInquiries, setMySentInquiries] = useState<InquiryItem[]>([]);
   const [myBookedAppointments, setMyBookedAppointments] = useState<AppointmentItem[]>([]);
@@ -1073,6 +1078,20 @@ export const AccountPortalPage: React.FC = () => {
                     {qualityScores[item.public_id] ? "Ocultar análisis" : "Analizar calidad comercial"}
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentlyOpen = Boolean(openPriceSimIds[item.public_id]);
+                      setOpenPriceSimIds((prev) => ({ ...prev, [item.public_id]: !currentlyOpen }));
+                      if (!currentlyOpen && priceSimInputs[item.public_id] === undefined) {
+                        setPriceSimInputs((prev) => ({ ...prev, [item.public_id]: item.price_eur }));
+                      }
+                    }}
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                  >
+                    {openPriceSimIds[item.public_id] ? "Cerrar simulador de precio" : "Simular cambio de precio"}
+                  </button>
+
                   <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
                     <Upload size={15} aria-hidden="true" />
                     <span>Subir foto</span>
@@ -1236,6 +1255,129 @@ export const AccountPortalPage: React.FC = () => {
                           </ul>
                         </div>
                       </div>
+                    </div>
+                  )}
+
+                  {openPriceSimIds[item.public_id] && (
+                    <div
+                      style={{
+                        flexBasis: "100%",
+                        borderTop: "1px solid var(--vm-border-subtle)",
+                        paddingTop: "14px",
+                        display: "grid",
+                        gap: "12px",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "flex-end" }}>
+                        <div className="vm-field" style={{ minWidth: "220px", marginBottom: 0 }}>
+                          <label htmlFor={`price-sim-${item.public_id}`} className="vm-label">
+                            Nuevo precio a simular (€)
+                          </label>
+                          <input
+                            id={`price-sim-${item.public_id}`}
+                            type="number"
+                            min={500}
+                            className="vm-input vm-mono"
+                            value={priceSimInputs[item.public_id] ?? item.price_eur}
+                            onChange={(e) =>
+                              setPriceSimInputs((prev) => ({
+                                ...prev,
+                                [item.public_id]: Number(e.target.value),
+                              }))
+                            }
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={loadingPriceSimId === item.public_id}
+                          onClick={async () => {
+                            setLoadingPriceSimId(item.public_id);
+                            try {
+                              const sim = await apiRequest<SellerPriceImpactSimulation>(
+                                `/api/v1/seller/listings/${item.public_id}/price-impact/`,
+                                {
+                                  method: "POST",
+                                  body: {
+                                    simulated_price_eur: priceSimInputs[item.public_id] ?? item.price_eur,
+                                  },
+                                }
+                              );
+                              if (sim && typeof sim.simulated_price_eur === "number") {
+                                setPriceSimResults((prev) => ({ ...prev, [item.public_id]: sim }));
+                              }
+                            } catch (err) {
+                              setFeedback({
+                                ok: false,
+                                text:
+                                  err instanceof ApiRequestError
+                                    ? err.message
+                                    : "No se pudo simular el impacto del precio.",
+                              });
+                            } finally {
+                              setLoadingPriceSimId(null);
+                            }
+                          }}
+                          className="vm-btn vm-btn-primary vm-btn-sm"
+                        >
+                          Calcular impacto del precio
+                        </button>
+                      </div>
+
+                      {priceSimResults[item.public_id] && (
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: "var(--vm-radius-md)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                            border: "1px solid var(--vm-border-subtle)",
+                            display: "grid",
+                            gap: "10px",
+                            fontSize: "0.875rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                            <span className="vm-badge vm-badge-accent">
+                              {priceSimResults[item.public_id].new_market_indicator.label}
+                            </span>
+                            <span className="vm-mono" style={{ fontWeight: 600 }}>
+                              Cuota comprador desde {formatPrice(priceSimResults[item.public_id].buyer_monthly_from_eur)}/mes
+                            </span>
+                          </div>
+                          <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+                            {priceSimResults[item.public_id].plain_explanation_es}
+                          </p>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const targetPrice = priceSimResults[item.public_id].simulated_price_eur;
+                                try {
+                                  await apiRequest(`/api/v1/seller/listings/${item.public_id}/`, {
+                                    method: "PATCH",
+                                    body: { price_eur: targetPrice },
+                                  });
+                                  await loadAllPortalData();
+                                  setFeedback({
+                                    ok: true,
+                                    text: `Nuevo precio aplicado correctamente (${formatPrice(targetPrice)}).`,
+                                  });
+                                } catch (err) {
+                                  setFeedback({
+                                    ok: false,
+                                    text:
+                                      err instanceof ApiRequestError
+                                        ? err.message
+                                        : "No se pudo actualizar el precio del anuncio.",
+                                  });
+                                }
+                              }}
+                              className="vm-btn vm-btn-primary vm-btn-sm"
+                            >
+                              Aplicar este nuevo precio
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

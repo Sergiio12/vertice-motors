@@ -1612,6 +1612,156 @@ def build_buyer_plain_summary_sheet(listing: Any) -> dict[str, Any]:
     }
 
 
+def compute_cash_vs_financing_comparison(
+    listing: VehicleListing,
+    *,
+    region: str = "Madrid",
+    down_payment_pct: float = 20.0,
+    months: int = 60,
+) -> dict[str, Any]:
+    """
+    Comparador llave en mano 100 % Backend: Pago al Contado vs. Financiación.
+    Entrega todas las cifras cerradas y explicadas en español cotidiano sin que el navegador sume ni reste nada.
+    """
+    sale_mode = "dealer" if getattr(listing.owner, "seller_type", "") == "dealer" else "private"
+    quote = calculate_vehicle_quote(
+        price_eur=listing.price_eur,
+        region=region or listing.province or "Madrid",
+        sale_mode=sale_mode,
+        down_payment_pct=down_payment_pct,
+        months=months,
+    )
+    tr = quote["transfer"]
+    fin = quote["financing"]
+
+    taxes_and_fees_eur = int(tr["itp_tax_eur"]) + int(tr["dgt_fee_eur"])
+    cash_total_eur = int(tr["total_acquisition_eur"])
+
+    fin_initial_eur = int(fin["down_payment_eur"]) + int(fin["opening_fee_eur"]) + taxes_and_fees_eur
+    fin_total_eur = int(fin["down_payment_eur"]) + int(fin["total_owed_eur"]) + taxes_and_fees_eur
+    extra_cost_eur = max(0, fin_total_eur - cash_total_eur)
+    liquidity_preserved_eur = max(0, cash_total_eur - fin_initial_eur)
+
+    extra_fmt = f"{extra_cost_eur:,} €".replace(",", ".")
+    liq_fmt = f"{liquidity_preserved_eur:,} €".replace(",", ".")
+    monthly_fmt = f"{int(fin['monthly_installment_eur']):,} €/mes".replace(",", ".")
+
+    recommendation_es = (
+        f"Pagando al contado ahorras {extra_fmt} en intereses y comisión de apertura. "
+        f"Financiando a {int(fin['months'])} meses conservas {liq_fmt} de liquidez el primer día "
+        f"a cambio de una cuota orientativa de {monthly_fmt}."
+    )
+
+    return {
+        "region": tr["region"],
+        "sale_mode": sale_mode,
+        "cash_option": {
+            "label_es": "Pago al contado llave en mano",
+            "vehicle_price_eur": int(listing.price_eur),
+            "taxes_and_dgt_eur": taxes_and_fees_eur,
+            "initial_outlay_eur": cash_total_eur,
+            "total_outlay_eur": cash_total_eur,
+            "summary_es": "Un único pago inicial con cambio de nombre incluido, sin intereses ni comisiones.",
+        },
+        "financed_option": {
+            "label_es": f"Financiado en {int(fin['months'])} meses llave en mano",
+            "down_payment_pct": float(fin["down_payment_pct"]),
+            "down_payment_eur": int(fin["down_payment_eur"]),
+            "opening_fee_eur": int(fin["opening_fee_eur"]),
+            "taxes_and_dgt_eur": taxes_and_fees_eur,
+            "initial_outlay_eur": fin_initial_eur,
+            "months": int(fin["months"]),
+            "monthly_installment_eur": int(fin["monthly_installment_eur"]),
+            "tin_pct": float(fin["tin_pct"]),
+            "tae_pct": float(fin["tae_pct"]),
+            "total_interest_eur": int(fin["total_interest_eur"]),
+            "total_outlay_eur": fin_total_eur,
+            "summary_es": f"Entrada más trámites iniciales y {int(fin['months'])} cuotas fijas orientativas.",
+        },
+        "extra_financing_cost_eur": extra_cost_eur,
+        "liquidity_preserved_day_one_eur": liquidity_preserved_eur,
+        "recommendation_es": recommendation_es,
+    }
+
+
+def compute_seller_price_impact_simulation(
+    listing: VehicleListing,
+    *,
+    simulated_price_eur: int,
+) -> dict[str, Any]:
+    """
+    Simulador 100 % Backend de impacto comercial al modificar el precio de un anuncio propio:
+    calcula etiqueta de mercado resultante, nueva cuota mensual visible para compradores
+    y elegibilidad automática en 'Oportunidades con rebaja reciente de precio' de portada.
+    """
+    clean_sim = max(500, min(2_500_000, int(simulated_price_eur)))
+    current_price = int(listing.price_eur)
+    delta_eur = clean_sim - current_price
+    delta_pct = float(
+        (
+            (Decimal(str(delta_eur)) / Decimal(str(max(1, current_price)))) * Decimal("100")
+        ).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    )
+
+    current_ind = compute_market_price_indicator(
+        category_slug=listing.category.slug,
+        power_cv=listing.power_cv,
+        year=listing.year,
+        mileage_km=listing.mileage_km,
+        fuel_type=listing.fuel_type,
+        transmission=listing.transmission,
+        price_eur=current_price,
+    )
+    new_ind = compute_market_price_indicator(
+        category_slug=listing.category.slug,
+        power_cv=listing.power_cv,
+        year=listing.year,
+        mileage_km=listing.mileage_km,
+        fuel_type=listing.fuel_type,
+        transmission=listing.transmission,
+        price_eur=clean_sim,
+    )
+    new_monthly = compute_quick_monthly_from_eur(clean_sim)
+    qualifies_drop = bool(listing.status == "published" and delta_eur < 0)
+
+    abs_delta_fmt = f"{abs(delta_eur):,} €".replace(",", ".")
+    monthly_fmt = f"{new_monthly:,} €/mes".replace(",", ".")
+    if delta_eur < 0:
+        spotlight_msg = (
+            " Además, al tratarse de un vehículo publicado, destacará automáticamente en la portada dentro de «Oportunidades con rebaja reciente»."
+            if qualifies_drop
+            else ""
+        )
+        explanation_es = (
+            f"Con una rebaja de {abs_delta_fmt} ({str(delta_pct).replace('.', ',')} %), tu vehículo mostrará la etiqueta "
+            f"«{new_ind['label']}» y una cuota orientativa desde {monthly_fmt}.{spotlight_msg}"
+        )
+    elif delta_eur > 0:
+        explanation_es = (
+            f"Con un ajuste al alza de {abs_delta_fmt} (+{str(delta_pct).replace('.', ',')} %), tu vehículo pasará a situarse como "
+            f"«{new_ind['label']}» con cuota orientativa desde {monthly_fmt}."
+        )
+    else:
+        explanation_es = (
+            f"Manteniendo el precio actual, tu vehículo conserva la valoración «{new_ind['label']}» "
+            f"y una cuota orientativa desde {monthly_fmt}."
+        )
+
+    return {
+        "listing_public_id": str(listing.public_id),
+        "current_price_eur": current_price,
+        "simulated_price_eur": clean_sim,
+        "delta_eur": delta_eur,
+        "delta_pct": delta_pct,
+        "current_market_indicator": current_ind,
+        "new_market_indicator": new_ind,
+        "buyer_monthly_from_eur": int(new_monthly),
+        "qualifies_for_homepage_drop_spotlight": qualifies_drop,
+        "plain_explanation_es": explanation_es,
+    }
+
+
+
 
 
 

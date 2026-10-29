@@ -23,6 +23,7 @@ from vertice_config.crypto import (
     seal_api_envelope,
     unseal_api_envelope,
     unseal_encrypted_query_string,
+    verify_channel_request_mac,
 )
 
 FORBIDDEN_OBJECT_KEYS = {
@@ -113,6 +114,26 @@ class ApiPerimeterAndCryptoMiddleware:
         if channel_id and path not in EXEMPT_FROM_MANDATORY_CHANNEL:
             try:
                 get_channel_aes_key(channel_id, client_fingerprint=client_fp)
+                req_mac_hdr = str(request.headers.get("X-Vertice-Request-MAC", "")).strip()
+                if req_mac_hdr:
+                    verify_channel_request_mac(
+                        channel_id,
+                        method=request.method,
+                        path=path,
+                        req_id=clean_req_id,
+                        mac_header=req_mac_hdr,
+                        client_fingerprint=client_fp,
+                    )
+                elif bool(getattr(settings, "API_REQUIRE_PROOF_OF_POSSESSION", False)):
+                    return JsonResponse(
+                        {
+                            "error": {
+                                "code": "proof_of_possession_required",
+                                "message": "Esta API exige prueba de posesión criptográfica HMAC-SHA256 en X-Vertice-Request-MAC.",
+                            }
+                        },
+                        status=401,
+                    )
                 consume_channel_operation(channel_id)
             except EnvelopeSecurityError as exc:
                 return JsonResponse(

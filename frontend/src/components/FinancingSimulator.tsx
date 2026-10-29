@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import type {
+  CashVsFinancingResponse,
   FinancingScenariosResponse,
   FinancingTermScenario,
   ServerVehicleQuoteResponse,
@@ -23,6 +24,8 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
   const [loading, setLoading] = useState<boolean>(false);
   const [scenarios, setScenarios] = useState<FinancingTermScenario[] | null>(null);
   const [loadingScenarios, setLoadingScenarios] = useState<boolean>(false);
+  const [cashVsFin, setCashVsFin] = useState<CashVsFinancingResponse | null>(null);
+  const [loadingCashVsFin, setLoadingCashVsFin] = useState<boolean>(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -160,33 +163,140 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
         </p>
       )}
 
-      <div style={{ marginTop: "14px" }}>
-        <button
-          type="button"
-          disabled={loadingScenarios}
-          onClick={async () => {
-            if (scenarios) {
-              setScenarios(null);
-              return;
-            }
-            setLoadingScenarios(true);
-            try {
-              const res = await apiRequest<FinancingScenariosResponse>(
-                `/api/v1/catalog/listings/${slug}/financing-scenarios/?down_payment_pct=${downPaymentPct}`
-              );
-              setScenarios(Array.isArray(res.scenarios) ? res.scenarios : null);
-            } catch {
-              setScenarios(null);
-            } finally {
-              setLoadingScenarios(false);
-            }
-          }}
-          className="vm-btn vm-btn-secondary vm-btn-sm"
-        >
-          {scenarios
-            ? "Ocultar comparativa de plazos"
-            : "Comparar plazos de un vistazo (36, 60 y 84 meses)"}
-        </button>
+      <div style={{ marginTop: "14px", display: "grid", gap: "12px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <button
+            type="button"
+            disabled={loadingScenarios}
+            onClick={async () => {
+              if (scenarios) {
+                setScenarios(null);
+                return;
+              }
+              setLoadingScenarios(true);
+              try {
+                const res = await apiRequest<FinancingScenariosResponse>(
+                  `/api/v1/catalog/listings/${slug}/financing-scenarios/?down_payment_pct=${downPaymentPct}`
+                );
+                setScenarios(Array.isArray(res.scenarios) ? res.scenarios : null);
+              } catch {
+                setScenarios(null);
+              } finally {
+                setLoadingScenarios(false);
+              }
+            }}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+          >
+            {scenarios
+              ? "Ocultar comparativa de plazos"
+              : "Comparar plazos de un vistazo (36, 60 y 84 meses)"}
+          </button>
+
+          <button
+            type="button"
+            disabled={loadingCashVsFin}
+            onClick={async () => {
+              if (cashVsFin) {
+                setCashVsFin(null);
+                return;
+              }
+              setLoadingCashVsFin(true);
+              try {
+                const res = await apiRequest<CashVsFinancingResponse>(
+                  `/api/v1/catalog/listings/${slug}/cash-vs-financing/`,
+                  {
+                    method: "POST",
+                    body: {
+                      down_payment_pct: downPaymentPct,
+                      months,
+                    },
+                  }
+                );
+                if (res && res.cash_option && res.financed_option) {
+                  setCashVsFin(res);
+                }
+              } catch {
+                setCashVsFin(null);
+              } finally {
+                setLoadingCashVsFin(false);
+              }
+            }}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+          >
+            {cashVsFin
+              ? "Ocultar diferencia contado vs. financiado"
+              : "¿Al contado o financiado? Ver diferencia real"}
+          </button>
+        </div>
+
+        {cashVsFin && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "12px",
+            }}
+          >
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                gap: "12px",
+              }}
+            >
+              <div
+                style={{
+                  padding: "12px",
+                  borderRadius: "var(--vm-radius-md)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "6px",
+                }}
+              >
+                <strong>{cashVsFin.cash_option.label_es}</strong>
+                <div className="vm-mono" style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                  {formatPrice(cashVsFin.cash_option.total_outlay_eur)}
+                </div>
+                <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                  Vehículo ({formatPrice(cashVsFin.cash_option.vehicle_price_eur)}) + impuestos y DGT (
+                  {formatPrice(cashVsFin.cash_option.taxes_and_dgt_eur)})
+                </div>
+                <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                  {cashVsFin.cash_option.summary_es}
+                </p>
+              </div>
+
+              <div
+                style={{
+                  padding: "12px",
+                  borderRadius: "var(--vm-radius-md)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "6px",
+                }}
+              >
+                <strong>{cashVsFin.financed_option.label_es}</strong>
+                <div className="vm-mono" style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                  {formatPrice(cashVsFin.financed_option.total_outlay_eur)}
+                </div>
+                <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                  Primer día: {formatPrice(cashVsFin.financed_option.initial_outlay_eur)} · Cuota:{" "}
+                  {formatPrice(cashVsFin.financed_option.monthly_installment_eur)}/mes
+                </div>
+                <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                  {cashVsFin.financed_option.summary_es}
+                </p>
+              </div>
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.875rem", fontWeight: 600, color: "var(--vm-text-primary)" }}>
+              {cashVsFin.recommendation_es}
+            </p>
+          </div>
+        )}
 
         {scenarios && scenarios.length > 0 && (
           <div

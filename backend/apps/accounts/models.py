@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.accounts.permissions_catalog import ALL_PERMISSIONS, DEFAULT_ROLE_DEFINITIONS
-from vertice_config.crypto import EncryptedTextField
+from vertice_config.crypto import EncryptedJSONField, EncryptedTextField
 
 
 class RoleDefinition(models.Model):
@@ -23,7 +23,12 @@ class RoleDefinition(models.Model):
     hierarchy_level = models.PositiveSmallIntegerField(default=15)
     is_system = models.BooleanField(default=False)
     requires_mfa = models.BooleanField(default=False)
-    permissions = models.JSONField(default=list, blank=True)
+    permissions = EncryptedJSONField(
+        default=list,
+        blank=True,
+        require_aead=True,
+        crypto_context="role_permissions",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -81,7 +86,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     dealer_schedule = models.CharField(max_length=160, blank=True, default="")
 
     role_slug = models.SlugField(max_length=48, default="buyer", db_index=True)
-    custom_permissions = models.JSONField(default=list, blank=True)
+    custom_permissions = EncryptedJSONField(
+        default=list,
+        blank=True,
+        require_aead=True,
+        crypto_context="user_custom_permissions",
+    )
 
     account_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active", db_index=True)
     email_verified = models.BooleanField(default=False)
