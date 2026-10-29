@@ -115,7 +115,12 @@ class ApiPerimeterAndCryptoMiddleware:
                     status=exc.status_code,
                 )
 
-        if getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False) and path not in EXEMPT_FROM_MANDATORY_CHANNEL:
+        strict_channel_mode = (
+            bool(getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False))
+            and path not in EXEMPT_FROM_MANDATORY_CHANNEL
+        )
+
+        if strict_channel_mode:
             if not channel_id:
                 return JsonResponse(
                     {
@@ -160,6 +165,17 @@ class ApiPerimeterAndCryptoMiddleware:
                     status=413,
                 )
 
+            if strict_channel_mode and raw_body and not is_encrypted_req:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "plaintext_body_forbidden",
+                            "message": "El cuerpo de la petición debe viajar sellado con AES-256-GCM (X-Vertice-Encrypted: 1).",
+                        }
+                    },
+                    status=426,
+                )
+
             if is_encrypted_req:
                 try:
                     decrypted = unseal_api_envelope(
@@ -195,8 +211,9 @@ class ApiPerimeterAndCryptoMiddleware:
         response = self.get_response(request)
 
         resp_ct = str(response.get("Content-Type", "")).lower()
+        should_seal_resp = wants_encrypted_resp or (strict_channel_mode and response.status_code < 400)
         if (
-            wants_encrypted_resp
+            should_seal_resp
             and channel_id
             and "application/json" in resp_ct
             and response.status_code != 204

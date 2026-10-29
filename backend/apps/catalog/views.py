@@ -2099,6 +2099,35 @@ class PublicVehicleAdvisorView(APIView):
         )
 
 
+class PublicListingInspectionGuideView(APIView):
+    """Guía práctica 100 % Backend de puntos mecánicos a revisar y preguntas en 1 clic para el comprador."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        from apps.catalog.calculators import build_vehicle_inspection_guide
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand"),
+            slug=slug,
+            status="published",
+        )
+        return Response(build_vehicle_inspection_guide(listing), status=status.HTTP_200_OK)
+
+
+class PublicListingAvailableSlotsView(APIView):
+    """Próximos huecos libres reales 100 % Backend para reservar visita o prueba sin solapamientos."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        from apps.catalog.calculators import compute_available_appointment_slots
+
+        listing = get_object_or_404(VehicleListing, slug=slug, status="published")
+        return Response({"slots": compute_available_appointment_slots(listing)}, status=status.HTTP_200_OK)
+
+
+
 
 
 

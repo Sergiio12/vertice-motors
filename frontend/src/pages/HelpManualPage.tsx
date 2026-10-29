@@ -68,9 +68,9 @@ const MANUAL_TOPICS: ManualTopic[] = [
     summary:
       "Habla directamente con el anunciante o solicita día y hora para ver el vehículo sin llamadas invasivas.",
     steps: [
-      "Abre la ficha del vehículo que te interese pulsando sobre su fotografía o título.",
-      "Para escribir una consulta, rellena tu nombre, correo y pregunta en el recuadro de contacto derecho y pulsa «Enviar consulta».",
-      "Si prefieres verlo, pulsa «Reservar cita o prueba», elige entre visita en exposición, prueba en carretera o videollamada en directo, selecciona fecha y hora y confirma.",
+      "Abre la ficha del vehículo que te interese y pulsa «Qué revisar en este vehículo antes de comprar» para leer una guía sencilla adaptada a si es eléctrico, híbrido, gasolina, diésel o motocicleta.",
+      "Para escribir una consulta sin dudar qué preguntar, pulsa cualquiera de las «Preguntas rápidas sugeridas» sobre el recuadro de mensaje (se escribe sola) y envía.",
+      "Si prefieres verlo, pulsa «Reservar cita o prueba», elige con un clic uno de los «Próximos horarios libres recomendados» que el sistema comprueba automáticamente y confirma.",
       "En «Mi cuenta → Mis consultas y citas» puedes leer en cualquier momento las respuestas de los vendedores y, si no puedes acudir a una reserva, pulsar «Cancelar mi cita» para liberar el horario.",
     ],
     ctaLabel: "Ver concesionarios verificados",

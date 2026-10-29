@@ -5,10 +5,13 @@ El frontend jamás realiza operaciones financieras, tributarias ni de ranking co
 from __future__ import annotations
 
 import unicodedata
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.catalog.models import VehicleListing
 from apps.platform_config.services import get_published_section
@@ -1077,6 +1080,186 @@ def recommend_vehicles_for_buyer(
             for item in selected
         ],
     }
+
+
+def build_vehicle_inspection_guide(listing: Any) -> dict[str, Any]:
+    """
+    Genera 100 % en servidor una guía en lenguaje llano de puntos clave a revisar antes de comprar
+    y preguntas sugeridas en 1 clic adaptadas a la motorización, categoría, edad y kilometraje del vehículo.
+    """
+    fuel_norm = str(getattr(listing, "fuel_type", "") or "").lower()
+    cat_slug = str(getattr(getattr(listing, "category", None), "slug", "") or "").lower()
+    trans_norm = str(getattr(listing, "transmission", "") or "").lower()
+    km = int(getattr(listing, "mileage_km", 0) or 0)
+    year = int(getattr(listing, "year", 2024) or 2024)
+    current_year = timezone.now().year
+    age_years = max(0, current_year - year)
+
+    points: list[dict[str, str]] = [
+        {
+            "area": "Documentación e historial",
+            "what_to_look_for_es": "Comprobar que el número de bastidor coincide con el permiso de circulación y solicitar informe actualizado de la DGT libre de cargas.",
+            "why_it_matters_es": "Evita sorpresas con reservas de dominio, embargos o lecturas de kilómetros incoherentes.",
+        }
+    ]
+    questions: list[str] = [
+        "¿Dispone del historial de revisiones sellado o facturas de mantenimiento al día?",
+    ]
+
+    if "electric" in fuel_norm or "eléctric" in fuel_norm:
+        summary = "Vehículo 100 % eléctrico: el elemento más importante es la salud real de la batería de tracción y los cables de recarga."
+        points.append(
+            {
+                "area": "Salud de la batería y recarga",
+                "what_to_look_for_es": "Solicitar certificado reciente del estado de salud de la batería (SoH) y verificar que incluye cable doméstico y cable Tipo 2.",
+                "why_it_matters_es": "Determina la autonomía real diaria y ahorra el coste de adquirir cables adicionales.",
+            }
+        )
+        questions.append("¿Cuenta con certificado reciente de salud de la batería (SoH) y se entregan ambos cables de carga?")
+    elif "enchufable" in fuel_norm or "hibrid" in fuel_norm or "híbrid" in fuel_norm:
+        summary = "Vehículo híbrido: conviene comprobar tanto el sistema eléctrico de apoyo como el mantenimiento periódico del motor térmico."
+        points.append(
+            {
+                "area": "Sistema híbrido y batería auxiliar",
+                "what_to_look_for_es": "Verificar transición suave entre modo eléctrico y motor térmico sin tirones ni avisos en el cuadro.",
+                "why_it_matters_es": "Asegura el ahorro real de consumo en ciudad y la garantía del sistema híbrido.",
+            }
+        )
+        questions.append("¿Se ha realizado el chequeo anual del sistema híbrido y la batería en servicio especializado?")
+    elif "diesel" in fuel_norm or "diésel" in fuel_norm:
+        summary = "Motor diésel ideal para largos recorridos: conviene verificar sistemas anticontaminación y arranque en frío."
+        points.append(
+            {
+                "area": "Filtro de partículas y AdBlue",
+                "what_to_look_for_es": "Arrancar en frío comprobando ausencia de humos anómalos o testigos del sistema de emisiones.",
+                "why_it_matters_es": "Un uso exclusivamente urbano puede saturar el filtro de partículas si no se ha mantenido bien.",
+            }
+        )
+        questions.append("¿Qué tipo de trayectos ha hecho habitualmente (carretera o ciudad) y cómo está el sistema AdBlue/filtro de partículas?")
+    else:
+        summary = "Motor de gasolina: revisión sencilla centrada en regularidad de cambios de aceite, bujías y suavidad de marcha."
+        points.append(
+            {
+                "area": "Arranque en frío y refrigeración",
+                "what_to_look_for_es": "Escuchar el ralentí en frío durante el primer minuto y revisar que el nivel de refrigerante esté limpio.",
+                "why_it_matters_es": "Confirma un trato cuidadoso y ausencia de fugas térmicas.",
+            }
+        )
+
+    if cat_slug == "motos":
+        points.append(
+            {
+                "area": "Kit de arrastre, horquilla y neumáticos",
+                "what_to_look_for_es": "Revisar tensión y desgaste de cadena/corona, ausencia de aceite en barras de horquilla y fecha de fabricación de neumáticos.",
+                "why_it_matters_es": "En motocicleta el estado de suspensión y neumáticos es clave para tu seguridad inmediata.",
+            }
+        )
+        questions.append("¿Cuándo se cambiaron por última vez neumáticos y kit de transmisión, y ha tenido alguna caída en parado?")
+    else:
+        if "auto" in trans_norm:
+            points.append(
+                {
+                    "area": "Caja de cambios automática",
+                    "what_to_look_for_es": "Comprobar que los cambios en maniobra (D a R) y en marcha entran con total suavidad sin tirones.",
+                    "why_it_matters_es": "En cajas automáticas el cambio de aceite ATF según kilometraje prolonga muchos años su vida útil.",
+                }
+            )
+            if km >= 60000:
+                questions.append("¿Se ha realizado ya el mantenimiento de aceite de la caja de cambios automática?")
+        else:
+            points.append(
+                {
+                    "area": "Embrague y selector manual",
+                    "what_to_look_for_es": "Comprobar que el pedal de embrague tiene tacto progresivo y no patina al acelerar en marchas largas.",
+                    "why_it_matters_es": "Permite anticipar el desgaste natural por uso urbano.",
+                }
+            )
+
+    if km >= 80000 and "electric" not in fuel_norm and "eléctric" not in fuel_norm:
+        points.append(
+            {
+                "area": "Distribución y elementos de desgaste",
+                "what_to_look_for_es": "Confirmar si lleva cadena o correa de distribución y, en su caso, factura de sustitución.",
+                "why_it_matters_es": "A partir de este kilometraje es el mantenimiento preventivo más relevante en motores térmicos.",
+            }
+        )
+        questions.append("Por kilometraje, ¿lleva cadena o ya tiene hecha la sustitución del kit de distribución?")
+    else:
+        points.append(
+            {
+                "area": "Neumáticos, frenos y carrocería",
+                "what_to_look_for_es": "Revisar dibujo uniforme en las ruedas (descarta desalineado) y ajuste simétrico de puertas y paragolpes.",
+                "why_it_matters_es": "Un desgaste regular indica buena geometría de dirección y ausencia de golpes estructurales.",
+            }
+        )
+
+    if age_years >= 4:
+        questions.append("¿Hasta qué fecha tiene la ITV en vigor y pasó la última inspección sin defectos?")
+    else:
+        questions.append("¿Dispone todavía de garantía oficial del fabricante o garantía profesional ampliable?")
+
+    questions.append("¿Podríamos agendar una prueba o revisión previa en taller antes de cerrar la operación?")
+
+    return {
+        "vehicle_slug": listing.slug,
+        "vehicle_title": listing.title,
+        "powertrain_summary_es": summary,
+        "inspection_points": points,
+        "suggested_questions_es": questions[:4],
+    }
+
+
+def compute_available_appointment_slots(listing: Any, *, count: int = 6) -> list[dict[str, str]]:
+    """
+    Calcula 100 % en servidor los próximos huecos libres (mañana 11:00 y tarde 17:30 en Europe/Madrid),
+    excluyendo domingos y cualquier tramo con cita pendiente/confirmada en ±60 minutos.
+    """
+    from apps.catalog.models import ViewingAppointment
+
+    tz = ZoneInfo("Europe/Madrid")
+    now_local = timezone.now().astimezone(tz)
+    existing = list(
+        ViewingAppointment.objects.filter(
+            listing=listing,
+            status__in=["pending", "confirmed"],
+            scheduled_for__gte=timezone.now() - timedelta(hours=2),
+        ).values_list("scheduled_for", flat=True)
+    )
+
+    weekday_names = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+    candidate_hours = [(11, 0), (17, 30)]
+    slots: list[dict[str, str]] = []
+    day_offset = 1
+    target_count = max(2, min(10, int(count or 6)))
+
+    while len(slots) < target_count and day_offset <= 21:
+        day_date = (now_local + timedelta(days=day_offset)).date()
+        if day_date.weekday() != 6:  # Excluir domingos
+            for hh, mm in candidate_hours:
+                slot_dt = datetime(
+                    day_date.year,
+                    day_date.month,
+                    day_date.day,
+                    hh,
+                    mm,
+                    tzinfo=tz,
+                )
+                if slot_dt <= now_local + timedelta(hours=2):
+                    continue
+                conflict = any(abs((slot_dt - booked).total_seconds()) < 3600 for booked in existing)
+                if not conflict:
+                    slots.append(
+                        {
+                            "datetime_local": slot_dt.strftime("%Y-%m-%dT%H:%M"),
+                            "label_es": f"{weekday_names[day_date.weekday()]} {day_date:%d/%m} · {hh:02d}:{mm:02d}",
+                        }
+                    )
+                    if len(slots) >= target_count:
+                        break
+        day_offset += 1
+
+    return slots
+
 
 
 

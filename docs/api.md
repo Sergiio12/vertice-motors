@@ -65,6 +65,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/auth/sessions/revoke-others/` | Autenticado | Cierra todas las sesiones del usuario salvo la actual. |
 | `POST /api/v1/auth/account/delete/` | Autenticado + Reautenticación | Baja lógica auditada, anonimización de credenciales, retirada de anuncios y revocación total de sesiones. |
 | `GET /api/v1/auth/gdpr/export/` | Autenticado + Reautenticación | Archivo JSON estructurado de acceso y portabilidad RGPD (Art. 15 y 20), auditado y libre de secretos internos. |
+| `GET /api/v1/catalog/listings/<slug>/inspection-guide/` | Público | Guía personalizada 100 % Backend de puntos mecánicos a revisar en persona y preguntas rápidas sugeridas en 1 clic según motorización, categoría, edad y kilometraje. |
+| `GET /api/v1/catalog/listings/<slug>/available-slots/` | Público | Generador 100 % Backend de próximos tramos horarios libres reales en `Europe/Madrid`, excluyendo domingos y citas pendientes o confirmadas. |
 | `GET /api/v1/inquiries/mine/` | Autenticado | Bandeja personal del comprador con las consultas enviadas y las respuestas descifradas de cada vendedor (`status_label` en español llano), estrictamente aislada por usuario. |
 | `GET /api/v1/appointments/mine/` · `POST /api/v1/appointments/mine/<uuid>/cancel/` · `GET /api/v1/seller/appointments/` · `PATCH /api/v1/seller/appointments/<uuid>/` | Autenticado | Consulta y cancelación autoservicio de citas propias (liberando tramo horario y notificando al vendedor) y confirmación/gestión por el vendedor propietario. |
 | `GET/POST /api/v1/favorites/` · `DELETE /api/v1/favorites/<public_id>/` | `marketplace.favorite_listings` | Gestión de vehículos favoritos del usuario. |

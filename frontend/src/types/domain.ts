@@ -513,5 +513,23 @@ export interface TradeInUpgradeQuoteResponse {
   summary_es: string;
 }
 
+export interface VehicleInspectionGuideResponse {
+  vehicle_slug: string;
+  vehicle_title: string;
+  powertrain_summary_es: string;
+  inspection_points: {
+    area: string;
+    what_to_look_for_es: string;
+    why_it_matters_es: string;
+  }[];
+  suggested_questions_es: string[];
+}
+
+export interface AvailableAppointmentSlot {
+  datetime_local: string;
+  label_es: string;
+}
+
+
 
 

@@ -4,6 +4,8 @@ from apps.audit.models import AuditLog
 
 
 class AuditLogSerializer(serializers.ModelSerializer):
+    metadata = serializers.JSONField(read_only=True)
+
     class Meta:
         model = AuditLog
         fields = [

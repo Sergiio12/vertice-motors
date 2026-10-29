@@ -10,8 +10,10 @@ import { FinancingSimulator } from "../components/FinancingSimulator";
 import { VehicleCard } from "../components/VehicleCard";
 import type {
   AnnualOwnershipCostResponse,
+  AvailableAppointmentSlot,
   SafePurchaseDossierResponse,
   TradeInUpgradeQuoteResponse,
+  VehicleInspectionGuideResponse,
   VehicleListing,
 } from "../types/domain";
 
@@ -77,6 +79,11 @@ export const VehicleDetailPage: React.FC = () => {
   // Alternativas similares recomendadas por el servidor
   const [similarVehicles, setSimilarVehicles] = useState<VehicleListing[]>([]);
 
+  // Guía mecánica personalizada y huecos libres de cita (100 % Backend)
+  const [inspectionGuide, setInspectionGuide] = useState<VehicleInspectionGuideResponse | null>(null);
+  const [showInspectionGuide, setShowInspectionGuide] = useState(false);
+  const [availableSlots, setAvailableSlots] = useState<AvailableAppointmentSlot[]>([]);
+
   useEffect(() => {
     if (user) {
       setSenderName((prev) => prev || user.full_name);
@@ -96,12 +103,21 @@ export const VehicleDetailPage: React.FC = () => {
         setVehicle(res);
         setActiveImage(res.images?.[0]?.image_url || res.primary_image);
         try {
-          const simRes = await apiRequest<{ results?: VehicleListing[] }>(
-            `/api/v1/catalog/listings/${slug}/similar/`
-          );
+          const [simRes, guideRes] = await Promise.all([
+            apiRequest<{ results?: VehicleListing[] }>(`/api/v1/catalog/listings/${slug}/similar/`),
+            res.status === "published"
+              ? apiRequest<VehicleInspectionGuideResponse>(`/api/v1/catalog/listings/${slug}/inspection-guide/`)
+              : Promise.resolve(null),
+          ]);
           setSimilarVehicles(simRes.results ?? []);
+          if (guideRes && Array.isArray(guideRes.inspection_points)) {
+            setInspectionGuide(guideRes);
+          } else {
+            setInspectionGuide(null);
+          }
         } catch {
           setSimilarVehicles([]);
+          setInspectionGuide(null);
         }
       } catch {
         setNotFound(true);
@@ -953,6 +969,41 @@ export const VehicleDetailPage: React.FC = () => {
                 </ol>
               </div>
             )}
+
+            {inspectionGuide && inspectionGuide.inspection_points.length > 0 && (
+              <div style={{ marginTop: "8px" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowInspectionGuide((v) => !v)}
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  style={{ width: "100%" }}
+                >
+                  <ShieldCheck size={16} aria-hidden="true" />
+                  <span>
+                    {showInspectionGuide
+                      ? "Ocultar puntos a revisar"
+                      : "Qué revisar en este vehículo antes de comprar"}
+                  </span>
+                </button>
+
+                {showInspectionGuide && (
+                  <div
+                    className="vm-alert"
+                    style={{ marginTop: "10px", display: "grid", gap: "10px", fontSize: "0.86rem" }}
+                  >
+                    <p style={{ margin: 0, fontWeight: 600 }}>{inspectionGuide.powertrain_summary_es}</p>
+                    <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "8px" }}>
+                      {inspectionGuide.inspection_points.map((pt) => (
+                        <li key={pt.area}>
+                          <strong>{pt.area}:</strong> {pt.what_to_look_for_es}{" "}
+                          <span style={{ color: "var(--vm-text-secondary)" }}>({pt.why_it_matters_es})</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <hr className="vm-divider" />
@@ -1045,6 +1096,30 @@ export const VehicleDetailPage: React.FC = () => {
                 <label htmlFor="c-message" className="vm-label">
                   Mensaje
                 </label>
+                {inspectionGuide &&
+                  Array.isArray(inspectionGuide.suggested_questions_es) &&
+                  inspectionGuide.suggested_questions_es.length > 0 && (
+                    <div style={{ display: "grid", gap: "6px", marginBottom: "8px" }}>
+                      <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                        Preguntas rápidas sugeridas (pulsa una para escribirla automáticamente):
+                      </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {inspectionGuide.suggested_questions_es.map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            style={{ fontSize: "0.78rem", textAlign: "left" }}
+                            onClick={() =>
+                              setMessage((prev) => (prev.trim() ? `${prev.trim()}\n${q}` : q))
+                            }
+                          >
+                            {q}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 <textarea
                   id="c-message"
                   required
@@ -1067,7 +1142,20 @@ export const VehicleDetailPage: React.FC = () => {
             <div style={{ marginTop: "18px", paddingTop: "16px", borderTop: "1px solid var(--vm-border-subtle)" }}>
               <button
                 type="button"
-                onClick={() => setShowApptForm((v) => !v)}
+                onClick={async () => {
+                  const nextOpen = !showApptForm;
+                  setShowApptForm(nextOpen);
+                  if (nextOpen && availableSlots.length === 0) {
+                    try {
+                      const slotRes = await apiRequest<{ slots?: AvailableAppointmentSlot[] }>(
+                        `/api/v1/catalog/listings/${vehicle.slug}/available-slots/`
+                      );
+                      setAvailableSlots(Array.isArray(slotRes.slots) ? slotRes.slots : []);
+                    } catch {
+                      setAvailableSlots([]);
+                    }
+                  }
+                }}
                 className="vm-btn vm-btn-secondary vm-btn-sm"
                 style={{ width: "100%" }}
               >
@@ -1101,6 +1189,28 @@ export const VehicleDetailPage: React.FC = () => {
                       <option value="videollamada">Inspección guiada por videollamada</option>
                     </select>
                   </div>
+
+                  {availableSlots.length > 0 && (
+                    <div style={{ display: "grid", gap: "6px" }}>
+                      <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                        Próximos horarios libres recomendados (pulsa uno para elegirlo):
+                      </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {availableSlots.map((slot) => (
+                          <button
+                            key={slot.datetime_local}
+                            type="button"
+                            className={`vm-btn vm-btn-sm ${
+                              apptDate === slot.datetime_local ? "vm-btn-primary" : "vm-btn-secondary"
+                            }`}
+                            onClick={() => setApptDate(slot.datetime_local)}
+                          >
+                            {slot.label_es}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="vm-field">
                     <label htmlFor="appt-date" className="vm-label">

@@ -273,6 +273,10 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Cada vez que un vendedor baja el precio de un vehículo publicado, el sistema registra de forma transparente el precio anterior y el ahorro logrado, destacando automáticamente las mejores bajadas recientes en la portada.
 - **«Soy vendedor: ¿dónde veo de un vistazo cómo van mis anuncios?»**
   En **Mi cuenta → Mis anuncios** tienes en la parte superior tu **Resumen comercial de actividad** con el valor total de tus vehículos publicados, cuántas personas los han guardado en favoritos, cuántas consultas o citas tienes pendientes de contestar y consejos prácticos para vender antes.
+- **«No entiendo de mecánica: ¿cómo sé qué debo mirar o preguntar cuando voy a ver un coche o una moto?»**
+  Dentro de la ficha de cualquier vehículo publicado pulsa **«Qué revisar en este vehículo antes de comprar»**. Nuestro servidor analiza si es eléctrico, híbrido, diésel, gasolina o motocicleta, además de sus kilómetros y antigüedad, y te explica en palabras sencillas qué puntos conviene revisar. Además, encima del recuadro de mensaje tienes **preguntas rápidas sugeridas**: pulsa cualquiera y se escribirá sola para enviársela al vendedor.
+- **«Quiero reservar una visita o prueba sin chocar con horarios ya ocupados por otra persona»**
+  Al pulsar **«Reservar cita o prueba»** en la ficha del vehículo, el servidor te muestra botones con los **próximos horarios libres reales** (descartando domingos y citas ya reservadas). Pulsa el que mejor te venga y quedará seleccionado al instante.
 - **«He enviado una consulta o reservado una cita: ¿dónde leo la respuesta o cómo cancelo si me surge un imprevisto?»**
   Entra en **Mi cuenta → Mis consultas y citas**. Allí tienes juntas todas las preguntas que enviaste con la respuesta privada de cada vendedor y todas tus citas reservadas. Si no puedes acudir, pulsa **«Cancelar mi cita»** y el tramo horario quedará libre al instante.
 - **«¿Cómo sé qué precios y facilidades tiene un concesionario antes de abrir todos sus coches?»**

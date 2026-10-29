@@ -5,7 +5,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from vertice_config.crypto import EncryptedJSONField
+from vertice_config.crypto import EncryptedJSONField, EncryptedTextField
 
 
 class AuditLog(models.Model):
@@ -22,7 +22,7 @@ class AuditLog(models.Model):
         on_delete=models.SET_NULL,
         related_name="audit_events",
     )
-    actor_identifier = models.CharField(max_length=180, blank=True, default="anónimo")
+    actor_identifier = EncryptedTextField(blank=True, default="anónimo", crypto_context="audit_actor_identifier")
     actor_role = models.CharField(max_length=64, blank=True, default="anonymous")
     domain = models.CharField(max_length=64, db_index=True)
     action = models.CharField(max_length=96, db_index=True)
@@ -30,7 +30,7 @@ class AuditLog(models.Model):
     target_id = models.CharField(max_length=96, blank=True, default="")
     outcome = models.CharField(max_length=32, choices=OUTCOME_CHOICES, default="success", db_index=True)
     summary = models.CharField(max_length=400)
-    metadata = models.JSONField(default=dict, blank=True)
+    metadata = EncryptedJSONField(default=dict, blank=True, crypto_context="audit_metadata")
     ip_hash = models.CharField(max_length=64, blank=True, default="")
 
     prev_hash = models.CharField(max_length=64, blank=True, default="GENESIS")
