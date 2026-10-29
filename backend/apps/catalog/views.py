@@ -744,10 +744,47 @@ class AdminModerationQueueView(APIView):
         qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images")
         if status_filter:
             qs = qs.filter(status=status_filter)
-        qs = qs.order_by("-updated_at")[:100]
+        items_list = list(qs.order_by("-updated_at")[:100])
+        serialized = VehicleListingDetailSerializer(items_list, many=True, context={"request": request}).data
+
+        for raw_obj, row in zip(items_list, serialized, strict=False):
+            photo_count = len(raw_obj.images.all())
+            owner = raw_obj.owner
+            if owner.seller_type == "dealer" and owner.dealer_verified:
+                seller_badge = "Concesionario verificado"
+            elif owner.seller_type == "dealer":
+                seller_badge = "Profesional"
+            else:
+                seller_badge = "Vendedor particular"
+
+            hints: list[str] = []
+            if photo_count == 0:
+                hints.append("Sin fotografías subidas; conviene solicitar al vendedor al menos 3 fotos reales")
+            elif photo_count == 1:
+                hints.append("1 fotografía subida; recomendable pedir alguna toma adicional")
+            elif photo_count == 2:
+                hints.append("2 fotografías subidas; recomendable pedir alguna toma adicional")
+            else:
+                hints.append(f"{photo_count} fotografías verificadas")
+
+            desc_len = len((raw_obj.description or "").strip())
+            if desc_len < 60:
+                hints.append("Descripción breve; puede sugerirse ampliar estado e historial de revisiones")
+            else:
+                hints.append("Descripción comercial completa")
+
+            row["photo_count"] = photo_count
+            row["seller_badge_es"] = seller_badge
+            row["moderation_readiness_es"] = (
+                "Listo para publicar"
+                if photo_count >= 1 and desc_len >= 40
+                else "Revisar fotografías o detalles antes de aprobar"
+            )
+            row["moderation_hints_es"] = hints
+
         return Response(
             {
-                "results": VehicleListingDetailSerializer(qs, many=True, context={"request": request}).data,
+                "results": serialized,
                 "counts": {
                     "pending_moderation": VehicleListing.objects.filter(status="pending_moderation").count(),
                     "published": VehicleListing.objects.filter(status="published").count(),
@@ -1624,6 +1661,21 @@ class PublicVehicleCompareView(APIView):
         data = request.data if isinstance(request.data, dict) else {}
         raw_slugs = data.get("slugs")
         raw_public_ids = data.get("public_ids")
+        region = str(data.get("region") or "Madrid").strip()
+        try:
+            annual_km = max(3000, min(80000, int(data.get("annual_km", 15000) or 15000)))
+            horizon_years = max(1, min(10, int(data.get("horizon_years", 5) or 5)))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_compare_profile", "message": "Perfil de kilometraje o años no válido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from apps.platform_config.services import get_published_section
+
+        reg_cfg = get_published_section("regional")
+        rates_map = reg_cfg.get("transfer_tax_rates_by_region") or {"Madrid": 4.0}
+        clean_region = region if region in rates_map else ("Madrid" if "Madrid" in rates_map else next(iter(rates_map)))
 
         if raw_public_ids is not None:
             if not isinstance(raw_public_ids, list):
@@ -1631,9 +1683,25 @@ class PublicVehicleCompareView(APIView):
                     {"error": {"code": "invalid_public_ids", "message": "Envíe una lista válida de identificadores."}},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            clean_ids = [str(i).strip() for i in raw_public_ids if str(i).strip()][:4]
+            clean_ids = [str(i).strip() for i in raw_public_ids if str(i).strip()][:3]
             if not clean_ids:
-                return Response({"vehicles": [], "highlights": compute_comparison_highlights([])})
+                return Response(
+                    {
+                        "vehicles": [],
+                        "remaining_slots": 3,
+                        "profile": {
+                            "region": clean_region,
+                            "annual_km": annual_km,
+                            "horizon_years": horizon_years,
+                        },
+                        "highlights": compute_comparison_highlights(
+                            [],
+                            region=clean_region,
+                            annual_km=annual_km,
+                            horizon_years=horizon_years,
+                        ),
+                    }
+                )
             qs = (
                 VehicleListing.objects.filter(public_id__in=clean_ids, status="published")
                 .select_related("category", "brand", "owner")
@@ -1648,9 +1716,25 @@ class PublicVehicleCompareView(APIView):
                     {"error": {"code": "invalid_slugs", "message": "Envíe una lista de identificadores de vehículos."}},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            clean_slugs = [str(s).strip() for s in raw_slugs if str(s).strip()][:4]
+            clean_slugs = [str(s).strip() for s in raw_slugs if str(s).strip()][:3]
             if not clean_slugs:
-                return Response({"vehicles": [], "highlights": compute_comparison_highlights([])})
+                return Response(
+                    {
+                        "vehicles": [],
+                        "remaining_slots": 3,
+                        "profile": {
+                            "region": clean_region,
+                            "annual_km": annual_km,
+                            "horizon_years": horizon_years,
+                        },
+                        "highlights": compute_comparison_highlights(
+                            [],
+                            region=clean_region,
+                            annual_km=annual_km,
+                            horizon_years=horizon_years,
+                        ),
+                    }
+                )
             qs = (
                 VehicleListing.objects.filter(slug__in=clean_slugs, status="published")
                 .select_related("category", "brand", "owner")
@@ -1667,7 +1751,18 @@ class PublicVehicleCompareView(APIView):
         return Response(
             {
                 "vehicles": serialized,
-                "highlights": compute_comparison_highlights(ordered),
+                "remaining_slots": max(0, 3 - len(ordered)),
+                "profile": {
+                    "region": clean_region,
+                    "annual_km": annual_km,
+                    "horizon_years": horizon_years,
+                },
+                "highlights": compute_comparison_highlights(
+                    ordered,
+                    region=clean_region,
+                    annual_km=annual_km,
+                    horizon_years=horizon_years,
+                ),
             }
         )
 

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useContext, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { AuthContext } from "../context/AuthContext";
 import {
   Bell,
   Calculator,
@@ -54,7 +55,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
     steps: [
       "En cualquier tarjeta del catálogo o dentro de la ficha de un vehículo, pulsa el botón «Comparar».",
       "Verás aparecer en la barra superior un contador con tus vehículos seleccionados (hasta un máximo de 3).",
-      "Pulsa «Comparar» arriba para abrir la tabla visual: el servidor genera un resumen objetivo en español claro y destaca automáticamente el mejor precio, la cuota mensual más baja, el menor gasto anual de mantenimiento, el menor kilometraje y la mayor potencia.",
+      "Pulsa «Comparar» arriba para abrir la tabla visual: elige tu Comunidad Autónoma, tus kilómetros al año y los años que planeas tenerlo para que el servidor calcule el precio llave en mano, el gasto anual y el desembolso total real de cada opción.",
     ],
     ctaLabel: "Abrir el comparador",
     ctaHref: "/comparar",
@@ -192,6 +193,8 @@ const CATEGORY_FILTERS: { id: string; label: string }[] = [
 ];
 
 export const HelpManualPage: React.FC = () => {
+  const auth = useContext(AuthContext);
+  const isLoggedIn = Boolean(auth?.user);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("todos");
 
@@ -228,9 +231,15 @@ export const HelpManualPage: React.FC = () => {
             <Link to="/catalogo" className="vm-btn vm-btn-primary">
               Ver vehículos en venta
             </Link>
-            <Link to="/acceso" className="vm-btn vm-btn-secondary">
-              Crear cuenta o entrar
-            </Link>
+            {isLoggedIn ? (
+              <Link to="/mi-cuenta" className="vm-btn vm-btn-secondary">
+                Ir a mi área personal
+              </Link>
+            ) : (
+              <Link to="/acceso" className="vm-btn vm-btn-secondary">
+                Crear cuenta o entrar
+              </Link>
+            )}
           </div>
         </div>
 

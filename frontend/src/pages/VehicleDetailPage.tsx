@@ -1643,7 +1643,7 @@ export const VehicleDetailPage: React.FC = () => {
                 <div className="vm-mono" style={{ fontSize: "0.95rem" }}>
                   Coste orientativo de uso:{" "}
                   <strong style={{ color: "var(--vm-accent-ink)" }}>{formatPrice(tcoData.total_monthly_eur)}/mes</strong>{" "}
-                  ({formatPrice(tcoData.total_annual_eur)}/año para {tcoData.annual_km.toLocaleString("es-ES")} km)
+                  ({formatPrice(tcoData.total_annual_eur)}/año para {formatMileage(tcoData.annual_km)})
                 </div>
                 <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
                   Calendario ITV oficial: {tcoData.itv_schedule_es}

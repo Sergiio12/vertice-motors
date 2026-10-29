@@ -51,6 +51,9 @@ interface SavedAlertItem {
   min_year: number | null;
   frequency: string;
   matches_count: number;
+  live_matches_count?: number;
+  criteria_summary_es?: string;
+  catalog_url?: string;
   is_active: boolean;
 }
 
@@ -1773,32 +1776,35 @@ export const AccountPortalPage: React.FC = () => {
                     }}
                   >
                     <div>
-                      <strong>{al.name}</strong>
-                      <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                        {[
-                          al.category_slug,
-                          al.brand_slug,
-                          al.fuel_type,
-                          al.province,
-                          al.max_price ? `<= ${formatPrice(al.max_price)}` : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Todo el inventario"}{" "}
-                        · Coincidencias: <span className="vm-mono">{al.matches_count}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <strong>{al.name}</strong>
+                        <span className="vm-badge vm-badge-accent">
+                          {typeof al.live_matches_count === "number" ? al.live_matches_count : al.matches_count} disponibles ahora
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                        {al.criteria_summary_es || "Todo el catálogo disponible"}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="vm-btn vm-btn-ghost vm-btn-sm"
-                      onClick={async () => {
-                        await apiRequest(`/api/v1/alerts/saved-searches/${al.public_id}/`, {
-                          method: "DELETE",
-                        });
-                        await loadAllPortalData();
-                      }}
-                    >
-                      Eliminar alerta
-                    </button>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      {al.catalog_url && (
+                        <Link to={al.catalog_url} className="vm-btn vm-btn-secondary vm-btn-sm">
+                          Ver vehículos disponibles
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                        onClick={async () => {
+                          await apiRequest(`/api/v1/alerts/saved-searches/${al.public_id}/`, {
+                            method: "DELETE",
+                          });
+                          await loadAllPortalData();
+                        }}
+                      >
+                        Eliminar alerta
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

@@ -285,6 +285,11 @@ export interface VehicleListing {
     zbe_summary: string;
   };
   primary_image: string;
+  cover_image_url?: string;
+  photo_count?: number;
+  seller_badge_es?: string;
+  moderation_readiness_es?: string;
+  moderation_hints_es?: string[];
   images?: ListingImage[];
   price_history?: ListingPriceHistoryItem[];
   is_featured: boolean;
@@ -390,15 +395,25 @@ export interface ServerVehicleQuoteResponse {
 
 export interface ServerComparisonResponse {
   vehicles: VehicleListing[];
+  remaining_slots?: number;
+  profile?: {
+    region: string;
+    annual_km: number;
+    horizon_years: number;
+  };
   highlights: {
     best_price_public_id: string | null;
+    best_turnkey_public_id?: string | null;
+    best_horizon_outlay_public_id?: string | null;
     lowest_mileage_public_id: string | null;
     highest_power_public_id: string | null;
     newest_year_public_id: string | null;
     lowest_monthly_public_id?: string | null;
     lowest_tco_public_id?: string | null;
     price_per_cv_eur: Record<string, number>;
+    turnkey_price_eur?: Record<string, number>;
     annual_tco_eur?: Record<string, number>;
+    horizon_total_outlay_eur?: Record<string, number>;
     verdict_es?: string;
   };
 }

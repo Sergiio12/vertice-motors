@@ -166,7 +166,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
             "cta_explore": "Explorar catálogo",
             "cta_sell": "Vender vehículo",
             "cta_contact_seller": "Solicitar información al vendedor",
-            "search_placeholder": "Marca, modelo o versión (ej. 911 Carrera, Panigale V4)...",
+            "search_placeholder": "Ej. 911, Taycan, Madrid",
             "empty_catalog_title": "No hay vehículos que coincidan con estos criterios",
             "empty_catalog_action": "Restablecer filtros",
         },

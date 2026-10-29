@@ -139,11 +139,12 @@ Debajo de la calculadora de cambio de nombre verás el bloque **«¿Cuánto cues
 
 ## 6. Cómo comparar hasta 3 vehículos lado a lado
 
-1. Cuando veas dos o tres anuncios que te gusten, pulsa el icono de la balanza (**«Comparar»**) en cada tarjeta.
+1. Cuando veas dos o tres anuncios que te gusten, pulsa el botón **«Comparar»** en cada tarjeta.
 2. En la parte superior de la pantalla aparecerá el botón **«Comparar (2)»** o **«Comparar (3)»**.
 3. Púlsalo para abrir la tabla comparativa:
-   - Arriba del todo leerás un **Resumen objetivo en español claro** redactado automáticamente por nuestro servidor explicándote cuál te conviene más según busques ahorrar cada mes, gastar menos al año en mantenimiento o disfrutar de más potencia.
-   - Verás las fotos y datos uno al lado del otro, y el servidor resalta con una insignia verde cuál tiene **Mejor precio**, **Cuota más baja**, **Menor gasto anual de mantenimiento (15.000 km)**, **Menos kilómetros**, **Mayor potencia** y cuál es **Más reciente**, además de mostrar su etiqueta ambiental DGT y su valoración frente al mercado.
+   - En **«Ajusta la comparativa a tu caso real»** puedes elegir tu **Comunidad Autónoma**, cuántos **kilómetros recorres al año** (`8.000`, `15.000`, `25.000` o `35.000 km/año`) y **cuántos años planeas tener el vehículo** (`3`, `5` o `7 años`).
+   - Nuestro servidor calcula al instante el **Precio llave en mano** en tu comunidad (diferenciando si es concesionario con factura e IVA incluido o particular sujeto a ITP + tasa DGT) y el **Desembolso total estimado** sumando compra y mantenimiento durante todos esos años.
+   - Arriba leerás un **Resumen objetivo en español claro** y verás insignias verdes destacando el **Mejor precio**, **Mejor llave en mano**, **Cuota más baja**, **Menor gasto anual**, **Menor coste total**, **Menos kilómetros** y **Mayor potencia**.
 
 ---
 

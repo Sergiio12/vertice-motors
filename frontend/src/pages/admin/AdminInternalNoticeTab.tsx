@@ -235,7 +235,7 @@ export const AdminInternalNoticeTab: React.FC = () => {
       </div>
 
       <section className="vm-panel">
-        <h3 style={{ marginTop: 0 }}>Historial de versiones y trazabilidad</h3>
+        <h2 style={{ marginTop: 0, fontSize: "1.125rem" }}>Historial de versiones y trazabilidad</h2>
         <div style={{ display: "grid", gap: "12px" }}>
           {notice.versions.map((ver) => (
             <div
@@ -246,9 +246,10 @@ export const AdminInternalNoticeTab: React.FC = () => {
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
-                <strong className="vm-mono">Versión v{ver.version_number}</strong>
+                <strong>Versión {ver.version_number}</strong>
                 <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-                  {ver.changed_by_identifier} · {new Date(ver.created_at).toLocaleString("es-ES")}
+                  {ver.changed_by_identifier === "sistema" ? "Plataforma VÉRTICE" : ver.changed_by_identifier} ·{" "}
+                  {new Date(ver.created_at).toLocaleString("es-ES")}
                 </span>
               </div>
               <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>

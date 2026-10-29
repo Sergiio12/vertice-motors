@@ -144,17 +144,34 @@ def calculate_vehicle_quote(
     }
 
 
-def compute_comparison_highlights(listings: list[VehicleListing]) -> dict[str, Any]:
+def compute_comparison_highlights(
+    listings: list[VehicleListing],
+    *,
+    region: str = "Madrid",
+    annual_km: int = 15000,
+    horizon_years: int = 5,
+) -> dict[str, Any]:
+    clean_annual_km = max(3000, min(80000, int(annual_km or 15000)))
+    clean_horizon = max(1, min(10, int(horizon_years or 5)))
+
+    regional_cfg = get_published_section("regional")
+    rates_map: dict[str, float] = regional_cfg.get("transfer_tax_rates_by_region") or {"Madrid": 4.0}
+    clean_region = region if region in rates_map else ("Madrid" if "Madrid" in rates_map else next(iter(rates_map)))
+
     if not listings:
         return {
             "best_price_public_id": None,
+            "best_turnkey_public_id": None,
+            "best_horizon_outlay_public_id": None,
             "lowest_mileage_public_id": None,
             "highest_power_public_id": None,
             "newest_year_public_id": None,
             "lowest_monthly_public_id": None,
             "lowest_tco_public_id": None,
             "price_per_cv_eur": {},
+            "turnkey_price_eur": {},
             "annual_tco_eur": {},
+            "horizon_total_outlay_eur": {},
             "verdict_es": "",
         }
 
@@ -170,36 +187,70 @@ def compute_comparison_highlights(listings: list[VehicleListing]) -> dict[str, A
         str(v.public_id): compute_quick_monthly_from_eur(v.price_eur)
         for v in listings
     }
-    annual_tco_by_id = {
+    turnkey_by_id = {
         str(v.public_id): int(
-            calculate_annual_ownership_cost(listing=v, annual_km=15000)["total_annual_eur"]
+            calculate_vehicle_quote(
+                price_eur=v.price_eur,
+                region=clean_region,
+                sale_mode="dealer" if getattr(v.owner, "seller_type", "individual") == "dealer" else "private",
+            )["transfer"]["total_acquisition_eur"]
         )
         for v in listings
     }
+    annual_tco_by_id = {
+        str(v.public_id): int(
+            calculate_annual_ownership_cost(listing=v, annual_km=clean_annual_km)["total_annual_eur"]
+        )
+        for v in listings
+    }
+    horizon_outlay_by_id = {
+        str(v.public_id): turnkey_by_id[str(v.public_id)] + annual_tco_by_id[str(v.public_id)] * clean_horizon
+        for v in listings
+    }
+
     lowest_monthly = min(listings, key=lambda x: monthly_by_id[str(x.public_id)])
     lowest_tco = min(listings, key=lambda x: annual_tco_by_id[str(x.public_id)])
+    best_turnkey = min(listings, key=lambda x: turnkey_by_id[str(x.public_id)])
+    best_horizon = min(listings, key=lambda x: horizon_outlay_by_id[str(x.public_id)])
 
     if len(listings) == 1:
         verdict_es = (
-            f"Añade uno o dos vehículos más para comparar precio, cuota mensual y gasto anual frente a {listings[0].title}."
+            f"Añade uno o dos vehículos más para comparar precio llave en mano en {clean_region}, "
+            f"cuota mensual y coste real a {clean_horizon} años frente a {listings[0].title}."
         )
     else:
+        km_str = f"{clean_annual_km:,}".replace(",", ".")
+        horizon_str = f"{horizon_outlay_by_id[str(best_horizon.public_id)]:,}".replace(",", ".")
+        tco_str = f"{annual_tco_by_id[str(lowest_tco.public_id)]:,}".replace(",", ".")
         verdict_es = (
-            f"Para ajustar tu presupuesto mensual, {best_price.title} ofrece el precio y la cuota más accesibles; "
-            f"en gasto anual de uso y mantenimiento destaca {lowest_tco.title} "
-            f"({annual_tco_by_id[str(lowest_tco.public_id)]:,} €/año estimados); "
-            f"y si priorizas potencia pura, lidera {highest_cv.title} ({highest_cv.power_cv} CV)."
-        ).replace(",", ".")
+            f"En {clean_region}, recorriendo {km_str} km/año durante {clean_horizon} años, "
+            f"{best_horizon.title} ofrece el menor desembolso total real ({horizon_str} € incluyendo compra llave en mano y uso); "
+            f"en gasto anual de uso destaca {lowest_tco.title} ({tco_str} €/año); "
+            f"y en potencia pura lidera {highest_cv.title} ({highest_cv.power_cv} CV)."
+        )
+
+    has_distinct_price = len({v.price_eur for v in listings}) > 1
+    has_distinct_km = len({v.mileage_km for v in listings}) > 1
+    has_distinct_cv = len({v.power_cv for v in listings}) > 1
+    has_distinct_yr = len({v.year for v in listings}) > 1
+    has_distinct_turnkey = len(set(turnkey_by_id.values())) > 1
+    has_distinct_horizon = len(set(horizon_outlay_by_id.values())) > 1
+    has_distinct_monthly = len(set(monthly_by_id.values())) > 1
+    has_distinct_tco = len(set(annual_tco_by_id.values())) > 1
 
     return {
-        "best_price_public_id": str(best_price.public_id),
-        "lowest_mileage_public_id": str(lowest_km.public_id),
-        "highest_power_public_id": str(highest_cv.public_id),
-        "newest_year_public_id": str(newest_yr.public_id),
-        "lowest_monthly_public_id": str(lowest_monthly.public_id),
-        "lowest_tco_public_id": str(lowest_tco.public_id),
+        "best_price_public_id": str(best_price.public_id) if has_distinct_price else None,
+        "best_turnkey_public_id": str(best_turnkey.public_id) if has_distinct_turnkey else None,
+        "best_horizon_outlay_public_id": str(best_horizon.public_id) if has_distinct_horizon else None,
+        "lowest_mileage_public_id": str(lowest_km.public_id) if has_distinct_km else None,
+        "highest_power_public_id": str(highest_cv.public_id) if has_distinct_cv else None,
+        "newest_year_public_id": str(newest_yr.public_id) if has_distinct_yr else None,
+        "lowest_monthly_public_id": str(lowest_monthly.public_id) if has_distinct_monthly else None,
+        "lowest_tco_public_id": str(lowest_tco.public_id) if has_distinct_tco else None,
         "price_per_cv_eur": price_per_cv,
+        "turnkey_price_eur": turnkey_by_id,
         "annual_tco_eur": annual_tco_by_id,
+        "horizon_total_outlay_eur": horizon_outlay_by_id,
         "verdict_es": verdict_es,
     }
 

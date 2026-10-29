@@ -85,7 +85,7 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/seller/listings/<public_id>/images/` | Propietario + `upload_media` | Subida binaria verificada y recodificada con Pillow. |
 | `GET /api/v1/seller/inquiries/` · `PATCH /api/v1/seller/inquiries/<pk>/` | Autenticado (propietario del anuncio) | Bandeja de consultas recibidas y respuesta bidireccional auditada (notifica al comprador y encola correo en Outbox). |
 | `POST /api/v1/seller/listings/import-csv/` · `GET /api/v1/seller/listings/export-csv/` | `marketplace.create_listings` | Importación y exportación masiva CSV de inventario con protección contra inyección de fórmulas y control de cuota. |
-| `GET/POST /api/v1/alerts/saved-searches/` · `DELETE /api/v1/alerts/saved-searches/<uuid>/` | Autenticado | Gestión de alertas de búsqueda guardadas para avisos automáticos ante nuevas unidades o bajadas de precio. |
+| `GET/POST /api/v1/alerts/saved-searches/` · `DELETE /api/v1/alerts/saved-searches/<uuid>/` | Autenticado | Gestión de alertas de búsqueda guardadas con resumen en español (`criteria_summary_es`), coincidencias publicadas en tiempo real (`live_matches_count`) y enlace directo (`catalog_url`). |
 | `GET /api/v1/notifications/` · `POST /api/v1/notifications/<uuid>/read/` · `POST /api/v1/notifications/read-all/` | Autenticado | Centro de notificaciones en aplicación y marcado individual o masivo de lectura. |
 
 ## 4. Endpoints de administración funcional (aislamiento técnico estricto)
@@ -100,7 +100,7 @@ Todos los endpoints bajo `/api/v1/admin/` aplican una **proyección estrictament
 | `POST /api/v1/admin/config/publish/` | `config.publish` + Reautenticación | Publica el borrador actual generando nueva versión inmutable e invalidando caché automáticamente en servidor. |
 | `POST /api/v1/admin/config/discard/` | `config.view_admin` | Descarta cambios no publicados restaurando el borrador al estado vigente. |
 | `POST /api/v1/admin/config/rollback/<ver>/` | `config.publish` + Reautenticación | Restaura una instantánea histórica previa preservando intactos los parámetros técnicos gobernados por el sistema. |
-| `GET /api/v1/admin/moderation/listings/` | `moderation.review_listings` | Cola de revisión de anuncios y contadores por estado. |
+| `GET /api/v1/admin/moderation/listings/` | `moderation.review_listings` | Cola de revisión de anuncios con contadores por estado y señales comerciales calculadas en servidor (`photo_count`, `seller_badge_es`, `moderation_readiness_es`, `moderation_hints_es`). |
 | `GET /api/v1/admin/moderation/reports/` · `PATCH /api/v1/admin/moderation/reports/<uuid>/` | `moderation.review_listings` | Avisos de usuarios sobre anuncios con etiquetas en español (`reason_label`, `status_label`) y resolución auditada. |
 | `PATCH /api/v1/admin/moderation/listings/<id>/feature/` | `moderation.feature_listings` | Destaca o retira destacado de un vehículo en portada. |
 | `POST /api/v1/admin/catalog/{categories,brands,attributes}/` | `catalog.manage_schema` | Alta funcional de categorías, marcas oficiales y características de fichas; el servidor autogenera y deduplica internamente todos los `slug` y `key` a partir del nombre comercial. |

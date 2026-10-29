@@ -10,14 +10,14 @@
 
 | Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
 | :--- | :--- | :--- |
-| **Suite Backend (TDD, Criptografía, Negocio, Aislamiento Funcional Admin)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **76 / 76 pruebas superadas** (`0` fallos) |
-| **Suite Frontend (TDD, Flujos Comerciales, Admin 100 % Funcional, WCAG)** | `vitest` + Testing Library + `axe-core` | **46 / 46 pruebas superadas** (`17/17` suites · **122/122 total**) |
+| **Suite Backend (TDD, Criptografía, Negocio, Aislamiento Funcional Admin, Comparador Multi-Año)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **79 / 79 pruebas superadas** (`0` fallos) |
+| **Suite Frontend (TDD, Flujos Comerciales, Admin 100 % Funcional, Tema Persistente, WCAG)** | `vitest` + Testing Library + `axe-core` | **48 / 48 pruebas superadas** (`18/18` suites · **127/127 total**) |
 | **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia** (`0` errores TypeScript) |
-| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo (`/`, `/ayuda`) y `frontend/src` (49 archivos) | **`0` anti-patrones · `0` avisos tipográficos o de contraste** |
-| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre **27 vistas públicas, privadas y subsecciones administrativas** (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en todas las vistas y ambos temas |
+| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo (`/`, `/comparar`, `/ayuda`) y `frontend/src` (50 archivos) | **`0` anti-patrones · `0` avisos tipográficos o de contraste** |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre **32 vistas públicas, privadas y subsecciones administrativas** (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en todas las vistas y ambos temas |
 | **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
 | **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en todas las vistas auditadas |
-| **Seguridad E2E, Cookies, Aislamiento Legal y Aislamiento Técnico Admin** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`85/85` peticiones admin firmadas y cifradas (`X-Vertice-Request-MAC` + `AES-256-GCM`), `0` fugas técnicas al administrador, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
+| **Seguridad E2E, Cookies, Aislamiento Legal y Aislamiento Técnico Admin** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`100 %` de peticiones API firmadas (`X-Vertice-Request-MAC`) y cifradas (`AES-256-GCM`), `0` fugas técnicas al administrador, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
 | **Análisis Estático y Auditoría de Dependencias** | `ruff`, `bandit -ll`, `pip-audit`, `npm audit --omit=dev`, `manage.py verify_audit_chain` | **`0` hallazgos SAST · `0` vulnerabilidades conocidas · Cadena SHA-256 íntegra** |
 
 ---
@@ -223,6 +223,38 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 - **Mejora Después:** Sustituida toda exposición de infraestructura por el área funcional **«12. Privacidad de visitas»** (consentimiento y recuento estadístico del catálogo en español claro) y tabla de **«Actividad administrativa reciente»** 100 % traducida en servidor (*«Doble verificación completada»*, *«Consulta del aviso interno exclusivo»*, *«Dirección general»*).
 
 ![Comparativa Antes y Después — Administración Privacidad e Historial](capturas-qa/comparativas/28-admin-integraciones-auditoria-antes-despues.png)
+
+---
+
+### 2.26. Administración Funcional — Revisión Comercial Asistida de Anuncios (`/panel-admin?tab=moderation` · `1440×920`)
+- **Diagnóstico Antes:** La cola de moderación carecía de miniaturas fotográficas y de acceso directo a la ficha, mostraba kilometrajes de 4 cifras sin punto (`1400 km`, `9400 km`) y repetía una caja truncada *«Observaciones para el vende»* incluso en anuncios ya publicados o vendidos.
+- **Mejora Después:** Cada tarjeta incorpora **miniatura fotográfica `96×68 px`**, botón **«Ver anuncio»**, sellos de perfil comercial (*«Concesionario verificado»* / *«Vendedor particular»*) e indicadores de preparación calculados 100 % en servidor (*«Listo para publicar»*, recuento de fotografías verificadas y extensión de la descripción), reservando las notas rápidas en 1 clic exclusivamente para los anuncios *En revisión* y formateando todos los kilometrajes con separador español (`1.400 km`, `9.400 km`).
+
+![Comparativa Antes y Después — Administración Revisión de Anuncios](capturas-qa/comparativas/29-admin-moderacion-antes-despues.png)
+
+---
+
+### 2.27. Administración Funcional — Edición Guiada de Páginas Informativas y Preguntas Frecuentes (`/panel-admin?tab=cms` · `1440×920`)
+- **Diagnóstico Antes:** El panel solo permitía crear preguntas frecuentes nuevas sin listar las ya publicadas para editarlas o retirarlas, y carecía de botones de apoyo para dar formato a los textos institucionales sin conocer marcas de edición.
+- **Mejora Después:** Incorporados botones en 1 clic (*«+ Subtítulo»*, *«+ Frase destacada»*, *«+ Lista de puntos»*) en cada página informativa y un bloque completo de **«Preguntas frecuentes publicadas»** con edición directa y retirada inmediata.
+
+![Comparativa Antes y Después — Administración Páginas y Preguntas Frecuentes](capturas-qa/comparativas/30-admin-cms-paginas-antes-despues.png)
+
+---
+
+### 2.28. Modo Claro Persistente y Buscador Rápido sin Truncamientos (`/` · `1440×920`)
+- **Diagnóstico Antes:** Al activar el Modo Claro y navegar mediante carga completa, la preferencia visual se perdía volviendo a Modo Oscuro; además, el selector *«Tipo»* recortaba *«Coches y Mo...»* y la cabecera con todos los indicadores activos quedaba ajustada al borde derecho.
+- **Mejora Después:** Persistencia limpia de la preferencia visual en `sessionStorage` (`vm_theme_override`, con `0` claves en `localStorage` y `0` tokens almacenados), columna del selector ampliada para mostrar **«Coches y Motos»** íntegro y espaciado equilibrado en la cabecera superior.
+
+![Comparativa Antes y Después — Modo Claro Persistente y Buscador](capturas-qa/comparativas/31-portada-modo-claro-antes-despues.png)
+
+---
+
+### 2.29. Comparador Personalizado Multi-Año 100 % Backend (`/comparar` · `1440×920`)
+- **Diagnóstico Antes:** El comparador evaluaba todos los vehículos con un único supuesto fijo de `15.000 km/año`, no calculaba el **precio llave en mano** según la Comunidad Autónoma del comprador, repetía `Sevilla (Sevilla)` y marcaba ganador de año aunque hubiera empate (`2025` vs `2025`).
+- **Mejora Después:** Barra de personalización **100 % en servidor** (*Comunidad Autónoma*, *Kilómetros al año* y *Años que planeas tenerlo*: `3`, `5` o `7 años`) que calcula en Django el **Precio llave en mano** (distinguiendo factura profesional exenta de ITP frente a compraventa entre particulares con ITP autonómico + tasa DGT) y el **Desembolso total estimado** en todo el horizonte de uso, suprimiendo empates falsos y localidades duplicadas.
+
+![Comparativa Antes y Después — Comparador Multi-Año 100 % Backend](capturas-qa/comparativas/32-comparador-horizonte-antes-despues.png)
 
 ---
 

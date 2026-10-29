@@ -366,7 +366,7 @@ a {
 
 .vm-hero-search-bar {
   display: grid;
-  grid-template-columns: minmax(156px, 1.15fr) minmax(126px, 0.9fr) minmax(165px, 1.25fr) auto;
+  grid-template-columns: minmax(182px, 1.25fr) minmax(118px, 0.85fr) minmax(156px, 1.2fr) auto;
   gap: 10px;
   align-items: end;
 }

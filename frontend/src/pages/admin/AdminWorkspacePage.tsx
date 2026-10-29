@@ -75,7 +75,7 @@ const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw", stri
 
 export const AdminWorkspacePage: React.FC = () => {
   const { user, loading, hasPerm } = useAuth();
-  const { formatPrice, metadata, refreshCatalogMetadata } = usePlatform();
+  const { formatPrice, formatMileage, metadata, refreshCatalogMetadata } = usePlatform();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const canModerate = hasPerm("moderation.review_listings");
@@ -560,73 +560,183 @@ export const AdminWorkspacePage: React.FC = () => {
             ))}
           </div>
 
-          {modListings.map((item) => (
-            <div
-              key={item.public_id}
-              className="vm-panel"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-                gap: "16px",
-                alignItems: "center",
-              }}
-            >
-              <div>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "4px" }}>
-                  <span className="vm-badge">
-                    {item.status_label ?? LISTING_STATUS_ES[item.status] ?? "En catálogo"}
-                  </span>
-                  <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-                    {item.category_name} · {item.city}
-                  </span>
-                </div>
-                <strong style={{ fontSize: "1.1rem" }}>{item.title}</strong>
-                <div
-                  className="vm-mono"
-                  style={{ fontWeight: 700, color: "var(--vm-accent-ink)", marginTop: "2px" }}
-                >
-                  {formatPrice(item.price_eur)} · {item.year} · {item.mileage_km.toLocaleString("es-ES")} km
-                </div>
-              </div>
+          {modListings.map((item) => {
+            const thumbUrl = item.primary_image || item.cover_image_url;
+            const isPending = item.status === "pending_moderation";
+            const locationLabel =
+              item.city && item.province && item.city.trim().toLowerCase() !== item.province.trim().toLowerCase()
+                ? `${item.city} (${item.province})`
+                : item.city;
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
-                <input
-                  type="text"
-                  aria-label={`Nota de revisión para ${item.title}`}
-                  placeholder="Observaciones para el vendedor..."
-                  className="vm-input"
-                  style={{ maxWidth: "240px", minHeight: "38px" }}
-                  value={rejectNotes[item.public_id] ?? ""}
-                  onChange={(e) => setRejectNotes({ ...rejectNotes, [item.public_id]: e.target.value })}
-                />
-                {item.status === "pending_moderation" && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleModAction(item.public_id, "approve")}
-                      className="vm-btn vm-btn-primary vm-btn-sm"
-                    >
-                      Aprobar y publicar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleModAction(item.public_id, "reject")}
+            return (
+              <div
+                key={item.public_id}
+                className="vm-panel"
+                style={{
+                  display: "grid",
+                  gap: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "16px",
+                  }}
+                >
+                  <div style={{ display: "flex", gap: "14px", alignItems: "center", minWidth: 0, flex: "1 1 320px" }}>
+                    {thumbUrl ? (
+                      <img
+                        src={thumbUrl}
+                        alt={item.title}
+                        style={{
+                          width: "96px",
+                          height: "68px",
+                          objectFit: "cover",
+                          borderRadius: "var(--vm-radius-md)",
+                          flexShrink: 0,
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: "96px",
+                          height: "68px",
+                          borderRadius: "var(--vm-radius-md)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: "0.75rem",
+                          color: "var(--vm-text-secondary)",
+                          flexShrink: 0,
+                          textAlign: "center",
+                          padding: "4px",
+                        }}
+                      >
+                        Sin foto
+                      </div>
+                    )}
+
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginBottom: "4px" }}>
+                        <span className={`vm-badge ${isPending ? "vm-badge-accent" : ""}`}>
+                          {item.status_label ?? LISTING_STATUS_ES[item.status] ?? "En catálogo"}
+                        </span>
+                        {item.seller_badge_es && (
+                          <span className="vm-badge">{item.seller_badge_es}</span>
+                        )}
+                        {isPending && item.moderation_readiness_es && (
+                          <span className="vm-badge vm-badge-accent">{item.moderation_readiness_es}</span>
+                        )}
+                        <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                          {item.category_name} · {locationLabel}
+                        </span>
+                      </div>
+
+                      <strong style={{ fontSize: "1.075rem", display: "block" }}>{item.title}</strong>
+
+                      <div
+                        className="vm-mono"
+                        style={{ fontWeight: 700, color: "var(--vm-accent-ink)", marginTop: "2px" }}
+                      >
+                        {formatPrice(item.price_eur)} · {item.year} · {formatMileage(item.mileage_km)}
+                      </div>
+
+                      {item.moderation_hints_es && item.moderation_hints_es.length > 0 && (
+                        <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                          {item.moderation_hints_es.join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                    <Link
+                      to={`/vehiculo/${item.slug}`}
                       className="vm-btn vm-btn-secondary vm-btn-sm"
                     >
-                      Solicitar corrección
+                      Ver anuncio
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleFeatured(item.public_id, !item.is_featured)}
+                      className={`vm-btn vm-btn-sm ${item.is_featured ? "vm-btn-primary" : "vm-btn-ghost"}`}
+                    >
+                      {item.is_featured ? "★ Destacado en portada" : "☆ Destacar"}
                     </button>
-                  </>
+                  </div>
+                </div>
+
+                {isPending && (
+                  <div
+                    style={{
+                      paddingTop: "12px",
+                      borderTop: "1px solid var(--vm-border-subtle)",
+                      display: "grid",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                      <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                        Notas rápidas para el vendedor:
+                      </span>
+                      {[
+                        "Añadir fotografías exteriores e interiores nítidas",
+                        "Detallar historial de revisiones y mantenimiento",
+                        "Confirmar kilometraje e importe anunciado",
+                      ].map((suggestion) => (
+                        <button
+                          key={suggestion}
+                          type="button"
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          style={{ fontSize: "0.78rem", minHeight: "32px", paddingBlock: "4px" }}
+                          onClick={() =>
+                            setRejectNotes({
+                              ...rejectNotes,
+                              [item.public_id]: suggestion,
+                            })
+                          }
+                        >
+                          + {suggestion}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+                      <input
+                        type="text"
+                        aria-label={`Nota de revisión para ${item.title}`}
+                        placeholder="Indique qué debe corregir o ampliar el vendedor (opcional al aprobar)..."
+                        className="vm-input"
+                        style={{ flex: "1 1 280px", minHeight: "40px" }}
+                        value={rejectNotes[item.public_id] ?? ""}
+                        onChange={(e) => setRejectNotes({ ...rejectNotes, [item.public_id]: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleModAction(item.public_id, "approve")}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                      >
+                        Aprobar y publicar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleModAction(item.public_id, "reject")}
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                      >
+                        Solicitar corrección
+                      </button>
+                    </div>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void handleToggleFeatured(item.public_id, !item.is_featured)}
-                  className={`vm-btn vm-btn-sm ${item.is_featured ? "vm-btn-primary" : "vm-btn-ghost"}`}
-                >
-                  {item.is_featured ? "★ Destacado en portada" : "☆ Destacar"}
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
       )}
 
@@ -863,78 +973,214 @@ export const AdminWorkspacePage: React.FC = () => {
       {activeTab === "cms" && canCms && (
         <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
           <section className="vm-panel" style={{ display: "grid", gap: "16px" }}>
-            <h2 style={{ marginTop: 0 }}>Páginas informativas de la tienda</h2>
-            {cmsPages.map((pg) => (
-              <div
-                key={pg.slug}
-                style={{
-                  padding: "14px",
-                  background: "var(--vm-bg-elevated)",
-                  borderRadius: "var(--vm-radius-md)",
-                  display: "grid",
-                  gap: "10px",
-                }}
-              >
-                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-                  <strong>{pg.title}</strong>
-                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                    <Link
-                      to={`/p/${pg.slug}`}
-                      className="vm-btn vm-btn-ghost vm-btn-sm"
-                    >
-                      Ver en la tienda
-                    </Link>
+            <div>
+              <h2 style={{ marginTop: 0, marginBottom: "4px" }}>Páginas informativas de la tienda</h2>
+              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                Edite libremente el texto legal y corporativo en español. Use los botones de apoyo si desea añadir apartados o listas sin necesidad de códigos.
+              </p>
+            </div>
+            {cmsPages.map((pg) => {
+              const appendSnippet = (snippet: string) => {
+                setCmsPages((prev) =>
+                  prev.map((item) =>
+                    item.slug === pg.slug
+                      ? {
+                          ...item,
+                          body_markdown: `${item.body_markdown.trimEnd()}\n\n${snippet}`,
+                        }
+                      : item
+                  )
+                );
+              };
+
+              return (
+                <div
+                  key={pg.slug}
+                  style={{
+                    padding: "16px",
+                    background: "var(--vm-bg-elevated)",
+                    borderRadius: "var(--vm-radius-md)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "grid",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                    <strong>{pg.title}</strong>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                      <Link
+                        to={`/p/${pg.slug}`}
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                      >
+                        Ver en la tienda
+                      </Link>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                        onClick={async () => {
+                          await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
+                            method: "PATCH",
+                            body: {
+                              title: pg.title,
+                              summary: pg.summary,
+                              body_markdown: pg.body_markdown,
+                            },
+                          });
+                          setFeedback({ ok: true, text: `Página «${pg.title}» guardada con éxito.` });
+                        }}
+                      >
+                        Guardar cambios
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    aria-label={`Título de ${pg.title}`}
+                    className="vm-input"
+                    value={pg.title}
+                    onChange={(e) =>
+                      setCmsPages((prev) =>
+                        prev.map((item) =>
+                          item.slug === pg.slug ? { ...item, title: e.target.value } : item
+                        )
+                      )
+                    }
+                  />
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                    <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                      Insertar formato rápido:
+                    </span>
                     <button
                       type="button"
-                      className="vm-btn vm-btn-secondary vm-btn-sm"
-                      onClick={async () => {
-                        await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
-                          method: "PATCH",
-                          body: {
-                            title: pg.title,
-                            summary: pg.summary,
-                            body_markdown: pg.body_markdown,
-                          },
-                        });
-                        setFeedback({ ok: true, text: `Página '${pg.title}' guardada con éxito.` });
-                      }}
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      style={{ fontSize: "0.78rem", minHeight: "30px", paddingBlock: "3px" }}
+                      onClick={() => appendSnippet("## Nuevo apartado informativo")}
                     >
-                      Guardar cambios
+                      + Subtítulo
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      style={{ fontSize: "0.78rem", minHeight: "30px", paddingBlock: "3px" }}
+                      onClick={() => appendSnippet("**Dato importante para el cliente:** escriba aquí el detalle.")}
+                    >
+                      + Frase destacada
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      style={{ fontSize: "0.78rem", minHeight: "30px", paddingBlock: "3px" }}
+                      onClick={() => appendSnippet("- Primer punto claro\n- Segundo punto claro")}
+                    >
+                      + Lista de puntos
                     </button>
                   </div>
+                  <textarea
+                    rows={5}
+                    aria-label={`Contenido de ${pg.title}`}
+                    className="vm-textarea"
+                    value={pg.body_markdown}
+                    onChange={(e) =>
+                      setCmsPages((prev) =>
+                        prev.map((item) =>
+                          item.slug === pg.slug ? { ...item, body_markdown: e.target.value } : item
+                        )
+                      )
+                    }
+                  />
                 </div>
-                <input
-                  type="text"
-                  aria-label={`Título de ${pg.title}`}
-                  className="vm-input"
-                  value={pg.title}
-                  onChange={(e) =>
-                    setCmsPages((prev) =>
-                      prev.map((item) =>
-                        item.slug === pg.slug ? { ...item, title: e.target.value } : item
-                      )
-                    )
-                  }
-                />
-                <textarea
-                  rows={4}
-                  aria-label={`Contenido de ${pg.title}`}
-                  className="vm-textarea"
-                  value={pg.body_markdown}
-                  onChange={(e) =>
-                    setCmsPages((prev) =>
-                      prev.map((item) =>
-                        item.slug === pg.slug ? { ...item, body_markdown: e.target.value } : item
-                      )
-                    )
-                  }
-                />
+              );
+            })}
+          </section>
+
+          <section className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+            <div>
+              <h2 style={{ marginTop: 0, marginBottom: "4px" }}>Preguntas frecuentes publicadas ({cmsFaqs.length})</h2>
+              <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                Respuestas visibles en portada y en la ayuda de la tienda para resolver dudas habituales de clientes.
+              </p>
+            </div>
+
+            {cmsFaqs.length === 0 ? (
+              <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+                Todavía no hay preguntas frecuentes registradas.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "12px" }}>
+                {cmsFaqs.map((faq) => (
+                  <div
+                    key={faq.id}
+                    style={{
+                      padding: "14px",
+                      background: "var(--vm-bg-elevated)",
+                      borderRadius: "var(--vm-radius-md)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      display: "grid",
+                      gap: "8px",
+                    }}
+                  >
+                    <input
+                      type="text"
+                      aria-label={`Pregunta frecuente: ${faq.question}`}
+                      className="vm-input"
+                      value={faq.question}
+                      onChange={(e) =>
+                        setCmsFaqs((prev) =>
+                          prev.map((f) => (f.id === faq.id ? { ...f, question: e.target.value } : f))
+                        )
+                      }
+                    />
+                    <textarea
+                      rows={2}
+                      aria-label={`Respuesta para: ${faq.question}`}
+                      className="vm-textarea"
+                      value={faq.answer}
+                      onChange={(e) =>
+                        setCmsFaqs((prev) =>
+                          prev.map((f) => (f.id === faq.id ? { ...f, answer: e.target.value } : f))
+                        )
+                      }
+                    />
+                    <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                        onClick={async () => {
+                          await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
+                            method: "PATCH",
+                            body: {
+                              question: faq.question,
+                              answer: faq.answer,
+                              is_visible: faq.is_visible,
+                            },
+                          });
+                          setFeedback({ ok: true, text: "Pregunta frecuente actualizada." });
+                        }}
+                      >
+                        Guardar respuesta
+                      </button>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                        onClick={async () => {
+                          await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
+                            method: "DELETE",
+                          });
+                          await loadCms();
+                          setFeedback({ ok: true, text: "Pregunta frecuente retirada de la tienda." });
+                        }}
+                      >
+                        Retirar
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </section>
 
           <form onSubmit={handleCreateFaq} className="vm-panel" style={{ display: "grid", gap: "12px" }}>
-            <h3 style={{ marginTop: 0 }}>Añadir nueva pregunta frecuente</h3>
+            <h2 style={{ marginTop: 0, fontSize: "1.15rem" }}>Añadir nueva pregunta frecuente</h2>
             <div className="vm-field">
               <label className="vm-label" htmlFor="faq-q">
                 Pregunta habitual del cliente

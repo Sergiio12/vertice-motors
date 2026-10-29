@@ -141,7 +141,7 @@ export const Header: React.FC = () => {
           alignItems: "center",
           justifyContent: "space-between",
           minHeight: "72px",
-          gap: "16px",
+          gap: "12px",
         }}
       >
         <Link
@@ -191,7 +191,7 @@ export const Header: React.FC = () => {
         <nav
           aria-label="Navegación principal"
           className="vm-desktop-nav"
-          style={{ display: "flex", alignItems: "center", gap: "18px" }}
+          style={{ display: "flex", alignItems: "center", gap: "13px" }}
         >
           {content.header_links.map((item) => {
             const active = location.pathname + location.search === item.href;
@@ -202,7 +202,7 @@ export const Header: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
-                  fontSize: "0.9rem",
+                  fontSize: "0.875rem",
                   fontWeight: 500,
                   color: "var(--vm-text-secondary)",
                   whiteSpace: "nowrap",
@@ -215,7 +215,7 @@ export const Header: React.FC = () => {
                 key={item.href + item.label}
                 to={item.href}
                 style={{
-                  fontSize: "0.9rem",
+                  fontSize: "0.875rem",
                   fontWeight: active ? 700 : 500,
                   color: active ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
                   whiteSpace: "nowrap",
@@ -230,8 +230,8 @@ export const Header: React.FC = () => {
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "5px",
-              fontSize: "0.9rem",
+              gap: "4px",
+              fontSize: "0.875rem",
               fontWeight: location.pathname === "/ayuda" ? 700 : 500,
               color: location.pathname === "/ayuda" ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
               whiteSpace: "nowrap",
@@ -242,7 +242,7 @@ export const Header: React.FC = () => {
           </Link>
         </nav>
 
-        <div className="vm-header-actions" style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+        <div className="vm-header-actions" style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
           {isFeatureEnabled("vehicle_comparison") && compared.length > 0 && (
             <Link
               to="/comparar"

@@ -36,7 +36,7 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
         cta_explore: "Explorar catálogo",
         cta_sell: "Vender vehículo",
         cta_contact_seller: "Solicitar información al vendedor",
-        search_placeholder: "Marca, modelo o versión...",
+        search_placeholder: "Ej. 911, Taycan, Madrid",
         empty_catalog_title: "No hay vehículos que coincidan con estos criterios",
         empty_catalog_action: "Restablecer filtros",
       },
@@ -217,10 +217,37 @@ interface PlatformContextValue {
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
 
+const THEME_SESSION_KEY = "vm_theme_override";
+
+function loadInitialThemeOverride(): "dark" | "light" | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = window.sessionStorage.getItem(THEME_SESSION_KEY);
+    return saved === "light" || saved === "dark" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [config, setConfig] = useState<PublicConfigPayload>(FALLBACK_PUBLIC_CONFIG);
   const [previewMode, setPreviewMode] = useState(false);
-  const [userThemeOverride, setUserThemeOverride] = useState<"dark" | "light" | null>(null);
+  const [userThemeOverride, setUserThemeOverrideState] = useState<"dark" | "light" | null>(
+    loadInitialThemeOverride
+  );
+
+  const setUserThemeOverride = useCallback((mode: "dark" | "light" | null) => {
+    setUserThemeOverrideState(mode);
+    try {
+      if (mode === "light" || mode === "dark") {
+        window.sessionStorage.setItem(THEME_SESSION_KEY, mode);
+      } else {
+        window.sessionStorage.removeItem(THEME_SESSION_KEY);
+      }
+    } catch {
+      // Ignorado en contextos restringidos
+    }
+  }, []);
   const [metadata, setMetadata] = useState<CatalogMetadata>({
     categories: [],
     brands: [],
