@@ -65,7 +65,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/auth/sessions/revoke-others/` | Autenticado | Cierra todas las sesiones del usuario salvo la actual. |
 | `POST /api/v1/auth/account/delete/` | Autenticado + Reautenticación | Baja lógica auditada, anonimización de credenciales, retirada de anuncios y revocación total de sesiones. |
 | `GET /api/v1/auth/gdpr/export/` | Autenticado + Reautenticación | Archivo JSON estructurado de acceso y portabilidad RGPD (Art. 15 y 20), auditado y libre de secretos internos. |
-| `GET /api/v1/appointments/mine/` · `GET /api/v1/seller/appointments/` · `PATCH /api/v1/seller/appointments/<uuid>/` | Autenticado | Consulta de citas propias y confirmación/cancelación por el vendedor propietario con notificación al comprador. |
+| `GET /api/v1/inquiries/mine/` | Autenticado | Bandeja personal del comprador con las consultas enviadas y las respuestas descifradas de cada vendedor (`status_label` en español llano), estrictamente aislada por usuario. |
+| `GET /api/v1/appointments/mine/` · `POST /api/v1/appointments/mine/<uuid>/cancel/` · `GET /api/v1/seller/appointments/` · `PATCH /api/v1/seller/appointments/<uuid>/` | Autenticado | Consulta y cancelación autoservicio de citas propias (liberando tramo horario y notificando al vendedor) y confirmación/gestión por el vendedor propietario. |
 | `GET/POST /api/v1/favorites/` · `DELETE /api/v1/favorites/<public_id>/` | `marketplace.favorite_listings` | Gestión de vehículos favoritos del usuario. |
 | `GET /api/v1/seller/dashboard-summary/` | Autenticado | Resumen comercial ejecutivo calculado 100 % en servidor para el vendedor: recuento por estado, valor total en escaparate, favoritos recibidos, consultas sin responder, citas pendientes y recomendaciones accionables (`action_tips_es`). |
 | `GET/POST /api/v1/seller/listings/` | `listings.create_own` | Listado de inventario propio del vendedor y alta de nuevos anuncios. |

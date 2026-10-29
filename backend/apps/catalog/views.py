@@ -1153,6 +1153,8 @@ def _dealers_queryset():
         )
         .annotate(
             published_listings_count=Count("listings", filter=Q(listings__status="published"), distinct=True),
+            min_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
+            max_price_eur=Max("listings__price_eur", filter=Q(listings__status="published")),
             total_inquiries_count=Count("listings__inquiries", distinct=True),
             answered_inquiries_count=Count(
                 "listings__inquiries",
@@ -1206,6 +1208,8 @@ class PublicDealerDetailView(APIView):
         dealer = get_object_or_404(
             User.objects.filter(seller_type="dealer", account_status="active", is_active=True).annotate(
                 published_listings_count=Count("listings", filter=Q(listings__status="published"), distinct=True),
+                min_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
+                max_price_eur=Max("listings__price_eur", filter=Q(listings__status="published")),
                 total_inquiries_count=Count("listings__inquiries", distinct=True),
                 answered_inquiries_count=Count(
                     "listings__inquiries",
@@ -1309,6 +1313,58 @@ class MyAppointmentListView(APIView):
     def get(self, request):
         qs = ViewingAppointment.objects.filter(requester_user=request.user).select_related("listing")
         return Response({"results": ViewingAppointmentReadSerializer(qs, many=True).data})
+
+
+class MyAppointmentCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, public_id: str):
+        appt = get_object_or_404(
+            ViewingAppointment.objects.select_related("listing", "listing__owner"),
+            public_id=public_id,
+            requester_user=request.user,
+        )
+        if appt.status != "cancelled":
+            appt.status = "cancelled"
+            appt.save(update_fields=["status", "updated_at"])
+
+            from apps.notifications.services import emit_user_notification
+
+            emit_user_notification(
+                recipient=appt.listing.owner,
+                category="system",
+                title=f"Cita cancelada por el interesado: {appt.listing.title}",
+                body=f"El interesado ha liberado el tramo horario del {appt.scheduled_for:%d/%m/%Y %H:%M}.",
+                action_url="/mi-cuenta?tab=inquiries",
+                metadata={"appointment_public_id": str(appt.public_id), "status": "cancelled"},
+            )
+            record_audit_event(
+                domain="catalog",
+                action="appointment_cancelled_by_requester",
+                summary=f"Cita '{appt.public_id}' cancelada por su solicitante.",
+                actor=request.user,
+                request=request,
+                target_type="ViewingAppointment",
+                target_id=str(appt.public_id),
+            )
+        return Response(ViewingAppointmentReadSerializer(appt).data, status=status.HTTP_200_OK)
+
+
+class MyInquiryListView(APIView):
+    """Bandeja personal del comprador con las consultas que envió y las respuestas descifradas de cada vendedor."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        owner_filter = Q(sender_user=request.user)
+        if request.user.email_verified and request.user.email:
+            owner_filter |= Q(sender_user__isnull=True, sender_email__iexact=request.user.email)
+        qs = (
+            SellerContactRequest.objects.filter(owner_filter)
+            .select_related("listing")
+            .order_by("-created_at")[:100]
+        )
+        return Response({"results": SellerContactRequestReadSerializer(qs, many=True).data})
 
 
 class SellerAppointmentListView(APIView):

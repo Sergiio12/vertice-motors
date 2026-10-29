@@ -71,7 +71,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Abre la ficha del vehículo que te interese pulsando sobre su fotografía o título.",
       "Para escribir una consulta, rellena tu nombre, correo y pregunta en el recuadro de contacto derecho y pulsa «Enviar consulta».",
       "Si prefieres verlo, pulsa «Reservar cita o prueba», elige entre visita en exposición, prueba en carretera o videollamada en directo, selecciona fecha y hora y confirma.",
-      "Recibirás un aviso en tu cuenta en cuanto el vendedor confirme la cita.",
+      "En «Mi cuenta → Mis consultas y citas» puedes leer en cualquier momento las respuestas de los vendedores y, si no puedes acudir a una reserva, pulsar «Cancelar mi cita» para liberar el horario.",
     ],
     ctaLabel: "Ver concesionarios verificados",
     ctaHref: "/concesionarios",

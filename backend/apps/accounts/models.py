@@ -216,7 +216,7 @@ class UserSession(models.Model):
     session_token = models.CharField(max_length=64, unique=True, db_index=True)
     django_session_key = models.CharField(max_length=64, blank=True, default="", db_index=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tracked_sessions")
-    user_agent = models.CharField(max_length=240, blank=True, default="")
+    user_agent = EncryptedTextField(blank=True, default="", crypto_context="session_user_agent")
     ip_hash = models.CharField(max_length=64, blank=True, default="")
     mfa_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

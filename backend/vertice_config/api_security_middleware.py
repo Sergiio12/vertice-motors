@@ -15,6 +15,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from vertice_config.crypto import (
     EnvelopeSecurityError,
+    compute_client_channel_fingerprint,
     get_channel_aes_key,
     perform_server_ecdh_handshake,
     seal_api_envelope,
@@ -91,6 +92,10 @@ class ApiPerimeterAndCryptoMiddleware:
         is_encrypted_req = str(request.headers.get("X-Vertice-Encrypted", "")).strip() == "1"
         enc_query_hdr = str(request.headers.get("X-Vertice-Encrypted-Query", "")).strip()
         wants_encrypted_resp = str(request.headers.get("X-Vertice-Accept-Encrypted", "")).strip() == "1"
+        client_fp = compute_client_channel_fingerprint(
+            remote_addr=str(request.META.get("REMOTE_ADDR", "")),
+            user_agent=str(request.META.get("HTTP_USER_AGENT", "")),
+        )
 
         if enc_query_hdr:
             try:
@@ -99,6 +104,7 @@ class ApiPerimeterAndCryptoMiddleware:
                     method=request.method,
                     path=path,
                     encoded_header=enc_query_hdr,
+                    client_fingerprint=client_fp,
                 )
                 request.META["QUERY_STRING"] = decrypted_qs
                 if hasattr(request, "_get"):
@@ -121,7 +127,7 @@ class ApiPerimeterAndCryptoMiddleware:
                     status=426,
                 )
             try:
-                get_channel_aes_key(channel_id)
+                get_channel_aes_key(channel_id, client_fingerprint=client_fp)
             except EnvelopeSecurityError as exc:
                 return JsonResponse(
                     {"error": {"code": exc.code, "message": exc.message}},
@@ -161,6 +167,7 @@ class ApiPerimeterAndCryptoMiddleware:
                         method=request.method,
                         path=path,
                         raw_body=raw_body,
+                        client_fingerprint=client_fp,
                     )
                     request._body = decrypted
                 except EnvelopeSecurityError as exc:
@@ -201,6 +208,7 @@ class ApiPerimeterAndCryptoMiddleware:
                     status_code=response.status_code,
                     path=path,
                     plaintext_bytes=response.content,
+                    client_fingerprint=client_fp,
                 )
                 response.content = sealed
                 response["Content-Length"] = str(len(sealed))
@@ -250,7 +258,11 @@ def channel_handshake_view(request):
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
         pub_b64 = str(body.get("clientPublicKeySpkiB64", ""))
-        result = perform_server_ecdh_handshake(pub_b64)
+        client_fp = compute_client_channel_fingerprint(
+            remote_addr=str(request.META.get("REMOTE_ADDR", "")),
+            user_agent=str(request.META.get("HTTP_USER_AGENT", "")),
+        )
+        result = perform_server_ecdh_handshake(pub_b64, client_fingerprint=client_fp)
         return JsonResponse(result, status=200)
     except EnvelopeSecurityError as exc:
         return JsonResponse({"error": {"code": exc.code, "message": exc.message}}, status=exc.status_code)

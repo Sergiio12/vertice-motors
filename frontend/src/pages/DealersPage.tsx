@@ -6,7 +6,7 @@ import { usePlatform } from "../context/PlatformContext";
 import type { PublicDealerProfile } from "../types/domain";
 
 export const DealersPage: React.FC = () => {
-  const { isFeatureEnabled } = usePlatform();
+  const { isFeatureEnabled, formatPrice } = usePlatform();
   const [dealers, setDealers] = useState<PublicDealerProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [cityFilter, setCityFilter] = useState("");
@@ -139,6 +139,31 @@ export const DealersPage: React.FC = () => {
                   <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", margin: "10px 0 0" }}>
                     {dealer.dealer_bio}
                   </p>
+                )}
+
+                {typeof dealer.min_price_eur === "number" && dealer.min_price_eur > 0 && (
+                  <div
+                    style={{
+                      marginTop: "12px",
+                      padding: "8px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      fontSize: "0.85rem",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                    }}
+                  >
+                    <span>
+                      Vehículos desde <strong className="vm-mono">{formatPrice(dealer.min_price_eur)}</strong>
+                    </span>
+                    {typeof dealer.min_monthly_from_eur === "number" && dealer.min_monthly_from_eur > 0 && (
+                      <span style={{ color: "var(--vm-accent-ink)", fontWeight: 600 }}>
+                        Desde {formatPrice(dealer.min_monthly_from_eur)}/mes
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
 

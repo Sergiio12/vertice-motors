@@ -333,6 +333,7 @@ class SellerContactRequestCreateSerializer(serializers.Serializer):
 class SellerContactRequestReadSerializer(serializers.ModelSerializer):
     listing_title = serializers.CharField(source="listing.title", read_only=True)
     listing_slug = serializers.CharField(source="listing.slug", read_only=True)
+    status_label = serializers.SerializerMethodField()
 
     class Meta:
         model = SellerContactRequest
@@ -348,8 +349,16 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
             "reply_message",
             "replied_at",
             "status",
+            "status_label",
             "created_at",
         ]
+
+    def get_status_label(self, obj: SellerContactRequest) -> str:
+        if obj.status == "answered" or obj.reply_message:
+            return "Respondida por el vendedor"
+        if obj.status == "archived":
+            return "Archivada"
+        return "Enviada — pendiente de respuesta"
 
 
 class PublicDealerProfileSerializer(serializers.Serializer):
@@ -357,14 +366,37 @@ class PublicDealerProfileSerializer(serializers.Serializer):
     company_name = serializers.SerializerMethodField()
     city = serializers.CharField()
     dealer_verified = serializers.BooleanField()
+    trust_badge_label = serializers.SerializerMethodField()
     dealer_bio = serializers.CharField()
     dealer_schedule = serializers.CharField()
     published_listings_count = serializers.IntegerField()
+    min_price_eur = serializers.SerializerMethodField()
+    max_price_eur = serializers.SerializerMethodField()
+    min_monthly_from_eur = serializers.SerializerMethodField()
     response_rate_pct = serializers.SerializerMethodField()
     member_since = serializers.DateTimeField(source="created_at")
 
     def get_company_name(self, obj) -> str:
         return obj.company_name or obj.full_name
+
+    def get_trust_badge_label(self, obj) -> str:
+        return "Exposición oficial verificada" if obj.dealer_verified else "Profesional registrado"
+
+    def get_min_price_eur(self, obj) -> int | None:
+        val = getattr(obj, "min_price_eur", None)
+        return int(val) if val is not None else None
+
+    def get_max_price_eur(self, obj) -> int | None:
+        val = getattr(obj, "max_price_eur", None)
+        return int(val) if val is not None else None
+
+    def get_min_monthly_from_eur(self, obj) -> int | None:
+        from apps.catalog.calculators import compute_quick_monthly_from_eur
+
+        val = getattr(obj, "min_price_eur", None)
+        if val is None or int(val) <= 0:
+            return None
+        return compute_quick_monthly_from_eur(int(val))
 
     def get_response_rate_pct(self, obj) -> int:
         total = int(getattr(obj, "total_inquiries_count", 0) or 0)

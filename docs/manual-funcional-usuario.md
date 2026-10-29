@@ -273,5 +273,9 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Cada vez que un vendedor baja el precio de un vehículo publicado, el sistema registra de forma transparente el precio anterior y el ahorro logrado, destacando automáticamente las mejores bajadas recientes en la portada.
 - **«Soy vendedor: ¿dónde veo de un vistazo cómo van mis anuncios?»**
   En **Mi cuenta → Mis anuncios** tienes en la parte superior tu **Resumen comercial de actividad** con el valor total de tus vehículos publicados, cuántas personas los han guardado en favoritos, cuántas consultas o citas tienes pendientes de contestar y consejos prácticos para vender antes.
+- **«He enviado una consulta o reservado una cita: ¿dónde leo la respuesta o cómo cancelo si me surge un imprevisto?»**
+  Entra en **Mi cuenta → Mis consultas y citas**. Allí tienes juntas todas las preguntas que enviaste con la respuesta privada de cada vendedor y todas tus citas reservadas. Si no puedes acudir, pulsa **«Cancelar mi cita»** y el tramo horario quedará libre al instante.
+- **«¿Cómo sé qué precios y facilidades tiene un concesionario antes de abrir todos sus coches?»**
+  En la sección **Concesionarios** verás en cada ficha desde qué precio y cuota mensual empiezan sus vehículos publicados. Y al abrir la exposición de cualquier concesionario dispones de un buscador interno y botones por tipo de vehículo para filtrar su stock en el acto.
 - **«¿Los gastos de transferencia y la cuota mensual me obligan a contratar financiación?»**
   No. Son herramientas informativas gratuitas calculadas con precisión por nuestro servidor para que conozcas el coste real orientativo antes de hablar con el vendedor.

@@ -6,6 +6,8 @@ Núcleo criptográfico de VÉRTICE Motors:
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import time
@@ -195,7 +197,18 @@ class EnvelopeSecurityError(Exception):
         self.status_code = status_code
 
 
-def perform_server_ecdh_handshake(client_pub_spki_b64: str) -> dict[str, Any]:
+def compute_client_channel_fingerprint(*, remote_addr: str = "", user_agent: str = "") -> str:
+    ip_norm = (remote_addr or "127.0.0.1").strip()
+    ua_norm = (user_agent or "").strip()[:160]
+    secret = str(getattr(settings, "SECRET_KEY", "vertice-fp")).encode("utf-8")
+    return hmac.new(secret, f"{ip_norm}|{ua_norm}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def perform_server_ecdh_handshake(
+    client_pub_spki_b64: str,
+    *,
+    client_fingerprint: str = "",
+) -> dict[str, Any]:
     try:
         client_der = base64.b64decode(client_pub_spki_b64.strip(), validate=True)
         client_pub = serialization.load_der_public_key(client_der)
@@ -226,7 +239,7 @@ def perform_server_ecdh_handshake(client_pub_spki_b64: str) -> dict[str, Any]:
 
     cache.set(
         f"vertice:crypto_channel:{channel_id}",
-        base64.b64encode(aes_key).decode("ascii"),
+        {"k": base64.b64encode(aes_key).decode("ascii"), "fp": client_fingerprint},
         timeout=CHANNEL_TTL_SECONDS,
     )
     return {
@@ -237,21 +250,39 @@ def perform_server_ecdh_handshake(client_pub_spki_b64: str) -> dict[str, Any]:
     }
 
 
-def get_channel_aes_key(channel_id: str) -> bytes:
+def get_channel_aes_key(channel_id: str, *, client_fingerprint: str = "") -> bytes:
     if not channel_id:
         raise EnvelopeSecurityError("missing_channel", "Identificador de canal seguro ausente.", status_code=401)
-    cached_b64 = cache.get(f"vertice:crypto_channel:{channel_id}")
-    if not cached_b64:
+    cached_entry = cache.get(f"vertice:crypto_channel:{channel_id}")
+    if not cached_entry:
         raise EnvelopeSecurityError(
             "channel_expired",
             "El canal cifrado ha expirado o no existe. Ejecute un nuevo handshake seguro.",
             status_code=401,
         )
+    if isinstance(cached_entry, dict):
+        stored_fp = str(cached_entry.get("fp", ""))
+        if stored_fp and client_fingerprint and not hmac.compare_digest(stored_fp, client_fingerprint):
+            raise EnvelopeSecurityError(
+                "channel_binding_mismatch",
+                "El canal cifrado está vinculado criptográficamente a otro dispositivo u origen.",
+                status_code=401,
+            )
+        cached_b64 = str(cached_entry["k"])
+    else:
+        cached_b64 = str(cached_entry)
     return base64.b64decode(cached_b64)
 
 
-def unseal_api_envelope(*, channel_id: str, method: str, path: str, raw_body: bytes) -> bytes:
-    aes_key = get_channel_aes_key(channel_id)
+def unseal_api_envelope(
+    *,
+    channel_id: str,
+    method: str,
+    path: str,
+    raw_body: bytes,
+    client_fingerprint: str = "",
+) -> bytes:
+    aes_key = get_channel_aes_key(channel_id, client_fingerprint=client_fingerprint)
     try:
         envelope = json.loads(raw_body.decode("utf-8"))
     except Exception as exc:  # noqa: BLE001
@@ -298,8 +329,15 @@ def unseal_api_envelope(*, channel_id: str, method: str, path: str, raw_body: by
         ) from exc
 
 
-def seal_api_envelope(*, channel_id: str, status_code: int, path: str, plaintext_bytes: bytes) -> bytes:
-    aes_key = get_channel_aes_key(channel_id)
+def seal_api_envelope(
+    *,
+    channel_id: str,
+    status_code: int,
+    path: str,
+    plaintext_bytes: bytes,
+    client_fingerprint: str = "",
+) -> bytes:
+    aes_key = get_channel_aes_key(channel_id, client_fingerprint=client_fingerprint)
     iv = os.urandom(12)
     ts = int(time.time())
     aad = f"RESP:{status_code}:{path}:{ts}".encode()
@@ -314,9 +352,16 @@ def seal_api_envelope(*, channel_id: str, status_code: int, path: str, plaintext
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
-def unseal_encrypted_query_string(*, channel_id: str, method: str, path: str, encoded_header: str) -> str:
+def unseal_encrypted_query_string(
+    *,
+    channel_id: str,
+    method: str,
+    path: str,
+    encoded_header: str,
+    client_fingerprint: str = "",
+) -> str:
     """Descifra parámetros de consulta (`GET ?...`) encapsulados en `X-Vertice-Encrypted-Query` con anti-replay."""
-    aes_key = get_channel_aes_key(channel_id)
+    aes_key = get_channel_aes_key(channel_id, client_fingerprint=client_fingerprint)
     try:
         padded = encoded_header + ("=" * ((4 - len(encoded_header) % 4) % 4))
         raw_json = base64.urlsafe_b64decode(padded.encode("ascii"))

@@ -22,7 +22,13 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/appointments/", views.PublicAppointmentCreateView.as_view(), name="catalog-listing-appointments"),
     path("catalog/listings/<slug:slug>/report/", views.PublicListingReportCreateView.as_view(), name="catalog-listing-report"),
     path("favorites/", views.FavoriteListToggleView.as_view(), name="favorites-list-toggle"),
+    path("inquiries/mine/", views.MyInquiryListView.as_view(), name="inquiries-mine"),
     path("appointments/mine/", views.MyAppointmentListView.as_view(), name="appointments-mine"),
+    path(
+        "appointments/mine/<uuid:public_id>/cancel/",
+        views.MyAppointmentCancelView.as_view(),
+        name="appointments-mine-cancel",
+    ),
     path("seller/dashboard-summary/", views.SellerDashboardSummaryView.as_view(), name="seller-dashboard-summary"),
     path("seller/listings/", views.SellerListingListCreateView.as_view(), name="seller-listings"),
     path("seller/listings/import-csv/", views.SellerListingCsvImportView.as_view(), name="seller-listings-import-csv"),

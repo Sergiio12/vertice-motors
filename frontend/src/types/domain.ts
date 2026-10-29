@@ -307,9 +307,13 @@ export interface PublicDealerProfile {
   company_name: string;
   city: string;
   dealer_verified: boolean;
+  trust_badge_label?: string;
   dealer_bio: string;
   dealer_schedule: string;
   published_listings_count: number;
+  min_price_eur?: number | null;
+  max_price_eur?: number | null;
+  min_monthly_from_eur?: number | null;
   response_rate_pct: number;
   member_since: string;
 }

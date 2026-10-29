@@ -24,6 +24,7 @@ interface InquiryItem {
   reply_message?: string;
   replied_at?: string | null;
   status: string;
+  status_label?: string;
   created_at: string;
 }
 
@@ -75,7 +76,20 @@ interface SessionItem {
   is_current: boolean;
 }
 
-type PortalTab = "listings" | "inquiries" | "favorites" | "notifications" | "security";
+type PortalTab = "listings" | "inquiries" | "my_activity" | "favorites" | "notifications" | "security";
+
+const APPOINTMENT_KIND_LABELS: Record<string, string> = {
+  visita_presencial: "Visita presencial",
+  prueba_dinamica: "Prueba en carretera",
+  videollamada: "Videollamada en directo",
+};
+
+const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente de confirmar",
+  confirmed: "Confirmada",
+  cancelled: "Cancelada",
+  completed: "Realizada",
+};
 
 export const AccountPortalPage: React.FC = () => {
   const { user, loading, logout, refreshSession, hasPerm } = useAuth();
@@ -87,7 +101,7 @@ export const AccountPortalPage: React.FC = () => {
   const defaultTab: PortalTab = canSell ? "listings" : "favorites";
   const tabParam = searchParams.get("tab") as PortalTab | null;
   const activeTab: PortalTab =
-    tabParam && ["listings", "inquiries", "favorites", "notifications", "security"].includes(tabParam)
+    tabParam && ["listings", "inquiries", "my_activity", "favorites", "notifications", "security"].includes(tabParam)
       ? tabParam
       : defaultTab;
 
@@ -96,6 +110,8 @@ export const AccountPortalPage: React.FC = () => {
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [sellerSummary, setSellerSummary] = useState<SellerDashboardSummaryResponse | null>(null);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
+  const [mySentInquiries, setMySentInquiries] = useState<InquiryItem[]>([]);
+  const [myBookedAppointments, setMyBookedAppointments] = useState<AppointmentItem[]>([]);
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -147,17 +163,21 @@ export const AccountPortalPage: React.FC = () => {
   const loadAllPortalData = useCallback(async () => {
     if (!user) return;
     try {
-      const [favRes, sessRes, notifRes, alertRes] = await Promise.all([
+      const [favRes, sessRes, notifRes, alertRes, sentInqRes, bookedApptRes] = await Promise.all([
         apiRequest<{ results: VehicleListing[] }>("/api/v1/favorites/"),
         apiRequest<{ sessions: SessionItem[] }>("/api/v1/auth/sessions/"),
         apiRequest<{ unread_count?: number; results?: NotificationItem[] }>("/api/v1/notifications/"),
         apiRequest<{ results?: SavedAlertItem[] }>("/api/v1/alerts/saved-searches/"),
+        apiRequest<{ results?: InquiryItem[] }>("/api/v1/inquiries/mine/"),
+        apiRequest<{ results?: AppointmentItem[] }>("/api/v1/appointments/mine/"),
       ]);
       setFavorites(favRes.results ?? []);
       setSessions(sessRes.sessions ?? []);
       setNotifications(notifRes.results ?? []);
       setUnreadCount(notifRes.unread_count ?? 0);
       setSavedAlerts(alertRes.results ?? []);
+      setMySentInquiries(sentInqRes.results ?? []);
+      setMyBookedAppointments(bookedApptRes.results ?? []);
 
       if (user.permissions.includes("marketplace.create_listings") || user.role_slug === "seller") {
         const [listRes, inqRes, apptRes, sumRes] = await Promise.all([
@@ -476,6 +496,13 @@ export const AccountPortalPage: React.FC = () => {
           onClick={() => setActiveTab("favorites")}
         >
           Favoritos ({favorites.length})
+        </button>
+        <button
+          type="button"
+          className={`vm-btn vm-btn-sm ${activeTab === "my_activity" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+          onClick={() => setActiveTab("my_activity")}
+        >
+          Mis consultas y citas ({mySentInquiries.length + myBookedAppointments.length})
         </button>
         {isFeatureEnabled("notifications_center") && (
           <button
@@ -1185,6 +1212,117 @@ export const AccountPortalPage: React.FC = () => {
             </div>
           )}
         </section>
+      )}
+
+      {activeTab === "my_activity" && (
+        <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+          <section className="vm-panel">
+            <h2 style={{ marginTop: 0 }}>Mis consultas enviadas a vendedores ({mySentInquiries.length})</h2>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", maxWidth: "72ch" }}>
+              Aquí puedes leer todas las preguntas que has enviado sobre vehículos y las respuestas privadas de cada
+              vendedor o concesionario.
+            </p>
+            {mySentInquiries.length === 0 ? (
+              <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                Todavía no has enviado ninguna consulta sobre vehículos del catálogo.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "12px", marginTop: "14px" }}>
+                {mySentInquiries.map((inq) => (
+                  <article key={inq.id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                      <div>
+                        <strong>{inq.listing_title}</strong>
+                        <span style={{ color: "var(--vm-text-secondary)", fontSize: "0.875rem" }}> · {inq.topic}</span>
+                      </div>
+                      <span className="vm-badge vm-badge-accent">
+                        {inq.status_label ??
+                          (inq.status === "answered" ? "Respondida por el vendedor" : "Enviada — pendiente de respuesta")}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0 }}>{inq.message}</p>
+                    {inq.reply_message && (
+                      <div
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: "var(--vm-radius-md)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "4px" }}>
+                          Respuesta del vendedor
+                        </div>
+                        <p style={{ margin: 0 }}>{inq.reply_message}</p>
+                      </div>
+                    )}
+                    <div>
+                      <Link to={`/vehiculo/${inq.listing_slug}`} className="vm-btn vm-btn-secondary vm-btn-sm">
+                        Ver ficha del vehículo
+                      </Link>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="vm-panel">
+            <h2 style={{ marginTop: 0 }}>Mis citas de visita o prueba ({myBookedAppointments.length})</h2>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", maxWidth: "72ch" }}>
+              Revisa tus reservas para ver o probar un vehículo. Si no puedes acudir, cancélala en un clic para liberar
+              el horario.
+            </p>
+            {myBookedAppointments.length === 0 ? (
+              <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                No tienes citas programadas actualmente.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "12px", marginTop: "14px" }}>
+                {myBookedAppointments.map((ap) => (
+                  <article key={ap.public_id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                      <strong>{ap.listing_title}</strong>
+                      <span className="vm-badge vm-badge-accent">
+                        {APPOINTMENT_STATUS_LABELS[ap.status] ?? ap.status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+                      {APPOINTMENT_KIND_LABELS[ap.appointment_kind] ?? ap.appointment_kind} ·{" "}
+                      {new Date(ap.scheduled_for).toLocaleString("es-ES")}
+                    </div>
+                    {ap.seller_response && (
+                      <p style={{ margin: 0, fontSize: "0.92rem" }}>
+                        <strong>Nota del vendedor:</strong> {ap.seller_response}
+                      </p>
+                    )}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <Link to={`/vehiculo/${ap.listing_slug}`} className="vm-btn vm-btn-secondary vm-btn-sm">
+                        Ver ficha del vehículo
+                      </Link>
+                      {(ap.status === "pending" || ap.status === "confirmed") && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          onClick={async () => {
+                            await apiRequest(`/api/v1/appointments/mine/${ap.public_id}/cancel/`, {
+                              method: "POST",
+                              body: {},
+                            });
+                            setFeedback({ ok: true, text: "Cita cancelada y tramo horario liberado." });
+                            await loadAllPortalData();
+                          }}
+                        >
+                          Cancelar mi cita
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {activeTab === "notifications" && (
