@@ -11,6 +11,7 @@ import { VehicleCard } from "../components/VehicleCard";
 import type {
   AnnualOwnershipCostResponse,
   AvailableAppointmentSlot,
+  ListingSummarySheet,
   SafePurchaseDossierResponse,
   TradeInUpgradeQuoteResponse,
   VehicleInspectionGuideResponse,
@@ -58,6 +59,11 @@ export const VehicleDetailPage: React.FC = () => {
   // Hoja Informativa de Compra Segura (100 % Backend)
   const [dossier, setDossier] = useState<SafePurchaseDossierResponse | null>(null);
   const [loadingDossier, setLoadingDossier] = useState(false);
+
+  // Resumen Claro en Español para compartir o guardar (100 % Backend)
+  const [summarySheet, setSummarySheet] = useState<ListingSummarySheet | null>(null);
+  const [loadingSummarySheet, setLoadingSummarySheet] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
 
   // Coste Anual de Mantenimiento y Uso (TCO 100 % Backend)
   const [annualKm, setAnnualKm] = useState(15000);
@@ -969,6 +975,112 @@ export const VehicleDetailPage: React.FC = () => {
                 </ol>
               </div>
             )}
+
+            <div style={{ marginTop: "8px" }}>
+              <button
+                type="button"
+                disabled={loadingSummarySheet}
+                onClick={async () => {
+                  if (summarySheet) {
+                    setSummarySheet(null);
+                    setSummaryCopied(false);
+                    return;
+                  }
+                  setLoadingSummarySheet(true);
+                  setSummaryCopied(false);
+                  try {
+                    const sheet = await apiRequest<ListingSummarySheet>(
+                      `/api/v1/catalog/listings/${vehicle.slug}/summary-sheet/`
+                    );
+                    if (sheet && typeof sheet.plain_text_summary_es === "string") {
+                      setSummarySheet(sheet);
+                    }
+                  } catch {
+                    // Ignorar si no disponible
+                  } finally {
+                    setLoadingSummarySheet(false);
+                  }
+                }}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                style={{ width: "100%" }}
+              >
+                <span>
+                  {summarySheet
+                    ? "Ocultar resumen claro"
+                    : "Resumen claro para compartir o guardar"}
+                </span>
+              </button>
+
+              {summarySheet && (
+                <div
+                  className="vm-alert"
+                  style={{ marginTop: "10px", display: "grid", gap: "10px", fontSize: "0.85rem" }}
+                >
+                  <div style={{ fontWeight: 700 }}>
+                    Ficha resumida en español claro lista para enviar o guardar
+                  </div>
+                  <pre
+                    style={{
+                      margin: 0,
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      fontFamily: "var(--vm-font-mono)",
+                      fontSize: "0.8rem",
+                      color: "var(--vm-text-primary)",
+                    }}
+                  >
+                    {summarySheet.plain_text_summary_es}
+                  </pre>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard?.writeText(summarySheet.plain_text_summary_es);
+                        } catch {
+                          // Fallback silencioso en entornos restringidos
+                        }
+                        setSummaryCopied(true);
+                      }}
+                      className="vm-btn vm-btn-primary vm-btn-sm"
+                    >
+                      Copiar resumen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([summarySheet.plain_text_summary_es], {
+                          type: "text/plain;charset=utf-8",
+                        });
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement("a");
+                        link.href = url;
+                        link.download = summarySheet.filename || `resumen-${vehicle.slug}.txt`;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Descargar resumen (.txt)
+                    </button>
+                    {summaryCopied && (
+                      <span
+                        role="status"
+                        style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--vm-accent-ink)" }}
+                      >
+                        Resumen copiado al portapapeles
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {inspectionGuide && inspectionGuide.inspection_points.length > 0 && (
               <div style={{ marginTop: "8px" }}>

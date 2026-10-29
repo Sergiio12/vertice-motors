@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
 import type {
   SellerDashboardSummaryResponse,
+  SellerListingQualityScore,
   ValuationEstimateResponse,
   VehicleListing,
 } from "../types/domain";
@@ -109,6 +110,8 @@ export const AccountPortalPage: React.FC = () => {
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [sellerSummary, setSellerSummary] = useState<SellerDashboardSummaryResponse | null>(null);
+  const [qualityScores, setQualityScores] = useState<Record<string, SellerListingQualityScore>>({});
+  const [loadingQualityId, setLoadingQualityId] = useState<string | null>(null);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [mySentInquiries, setMySentInquiries] = useState<InquiryItem[]>([]);
   const [myBookedAppointments, setMyBookedAppointments] = useState<AppointmentItem[]>([]);
@@ -1033,6 +1036,43 @@ export const AccountPortalPage: React.FC = () => {
                 </div>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    disabled={loadingQualityId === item.public_id}
+                    onClick={async () => {
+                      if (qualityScores[item.public_id]) {
+                        setQualityScores((prev) => {
+                          const next = { ...prev };
+                          delete next[item.public_id];
+                          return next;
+                        });
+                        return;
+                      }
+                      setLoadingQualityId(item.public_id);
+                      try {
+                        const score = await apiRequest<SellerListingQualityScore>(
+                          `/api/v1/seller/listings/${item.public_id}/quality-score/`
+                        );
+                        if (score && typeof score.score_pct === "number") {
+                          setQualityScores((prev) => ({ ...prev, [item.public_id]: score }));
+                        }
+                      } catch (err) {
+                        setFeedback({
+                          ok: false,
+                          text:
+                            err instanceof ApiRequestError
+                              ? err.message
+                              : "No se pudo analizar la calidad comercial del anuncio.",
+                        });
+                      } finally {
+                        setLoadingQualityId(null);
+                      }
+                    }}
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                  >
+                    {qualityScores[item.public_id] ? "Ocultar análisis" : "Analizar calidad comercial"}
+                  </button>
+
                   <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
                     <Upload size={15} aria-hidden="true" />
                     <span>Subir foto</span>
@@ -1097,6 +1137,107 @@ export const AccountPortalPage: React.FC = () => {
                       </button>
                     )}
                   </div>
+
+                  {qualityScores[item.public_id] && (
+                    <div
+                      style={{
+                        flexBasis: "100%",
+                        borderTop: "1px solid var(--vm-border-subtle)",
+                        paddingTop: "14px",
+                        display: "grid",
+                        gap: "12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "10px",
+                        }}
+                      >
+                        <div>
+                          <strong style={{ fontSize: "0.95rem" }}>
+                            Calidad comercial del anuncio:{" "}
+                            <span className="vm-mono" style={{ color: "var(--vm-accent-ink)" }}>
+                              {qualityScores[item.public_id].score_pct}/100
+                            </span>
+                          </strong>{" "}
+                          <span className="vm-badge vm-badge-accent" style={{ marginLeft: "6px" }}>
+                            {qualityScores[item.public_id].grade_label_es}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                          Diagnóstico orientativo calculado en servidor
+                        </span>
+                      </div>
+
+                      <div
+                        role="progressbar"
+                        aria-label={`Puntuación comercial de ${item.title}`}
+                        aria-valuenow={qualityScores[item.public_id].score_pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        style={{
+                          height: "8px",
+                          borderRadius: "999px",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${qualityScores[item.public_id].score_pct}%`,
+                            height: "100%",
+                            backgroundColor: "var(--vm-brand-accent)",
+                          }}
+                        />
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+                          gap: "12px",
+                          fontSize: "0.875rem",
+                        }}
+                      >
+                        <div
+                          style={{
+                            padding: "12px",
+                            borderRadius: "var(--vm-radius-md)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                            border: "1px solid var(--vm-border-subtle)",
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, marginBottom: "6px" }}>Puntos fuertes detectados</div>
+                          <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px", color: "var(--vm-text-secondary)" }}>
+                            {(qualityScores[item.public_id].completed_strengths_es ?? []).map((st, idx) => (
+                              <li key={idx}>{st}</li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div
+                          style={{
+                            padding: "12px",
+                            borderRadius: "var(--vm-radius-md)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                            border: "1px solid var(--vm-border-subtle)",
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, marginBottom: "6px" }}>Pasos sugeridos para vender antes</div>
+                          <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px", color: "var(--vm-text-secondary)" }}>
+                            {(qualityScores[item.public_id].next_improvements_es ?? []).map((imp, idx) => (
+                              <li key={idx}>{imp}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

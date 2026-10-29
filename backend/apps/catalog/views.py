@@ -2185,6 +2185,39 @@ class PublicSmartSearchView(APIView):
         )
 
 
+class SellerListingQualityScoreView(APIView):
+    """Diagnóstico comercial 100 % Backend para ayudar al vendedor a mejorar su anuncio."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, public_id: str):
+        from apps.catalog.calculators import compute_seller_listing_quality_score
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand").prefetch_related("images"),
+            public_id=public_id,
+            owner=request.user,
+        )
+        return Response(compute_seller_listing_quality_score(listing), status=status.HTTP_200_OK)
+
+
+class PublicListingSummarySheetView(APIView):
+    """Ficha resumen ejecutiva 100 % Backend en español llano lista para guardar o compartir."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        from apps.catalog.calculators import build_buyer_plain_summary_sheet
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+            status="published",
+        )
+        return Response(build_buyer_plain_summary_sheet(listing), status=status.HTTP_200_OK)
+
+
+
 
 
 

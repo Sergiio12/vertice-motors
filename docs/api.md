@@ -5,9 +5,10 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 ## 1. Protocolo de sesión, CSRF y errores
 
 - **Obtención de estado y token CSRF**: `GET /api/v1/auth/me/` establece la cookie `vertice_csrf` y devuelve `csrfToken`, estado `authenticated`, `mfaSatisfied` y perfil/permisos vigentes.
-- **Canal cifrado extremo a extremo (`ECDH P-256 + HKDF-SHA256 + AES-256-GCM`)**:
+- **Canal cifrado extremo a extremo (`ECDH P-256 + HKDF-SHA256 + AES-256-GCM`), Correlación `X-Vertice-Request-Id` y Revocación Explícita**:
   - `POST /api/v1/security/channel/handshake/` intercambia claves públicas efímeras `SPKI P-256` y devuelve `channelId` + `serverPublicKeySpkiB64`.
-  - Con `X-Vertice-Channel` y `X-Vertice-Encrypted: 1`, el cuerpo JSON viaja sellado en un sobre autenticado `{"v":1,"alg":"A256GCM","iv":"...","ts":...,"nonce":"...","ct":"..."}` con protección anti-replay (`401 replay_detected`). Con `X-Vertice-Accept-Encrypted: 1`, el servidor cifra también la respuesta JSON y adjunta siempre `X-Vertice-Content-SHA256`.
+  - `POST /api/v1/security/channel/revoke/` destruye inmediatamente en caché del servidor el canal efímero vinculado al contexto del cliente (invocado automáticamente al cerrar sesión además de borrar la clave en RAM del navegador).
+  - Con `X-Vertice-Channel` y `X-Vertice-Encrypted: 1`, el cuerpo JSON viaja sellado en un sobre autenticado `{"v":1,"alg":"A256GCM","iv":"...","ts":...,"nonce":"...","ct":"..."}` con protección anti-replay (`401 replay_detected`). Con `X-Vertice-Accept-Encrypted: 1` y `X-Vertice-Request-Id: vreq-...`, el servidor cifra la respuesta JSON vinculando `AAD = RESP:{status}:{path}:{ts}:{req_id}`, devuelve `X-Vertice-Request-Id` y adjunta siempre `X-Vertice-Content-SHA256` (impidiendo criptográficamente la sustitución o reinyección cruzada de respuestas entre peticiones concurrentes).
 - **Peticiones mutadoras**: todo `POST`, `PUT`, `PATCH` o `DELETE` debe enviar la cookie de sesión y la cabecera `X-CSRFToken: <valor>`.
 - **Estructura uniforme de error**:
   ```json
@@ -25,7 +26,7 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | Método y ruta | Descripción |
 | :--- | :--- |
 | `GET /api/v1/health/` · `GET /api/v1/health/ready/` | Sondas de disponibilidad (*liveness*) y preparación profunda (*readiness*: base de datos + caché). |
-| `POST /api/v1/security/channel/handshake/` | Negociación criptográfica efímera `ECDH P-256` para establecer canal simétrico `AES-256-GCM` en memoria. |
+| `POST /api/v1/security/channel/handshake/` · `POST /api/v1/security/channel/revoke/` | Negociación criptográfica efímera `ECDH P-256` para establecer canal simétrico `AES-256-GCM` en memoria y revocación inmediata en servidor al cerrar sesión. |
 | `GET /api/v1/config/public/` | Devuelve las secciones públicas publicadas con soporte `ETag` / `If-None-Match` (`HTTP 304`). Con `?preview=1` por un administrador con `config.view_admin` y MFA activo, entrega el borrador en curso (`no-store`). |
 | `GET /api/v1/catalog/metadata/` | Categorías activas, marcas, modelos y definiciones de atributos dinámicos. |
 | `GET /api/v1/catalog/dealers/` · `GET /api/v1/catalog/dealers/<slug>/` | Directorio público de concesionarios activos con insignia `dealer_verified`, tasa de respuesta e inventario publicado del concesionario. |
@@ -66,6 +67,7 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/auth/account/delete/` | Autenticado + Reautenticación | Baja lógica auditada, anonimización de credenciales, retirada de anuncios y revocación total de sesiones. |
 | `GET /api/v1/auth/gdpr/export/` | Autenticado + Reautenticación | Archivo JSON estructurado de acceso y portabilidad RGPD (Art. 15 y 20), auditado y libre de secretos internos. |
 | `POST /api/v1/catalog/smart-search/` | Público | Buscador 100 % Backend en lenguaje cotidiano español: interpreta categoría, marca, etiqueta DGT/motorización, cambio, provincia y presupuesto mensual o de contado, ejecutando la consulta SQL verificada. |
+| `GET /api/v1/catalog/listings/<slug>/summary-sheet/` | Público | Generador 100 % Backend de ficha resumen en español llano (precio al contado, total orientativo llave en mano con ITP/IVA y DGT, cuota mensual orientativa, TCO anual y distintivo ambiental) lista para copiar o descargar en `.txt`. |
 | `GET /api/v1/catalog/listings/<slug>/financing-scenarios/` | Público | Comparativa instantánea 100 % Backend de escenarios de financiación a `36`, `60` y `84` meses con cuota exacta `Decimal`, coste total del crédito y TAE oficial. |
 | `GET /api/v1/catalog/listings/<slug>/inspection-guide/` | Público | Guía personalizada 100 % Backend de puntos mecánicos a revisar en persona y preguntas rápidas sugeridas en 1 clic según motorización, categoría, edad y kilometraje. |
 | `GET /api/v1/catalog/listings/<slug>/available-slots/` | Público | Generador 100 % Backend de próximos tramos horarios libres reales en `Europe/Madrid`, excluyendo domingos y citas pendientes o confirmadas. |
@@ -73,6 +75,7 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `GET /api/v1/appointments/mine/` · `POST /api/v1/appointments/mine/<uuid>/cancel/` · `GET /api/v1/seller/appointments/` · `PATCH /api/v1/seller/appointments/<uuid>/` | Autenticado | Consulta y cancelación autoservicio de citas propias (liberando tramo horario y notificando al vendedor) y confirmación/gestión por el vendedor propietario. |
 | `GET/POST /api/v1/favorites/` · `DELETE /api/v1/favorites/<public_id>/` | `marketplace.favorite_listings` | Gestión de vehículos favoritos del usuario. |
 | `GET /api/v1/seller/dashboard-summary/` | Autenticado | Resumen comercial ejecutivo calculado 100 % en servidor para el vendedor: recuento por estado, valor total en escaparate, favoritos recibidos, consultas sin responder, citas pendientes y recomendaciones accionables (`action_tips_es`). |
+| `GET /api/v1/seller/listings/<public_id>/quality-score/` | Propietario del anuncio (`404` para terceros) | Diagnóstico comercial 100 % Backend con nota `0-100`, nivel en español claro, puntos fuertes verificados y pasos concretos sugeridos para mejorar la conversión del anuncio. |
 | `GET/POST /api/v1/seller/listings/` | `listings.create_own` | Listado de inventario propio del vendedor y alta de nuevos anuncios. |
 | `GET/PATCH /api/v1/seller/listings/<public_id>/` | Propietario o moderador | Edición controlada de anuncio propio. |
 | `POST /api/v1/seller/listings/<public_id>/transition/` | Según acción | Transiciones `submit_review`, `pause`, `resume`, `mark_sold`, `withdraw`, `approve`, `reject`. |

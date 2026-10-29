@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { apiRequest, setCsrfToken } from "../api/client";
+import { apiRequest, revokeActiveCryptoChannel, setCsrfToken } from "../api/client";
 import type { UserProfile } from "../types/domain";
 
 interface MeResponse {
@@ -58,6 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await apiRequest("/api/v1/auth/logout/", { method: "POST", body: {} });
     } finally {
+      await revokeActiveCryptoChannel();
       setUser(null);
       setMfaSatisfied(false);
       setReauthenticatedRecently(false);

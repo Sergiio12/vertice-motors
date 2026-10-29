@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from django.db import models
 
+from vertice_config.crypto import EncryptedTextField
+
 
 class PublicPage(models.Model):
     slug = models.SlugField(max_length=96, unique=True, db_index=True)
     title = models.CharField(max_length=180)
     summary = models.CharField(max_length=320, blank=True, default="")
-    body_markdown = models.TextField()
+    body_markdown = EncryptedTextField(crypto_context="cms_public_page_body")
     meta_title = models.CharField(max_length=180, blank=True, default="")
     meta_description = models.CharField(max_length=300, blank=True, default="")
     is_published = models.BooleanField(default=True, db_index=True)
@@ -21,7 +23,7 @@ class PublicPage(models.Model):
 
 class FaqItem(models.Model):
     question = models.CharField(max_length=240)
-    answer = models.TextField()
+    answer = EncryptedTextField(crypto_context="cms_faq_answer")
     category = models.CharField(max_length=64, default="general")
     display_order = models.PositiveSmallIntegerField(default=10)
     is_visible = models.BooleanField(default=True, db_index=True)

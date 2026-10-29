@@ -31,6 +31,36 @@ export function resetCryptoChannelForTests(): void {
   inMemoryCsrfToken = "";
 }
 
+/**
+ * Destruye inmediatamente la clave efímera en memoria RAM del navegador y ordena al backend
+ * purgar el canal criptográfico en caché de servidor (p. ej. al cerrar sesión).
+ */
+export async function revokeActiveCryptoChannel(): Promise<void> {
+  const ch = activeChannel;
+  activeChannel = null;
+  pendingHandshake = null;
+  if (!ch) return;
+  try {
+    const csrf = await ensureCsrfToken();
+    const hdrs: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-Vertice-Channel": ch.channelId,
+    };
+    if (csrf) {
+      hdrs["X-CSRFToken"] = csrf;
+    }
+    await fetch("/api/v1/security/channel/revoke/", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: hdrs,
+      body: JSON.stringify({ channelId: ch.channelId }),
+    });
+  } catch {
+    // Si la red falla al cerrar sesión, la clave local ya ha sido purgada de RAM.
+  }
+}
+
 function readCookie(name: string): string {
   if (typeof document === "undefined") return "";
   const match = document.cookie.match(new RegExp(`(^|;\\s*)${name}=([^;]*)`));
@@ -221,7 +251,9 @@ async function unsealJsonResponse(
   channel: ActiveCryptoChannel,
   statusCode: number,
   pathOnly: string,
-  envelope: { iv: string; ts: number; ct: string }
+  envelope: { iv: string; ts: number; ct: string },
+  expectedReqId: string,
+  echoedReqId: string
 ): Promise<unknown> {
   const nowSec = Math.floor(Date.now() / 1000);
   if (!Number.isFinite(envelope.ts) || Math.abs(nowSec - envelope.ts) > 120) {
@@ -231,18 +263,37 @@ async function unsealJsonResponse(
       "Respuesta bloqueada por seguridad: la marca temporal criptográfica está fuera de la ventana anti-replay."
     );
   }
-  const aad = new TextEncoder().encode(`RESP:${statusCode}:${pathOnly}:${envelope.ts}`);
+  if (echoedReqId && echoedReqId !== expectedReqId) {
+    throw new ApiRequestError(
+      502,
+      "response_correlation_mismatch",
+      "Respuesta bloqueada por seguridad: el identificador criptográfico de correlación no coincide con la solicitud."
+    );
+  }
+  const aadStr = echoedReqId
+    ? `RESP:${statusCode}:${pathOnly}:${envelope.ts}:${expectedReqId}`
+    : `RESP:${statusCode}:${pathOnly}:${envelope.ts}`;
+  const aad = new TextEncoder().encode(aadStr);
   const ivBytes = base64ToBytes(envelope.iv);
   const ctBytes = base64ToBytes(envelope.ct);
-  const plainBuf = await globalThis.crypto.subtle.decrypt(
-    {
-      name: "AES-GCM",
-      iv: ivBytes.buffer as ArrayBuffer,
-      additionalData: aad,
-    },
-    channel.aesKey,
-    ctBytes.buffer as ArrayBuffer
-  );
+  let plainBuf: ArrayBuffer;
+  try {
+    plainBuf = await globalThis.crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: ivBytes.buffer as ArrayBuffer,
+        additionalData: aad,
+      },
+      channel.aesKey,
+      ctBytes.buffer as ArrayBuffer
+    );
+  } catch {
+    throw new ApiRequestError(
+      502,
+      "response_correlation_mismatch",
+      "Respuesta bloqueada por seguridad: la autenticación criptográfica AES-256-GCM vinculada a la petición falló."
+    );
+  }
   return JSON.parse(new TextDecoder().decode(plainBuf)) as unknown;
 }
 
@@ -309,9 +360,14 @@ export async function apiRequest<T>(
   const shouldUseChannel =
     pathOnly.startsWith("/api/v1/") &&
     pathOnly !== "/api/v1/security/channel/handshake/" &&
+    pathOnly !== "/api/v1/security/channel/revoke/" &&
     pathOnly !== "/api/v1/auth/csrf/";
 
   const channel = shouldUseChannel ? await negotiateCryptoChannel() : null;
+  const reqId = `vreq-${randomHexNonce(12)}`;
+  if (channel) {
+    headers["X-Vertice-Request-Id"] = reqId;
+  }
   const rawQuery = extractRawQuery(path);
   let wireUrl = path;
   let wireBody: BodyInit | undefined;
@@ -409,7 +465,9 @@ export async function apiRequest<T>(
       channel,
       response.status,
       pathOnly,
-      parsed as { iv: string; ts: number; ct: string }
+      parsed as { iv: string; ts: number; ct: string },
+      reqId,
+      response.headers.get("X-Vertice-Request-Id") ?? ""
     );
   }
 

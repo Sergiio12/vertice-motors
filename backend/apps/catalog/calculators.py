@@ -1474,6 +1474,145 @@ def parse_and_execute_smart_search(query_es: str, *, limit: int = 12) -> dict[st
     }
 
 
+def compute_seller_listing_quality_score(listing: Any) -> dict[str, Any]:
+    """
+    Evalúa 100 % en servidor la presentación comercial de un anuncio propio del vendedor
+    con lenguaje claro y consejos accionables para acelerar la venta.
+    """
+    score = 0
+    strengths: list[str] = []
+    improvements: list[str] = []
+
+    images_count = listing.images.count() if hasattr(listing, "images") else 0
+    if images_count >= 3 or (images_count >= 1 and getattr(listing, "primary_image_url", "")):
+        score += 30
+        strengths.append("Dispone de material fotográfico principal listo para escaparate.")
+    elif images_count >= 1:
+        score += 20
+        strengths.append("Ya cuenta con fotografía inicial cargada.")
+        improvements.append("Añade al menos 3 fotografías variadas (exterior, interior y cuadro) para atraer más visitas.")
+    else:
+        improvements.append("Sube fotografías reales y luminosas del vehículo: los anuncios con fotos reciben muchas más consultas.")
+
+    desc_len = len(str(getattr(listing, "description", "") or "").strip())
+    if desc_len >= 140:
+        score += 25
+        strengths.append("Descripción amplia y detallada que transmite confianza al comprador.")
+    elif desc_len >= 50:
+        score += 15
+        improvements.append("Amplía un poco la descripción indicando historial de mantenimiento, número de llaves y estado de neumáticos.")
+    else:
+        improvements.append("Escribe una descripción más completa (al menos 3 o 4 frases claras sobre su estado y revisiones).")
+
+    if getattr(listing, "color", "") and getattr(listing, "city", "") and getattr(listing, "province", ""):
+        score += 15
+        strengths.append("Ubicación exacta y color exterior bien informados.")
+    else:
+        score += 5
+        improvements.append("Completa el color exterior y la localidad exacta para facilitar búsquedas cercanas.")
+
+    tags = getattr(listing, "commercial_tags", None) or []
+    if len(tags) >= 1:
+        score += 15
+        strengths.append("Etiquetas comerciales destacadas activas en el catálogo.")
+    else:
+        improvements.append("Añade alguna etiqueta comercial real (por ejemplo, «Único propietario» o «Libro de mantenimiento»).")
+
+    ind = compute_market_price_indicator(
+        category_slug=listing.category.slug,
+        year=listing.year,
+        mileage_km=listing.mileage_km,
+        power_cv=listing.power_cv,
+        fuel_type=listing.fuel_type,
+        transmission=listing.transmission,
+        price_eur=listing.price_eur,
+    )
+    if ind["tier"] in ("great_deal", "good_price", "fair_price"):
+        score += 15
+        strengths.append(f"Posicionamiento competitivo en el mercado ({ind['label']}).")
+    else:
+        score += 5
+        improvements.append("Revisa si puedes ajustar ligeramente el precio o destacar equipamiento extra para ganar atractivo frente a modelos similares.")
+
+    score = max(0, min(100, score))
+    if score >= 85:
+        grade = "Anuncio excelente — listo para destacar"
+    elif score >= 65:
+        grade = "Buen anuncio — pequeños retoques lo harán brillar"
+    else:
+        grade = "Anuncio con margen de mejora comercial"
+
+    return {
+        "listing_public_id": str(listing.public_id),
+        "listing_title": listing.title,
+        "score_pct": score,
+        "grade_label_es": grade,
+        "completed_strengths_es": strengths,
+        "next_improvements_es": improvements,
+    }
+
+
+def build_buyer_plain_summary_sheet(listing: Any) -> dict[str, Any]:
+    """
+    Genera 100 % en servidor una ficha resumen en español llano lista para copiar o descargar (.txt)
+    y comentarla en casa o con un mecánico de confianza.
+    """
+    badge = compute_dgt_environmental_badge(
+        fuel_type=listing.fuel_type,
+        year=listing.year,
+        category_slug=listing.category.slug,
+    )
+    monthly_from = compute_quick_monthly_from_eur(listing.price_eur)
+    quote = calculate_vehicle_quote(
+        price_eur=listing.price_eur,
+        region=listing.province or "Madrid",
+        sale_mode="dealer" if listing.owner.seller_type == "dealer" else "private",
+        down_payment_pct=20,
+        months=60,
+    )
+    tco = calculate_annual_ownership_cost(listing=listing, annual_km=15000)
+    guide = build_vehicle_inspection_guide(listing)
+
+    price_fmt = f"{listing.price_eur:,} €".replace(",", ".")
+    total_key_fmt = f"{quote['transfer']['total_acquisition_eur']:,} €".replace(",", ".")
+    monthly_fmt = f"{monthly_from:,} €/mes".replace(",", ".")
+    tco_fmt = f"{tco['total_annual_eur']:,} €/año".replace(",", ".")
+
+    top_points_lines = "\n".join(
+        f"  - {pt['area']}: {pt['what_to_look_for_es']}" for pt in guide["inspection_points"][:3]
+    )
+
+    plain_text = (
+        f"RESUMEN CLARO DE VEHÍCULO — VÉRTICE Motors\n"
+        f"==================================================\n"
+        f"Vehículo: {listing.title} ({listing.year})\n"
+        f"Ubicación: {listing.city} ({listing.province})\n"
+        f"Kilometraje y potencia: {listing.mileage_km:,} km · {listing.power_cv} CV\n"
+        f"Distintivo ambiental: {badge['label']} ({badge['zbe_summary']})\n\n"
+        f"RESUMEN ECONÓMICO ORIENTATIVO (CALCULADO EN SERVIDOR)\n"
+        f"  - Precio al contado: {price_fmt}\n"
+        f"  - Total llave en mano estimado ({quote['transfer']['region']}): {total_key_fmt}\n"
+        f"  - Cuota orientativa desde: {monthly_fmt}\n"
+        f"  - Gasto anual estimado de uso y mantenimiento (15.000 km/año): {tco_fmt}\n\n"
+        f"QUÉ REVISAR ANTES DE DECIDIR\n"
+        f"{top_points_lines}\n"
+    ).replace(",", ".")
+
+    return {
+        "filename": f"resumen-{listing.slug}.txt",
+        "vehicle_title": listing.title,
+        "plain_text_summary_es": plain_text,
+        "highlights": {
+            "price_eur": int(listing.price_eur),
+            "total_key_in_hand_eur": int(quote["transfer"]["total_acquisition_eur"]),
+            "monthly_from_eur": int(monthly_from),
+            "annual_tco_eur": int(tco["total_annual_eur"]),
+            "dgt_label": badge["label"],
+        },
+    }
+
+
+
 
 
 

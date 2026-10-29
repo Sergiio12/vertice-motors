@@ -285,5 +285,10 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Entra en **Mi cuenta → Mis consultas y citas**. Allí tienes juntas todas las preguntas que enviaste con la respuesta privada de cada vendedor y todas tus citas reservadas. Si no puedes acudir, pulsa **«Cancelar mi cita»** y el tramo horario quedará libre al instante.
 - **«¿Cómo sé qué precios y facilidades tiene un concesionario antes de abrir todos sus coches?»**
   En la sección **Concesionarios** verás en cada ficha desde qué precio y cuota mensual empiezan sus vehículos publicados. Y al abrir la exposición de cualquier concesionario dispones de un buscador interno y botones por tipo de vehículo para filtrar su stock en el acto.
+- **«Quiero consultar un coche con mi pareja o mi familia antes de decidirme: ¿puedo enviarles un resumen claro con todos los números?»**
+  Sí. Dentro de la ficha de cualquier vehículo pulsa **«Resumen claro para compartir o guardar»**. El servidor prepara al instante un documento en español llano con el precio al contado, el total orientativo llave en mano (impuestos y gestoría incluidos), la cuota mensual orientativa, el gasto anual de mantenimiento y la etiqueta DGT. Puedes pulsar **«Copiar resumen»** para pegarlo en cualquier aplicación de mensajería o **«Descargar resumen (.txt)»** para guardarlo en tu teléfono u ordenador.
+- **«Soy vendedor y quiero saber cómo mejorar mi anuncio para atraer más compradores»**
+  Entra en **Mi cuenta → Mis anuncios** y pulsa **«Analizar calidad comercial»** en cualquiera de tus vehículos. Nuestro servidor revisará automáticamente tus fotos, la descripción, la competitividad del precio y las etiquetas de confianza, dándote una nota sobre 100 junto con pasos muy sencillos para vender antes.
 - **«¿Los gastos de transferencia y la cuota mensual me obligan a contratar financiación?»**
   No. Son herramientas informativas gratuitas calculadas con precisión por nuestro servidor para que conozcas el coste real orientativo antes de hablar con el vendedor.
+

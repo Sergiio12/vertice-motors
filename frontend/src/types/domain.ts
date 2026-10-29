@@ -558,6 +558,29 @@ export interface FinancingScenariosResponse {
   scenarios: FinancingTermScenario[];
 }
 
+export interface SellerListingQualityScore {
+  listing_public_id: string;
+  listing_title: string;
+  score_pct: number;
+  grade_label_es: string;
+  completed_strengths_es: string[];
+  next_improvements_es: string[];
+}
+
+export interface ListingSummarySheet {
+  filename: string;
+  vehicle_title: string;
+  plain_text_summary_es: string;
+  highlights: {
+    price_eur: number;
+    total_key_in_hand_eur: number;
+    monthly_from_eur: number;
+    annual_tco_eur: number;
+    dgt_label: string;
+  };
+}
+
+
 
 
 

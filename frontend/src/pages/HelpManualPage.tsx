@@ -161,6 +161,23 @@ const MANUAL_TOPICS: ManualTopic[] = [
     ctaHref: "/panel-admin",
     icon: <Settings size={20} aria-hidden="true" />,
   },
+  {
+    id: "resumen-claro-y-calidad-anuncio",
+    category: "comprar",
+    categoryLabel: "Comprar",
+    title: "Cómo guardar un resumen claro del vehículo o mejorar tu anuncio",
+    summary:
+      "Comparte en un clic todos los números clave de un coche con tu familia o comprueba la calidad comercial de tus propios anuncios.",
+    steps: [
+      "Dentro de la ficha de cualquier vehículo, pulsa «Resumen claro para compartir o guardar».",
+      "Verás en lenguaje llano el precio al contado, el total llave en mano con impuestos, la cuota orientativa, el gasto anual de mantenimiento y la etiqueta DGT.",
+      "Pulsa «Copiar resumen» para enviarlo por mensajería o «Descargar resumen (.txt)» para guardarlo en tu móvil u ordenador.",
+      "Si además vendes un vehículo, entra en «Mi cuenta -> Mis anuncios» y pulsa «Analizar calidad comercial» para recibir tu nota sobre 100 y consejos prácticos para vender antes.",
+    ],
+    ctaLabel: "Explorar catálogo",
+    ctaHref: "/catalogo",
+    icon: <Search size={20} aria-hidden="true" />,
+  },
 ];
 
 const CATEGORY_FILTERS: { id: string; label: string }[] = [

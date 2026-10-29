@@ -347,6 +347,22 @@ def unseal_api_envelope(
         ) from exc
 
 
+def destroy_crypto_channel(channel_id: str, *, client_fingerprint: str = "") -> bool:
+    """Destruye inmediatamente de caché las claves efímeras del canal al cerrar sesión."""
+    if not channel_id:
+        return False
+    cached_entry = cache.get(f"vertice:crypto_channel:{channel_id}")
+    if not cached_entry:
+        return False
+    if isinstance(cached_entry, dict):
+        stored_fp = str(cached_entry.get("fp", ""))
+        if stored_fp and client_fingerprint and not hmac.compare_digest(stored_fp, client_fingerprint):
+            return False
+    cache.delete(f"vertice:crypto_channel:{channel_id}")
+    cache.delete(f"vertice:crypto_channel_ops:{channel_id}")
+    return True
+
+
 def seal_api_envelope(
     *,
     channel_id: str,
@@ -354,11 +370,14 @@ def seal_api_envelope(
     path: str,
     plaintext_bytes: bytes,
     client_fingerprint: str = "",
+    request_id: str = "",
 ) -> bytes:
     aes_key = get_channel_aes_key(channel_id, client_fingerprint=client_fingerprint)
     iv = os.urandom(12)
     ts = int(time.time())
-    aad = f"RESP:{status_code}:{path}:{ts}".encode()
+    clean_req_id = request_id.strip()[:64] if request_id else ""
+    aad_str = f"RESP:{status_code}:{path}:{ts}:{clean_req_id}" if clean_req_id else f"RESP:{status_code}:{path}:{ts}"
+    aad = aad_str.encode()
     ct = AESGCM(aes_key).encrypt(iv, plaintext_bytes, aad)
     payload = {
         "v": 1,

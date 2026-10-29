@@ -17,6 +17,7 @@ from vertice_config.crypto import (
     EnvelopeSecurityError,
     compute_client_channel_fingerprint,
     consume_channel_operation,
+    destroy_crypto_channel,
     get_channel_aes_key,
     perform_server_ecdh_handshake,
     seal_api_envelope,
@@ -39,6 +40,7 @@ EXEMPT_FROM_MANDATORY_CHANNEL = {
     "/api/v1/health/",
     "/api/v1/health/ready/",
     "/api/v1/security/channel/handshake/",
+    "/api/v1/security/channel/revoke/",
     "/api/v1/auth/csrf/",
 }
 
@@ -93,6 +95,12 @@ class ApiPerimeterAndCryptoMiddleware:
         is_encrypted_req = str(request.headers.get("X-Vertice-Encrypted", "")).strip() == "1"
         enc_query_hdr = str(request.headers.get("X-Vertice-Encrypted-Query", "")).strip()
         wants_encrypted_resp = str(request.headers.get("X-Vertice-Accept-Encrypted", "")).strip() == "1"
+        raw_req_id = str(request.headers.get("X-Vertice-Request-Id", "")).strip()
+        clean_req_id = (
+            raw_req_id
+            if (8 <= len(raw_req_id) <= 64 and all(c.isalnum() or c in "-_" for c in raw_req_id))
+            else ""
+        )
         client_fp = compute_client_channel_fingerprint(
             remote_addr=str(request.META.get("REMOTE_ADDR", "")),
             user_agent=str(request.META.get("HTTP_USER_AGENT", "")),
@@ -236,12 +244,16 @@ class ApiPerimeterAndCryptoMiddleware:
                     path=path,
                     plaintext_bytes=response.content,
                     client_fingerprint=client_fp,
+                    request_id=clean_req_id,
                 )
                 response.content = sealed
                 response["Content-Length"] = str(len(sealed))
                 response["X-Vertice-Encrypted"] = "1"
             except EnvelopeSecurityError:
                 pass
+
+        if clean_req_id:
+            response["X-Vertice-Request-Id"] = clean_req_id
 
         if getattr(response, "content", b"") and "application/json" in resp_ct:
             response["X-Vertice-Content-SHA256"] = hashlib.sha256(response.content).hexdigest()
@@ -298,3 +310,27 @@ def channel_handshake_view(request):
             {"error": {"code": "invalid_handshake", "message": "Petición de negociación inválida."}},
             status=400,
         )
+
+
+@csrf_exempt
+def channel_revoke_view(request):
+    """Destrucción explícita del canal efímero ECDH al cerrar sesión."""
+    if request.method != "POST":
+        return JsonResponse(
+            {"error": {"code": "method_not_allowed", "message": "Método no permitido."}},
+            status=405,
+        )
+    channel_id = str(request.headers.get("X-Vertice-Channel", "")).strip()
+    if not channel_id and request.body:
+        try:
+            body_data = json.loads(request.body.decode("utf-8"))
+            if isinstance(body_data, dict):
+                channel_id = str(body_data.get("channelId", "")).strip()
+        except Exception:  # noqa: BLE001
+            channel_id = ""
+    client_fp = compute_client_channel_fingerprint(
+        remote_addr=str(request.META.get("REMOTE_ADDR", "")),
+        user_agent=str(request.META.get("HTTP_USER_AGENT", "")),
+    )
+    revoked = destroy_crypto_channel(channel_id, client_fingerprint=client_fp)
+    return JsonResponse({"revoked": revoked}, status=200)
