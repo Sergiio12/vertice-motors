@@ -90,6 +90,23 @@ export const ComparePage: React.FC = () => {
         </button>
       </div>
 
+      {highlights?.verdict_es && (
+        <div
+          className="vm-panel"
+          style={{
+            marginBottom: "var(--vm-space-5)",
+            borderLeft: "3px solid var(--vm-brand-accent)",
+            display: "grid",
+            gap: "4px",
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Resumen objetivo para ayudarte a decidir</div>
+          <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.925rem" }}>
+            {highlights.verdict_es}
+          </p>
+        </div>
+      )}
+
       <div style={{ overflowX: "auto" }}>
         <table
           style={{
@@ -125,17 +142,36 @@ export const ComparePage: React.FC = () => {
                     minWidth: "250px",
                   }}
                 >
-                  <img
-                    src={v.primary_image}
-                    alt={v.title}
-                    style={{
-                      width: "100%",
-                      height: "150px",
-                      objectFit: "cover",
-                      borderRadius: "var(--vm-radius-md)",
-                      marginBottom: "10px",
-                    }}
-                  />
+                  {v.primary_image ? (
+                    <img
+                      src={v.primary_image}
+                      alt={v.title}
+                      style={{
+                        width: "100%",
+                        height: "150px",
+                        objectFit: "cover",
+                        borderRadius: "var(--vm-radius-md)",
+                        marginBottom: "10px",
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: "100%",
+                        height: "150px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        color: "var(--vm-text-secondary)",
+                        fontSize: "0.875rem",
+                        borderRadius: "var(--vm-radius-md)",
+                        marginBottom: "10px",
+                      }}
+                    >
+                      {v.brand_name} {v.model_name}
+                    </div>
+                  )}
                   <div style={{ fontSize: "1.05rem", marginBottom: "10px" }}>
                     <Link to={`/vehiculo/${v.slug}`}>{v.title}</Link>
                   </div>
@@ -162,6 +198,34 @@ export const ComparePage: React.FC = () => {
                 winnerId: highlights?.best_price_public_id,
                 winnerLabel: "Mejor precio",
                 render: (v: (typeof vehicles)[number]) => formatPrice(v.price_eur),
+              },
+              {
+                label: "Cuota mensual orientativa",
+                winnerId: highlights?.lowest_monthly_public_id ?? null,
+                winnerLabel: "Cuota más baja",
+                render: (v: (typeof vehicles)[number]) =>
+                  v.monthly_from_eur ? `Desde ${formatPrice(v.monthly_from_eur)}/mes` : "—",
+              },
+              {
+                label: "Gasto anual de uso (15.000 km)",
+                winnerId: highlights?.lowest_tco_public_id ?? null,
+                winnerLabel: "Menor gasto anual",
+                render: (v: (typeof vehicles)[number]) =>
+                  highlights?.annual_tco_eur?.[v.public_id]
+                    ? `${formatPrice(highlights.annual_tco_eur[v.public_id])}/año`
+                    : "—",
+              },
+              {
+                label: "Valoración frente a mercado",
+                winnerId: null,
+                winnerLabel: "",
+                render: (v: (typeof vehicles)[number]) => v.price_indicator?.label ?? "—",
+              },
+              {
+                label: "Etiqueta ambiental DGT",
+                winnerId: null,
+                winnerLabel: "",
+                render: (v: (typeof vehicles)[number]) => v.environmental_badge?.label ?? "Consultar",
               },
               {
                 label: "Tipo de vehículo",

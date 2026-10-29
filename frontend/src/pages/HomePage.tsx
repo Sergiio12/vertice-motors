@@ -287,6 +287,9 @@ export const HomePage: React.FC = () => {
                   Encuentra rápido según lo que necesitas hoy:
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  <Link to="/catalogo?advisor=1" className="vm-btn vm-btn-primary vm-btn-sm">
+                    ¿No sabes cuál elegir? Asesor en 3 pasos
+                  </Link>
                   <Link to="/catalogo?environmental_badge=ECO" className="vm-btn vm-btn-secondary vm-btn-sm">
                     Circular libre por ciudad (Etiqueta ECO / CERO)
                   </Link>

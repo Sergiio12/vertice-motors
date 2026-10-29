@@ -148,7 +148,11 @@ def compute_comparison_highlights(listings: list[VehicleListing]) -> dict[str, A
             "lowest_mileage_public_id": None,
             "highest_power_public_id": None,
             "newest_year_public_id": None,
+            "lowest_monthly_public_id": None,
+            "lowest_tco_public_id": None,
             "price_per_cv_eur": {},
+            "annual_tco_eur": {},
+            "verdict_es": "",
         }
 
     best_price = min(listings, key=lambda x: x.price_eur)
@@ -159,12 +163,41 @@ def compute_comparison_highlights(listings: list[VehicleListing]) -> dict[str, A
         str(v.public_id): int(round(v.price_eur / max(1, v.power_cv)))
         for v in listings
     }
+    monthly_by_id = {
+        str(v.public_id): compute_quick_monthly_from_eur(v.price_eur)
+        for v in listings
+    }
+    annual_tco_by_id = {
+        str(v.public_id): int(
+            calculate_annual_ownership_cost(listing=v, annual_km=15000)["total_annual_eur"]
+        )
+        for v in listings
+    }
+    lowest_monthly = min(listings, key=lambda x: monthly_by_id[str(x.public_id)])
+    lowest_tco = min(listings, key=lambda x: annual_tco_by_id[str(x.public_id)])
+
+    if len(listings) == 1:
+        verdict_es = (
+            f"Añade uno o dos vehículos más para comparar precio, cuota mensual y gasto anual frente a {listings[0].title}."
+        )
+    else:
+        verdict_es = (
+            f"Para ajustar tu presupuesto mensual, {best_price.title} ofrece el precio y la cuota más accesibles; "
+            f"en gasto anual de uso y mantenimiento destaca {lowest_tco.title} "
+            f"({annual_tco_by_id[str(lowest_tco.public_id)]:,} €/año estimados); "
+            f"y si priorizas potencia pura, lidera {highest_cv.title} ({highest_cv.power_cv} CV)."
+        ).replace(",", ".")
+
     return {
         "best_price_public_id": str(best_price.public_id),
         "lowest_mileage_public_id": str(lowest_km.public_id),
         "highest_power_public_id": str(highest_cv.public_id),
         "newest_year_public_id": str(newest_yr.public_id),
+        "lowest_monthly_public_id": str(lowest_monthly.public_id),
+        "lowest_tco_public_id": str(lowest_tco.public_id),
         "price_per_cv_eur": price_per_cv,
+        "annual_tco_eur": annual_tco_by_id,
+        "verdict_es": verdict_es,
     }
 
 
@@ -877,6 +910,174 @@ def recommend_similar_listings(*, listing: VehicleListing, limit: int = 3) -> li
 
     scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return [(item[2], item[3]) for item in scored[: max(1, limit)]]
+
+
+def recommend_vehicles_for_buyer(
+    *,
+    usage_profile: str = "ciudad_diario",
+    payment_mode: str = "monthly",
+    max_monthly_eur: int = 400,
+    down_payment_eur: int = 5000,
+    months: int = 60,
+    region: str = "Madrid",
+    max_price_eur: int = 45000,
+    needs_zbe_access: bool = False,
+    limit: int = 6,
+) -> dict[str, Any]:
+    """
+    Asesor comercial 100 % en servidor para compradores sin conocimientos técnicos:
+    convierte preferencias cotidianas de uso, forma de pago y acceso ZBE en un ranking
+    puntuado (0-100 %) con razones explicadas en español claro.
+    """
+    profile = str(usage_profile or "ciudad_diario").strip().lower()
+    if profile not in ("ciudad_diario", "viajes_familia", "deportivo_pasion", "movilidad_agil_moto"):
+        profile = "ciudad_diario"
+
+    mode = "cash" if str(payment_mode or "").strip().lower() == "cash" else "monthly"
+    if mode == "monthly":
+        aff = calculate_affordability_budget(
+            max_monthly_eur=max(80, min(15000, int(max_monthly_eur or 400))),
+            down_payment_eur=max(0, min(500000, int(down_payment_eur or 0))),
+            months=max(12, min(120, int(months or 60))),
+            region=region or "Madrid",
+            sale_mode="dealer",
+        )
+        effective_ceiling_eur = int(aff["max_vehicle_price_eur"])
+    else:
+        effective_ceiling_eur = max(3000, min(1_500_000, int(max_price_eur or 45000)))
+
+    candidates = list(
+        VehicleListing.objects.filter(status="published", category__is_active=True)
+        .select_related("category", "brand", "owner")
+        .prefetch_related("images")[:60]
+    )
+
+    ranked: list[tuple[int, int, VehicleListing, list[str]]] = []
+    for cand in candidates:
+        score = 35
+        reasons: list[str] = []
+        cat_slug = cand.category.slug
+        price = int(cand.price_eur)
+        badge = compute_dgt_environmental_badge(
+            category_slug=cat_slug,
+            fuel_type=cand.fuel_type,
+            year=cand.year,
+        )
+        indicator = compute_market_price_indicator(
+            category_slug=cat_slug,
+            year=cand.year,
+            mileage_km=cand.mileage_km,
+            power_cv=cand.power_cv,
+            fuel_type=cand.fuel_type,
+            transmission=cand.transmission,
+            price_eur=price,
+        )
+
+        # 1. Encaje presupuestario
+        if price <= effective_ceiling_eur:
+            score += 28
+            monthly_est = compute_quick_monthly_from_eur(price)
+            if mode == "monthly":
+                reasons.append(f"Cuota orientativa desde {monthly_est} €/mes dentro de tu presupuesto cómodo.")
+            else:
+                reasons.append(f"Precio de {price:,} € dentro de tu tope fijado.".replace(",", "."))
+        elif price <= int(effective_ceiling_eur * 1.15):
+            score += 10
+            reasons.append("Muy cerca de tu presupuesto objetivo.")
+        else:
+            score -= 35
+
+        # 2. Encaje según estilo de uso cotidiano
+        if profile == "movilidad_agil_moto":
+            if cat_slug == "motos":
+                score += 26
+                reasons.append("Agilidad en dos ruedas ideal para evitar atascos y aparcar fácil.")
+            else:
+                score -= 22
+        else:
+            if cat_slug == "coches":
+                score += 12
+            else:
+                score -= 15
+
+            if profile == "ciudad_diario":
+                if badge["code"] in ("0", "ECO"):
+                    score += 18
+                    reasons.append(f"{badge['label']} ideal para uso diario urbano y estacionamiento bonificado.")
+                if _norm_token(cand.transmission) == "automatico":
+                    score += 8
+                    reasons.append("Cambio automático cómodo para tráfico urbano.")
+            elif profile == "viajes_familia":
+                if cand.power_cv >= 150:
+                    score += 14
+                    reasons.append(f"Reserva solvente de potencia ({cand.power_cv} CV) para viajar con holgura.")
+                if _norm_token(cand.fuel_type) in ("hibrido", "diesel", "gasolina"):
+                    score += 10
+                    reasons.append("Gran autonomía para trayectos largos por carretera.")
+            elif profile == "deportivo_pasion":
+                if cand.power_cv >= 300:
+                    score += 24
+                    reasons.append(f"Altas prestaciones verificadas ({cand.power_cv} CV).")
+                elif cand.power_cv >= 200:
+                    score += 12
+
+        # 3. Necesidad de acceso a Zonas de Bajas Emisiones (ZBE)
+        if needs_zbe_access:
+            if badge["code"] in ("0", "ECO"):
+                score += 16
+                if not any("Zonas de Bajas Emisiones" in r or "Etiqueta" in r for r in reasons):
+                    reasons.append(f"{badge['label']}: acceso sin restricciones a Zonas de Bajas Emisiones.")
+            elif badge["code"] == "C":
+                score += 6
+                reasons.append("Etiqueta C con circulación permitida en Zonas de Bajas Emisiones.")
+            else:
+                score -= 30
+
+        # 4. Bonificación por buen precio de mercado y bajo kilometraje
+        if indicator["tier"] in ("great_deal", "good_price"):
+            score += 7
+            reasons.append(f"Calificado como «{indicator['label']}» frente a su segmento.")
+        if cand.mileage_km <= 25000:
+            score += 5
+
+        clamped_score = max(15, min(99, score))
+        if not reasons:
+            reasons.append("Unidad verificada disponible inmediatamente en catálogo.")
+        ranked.append((clamped_score, -price, cand, reasons[:3]))
+
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    selected = [item for item in ranked if item[0] >= 40][: max(1, min(12, int(limit or 6)))]
+    if not selected and ranked:
+        selected = ranked[: max(1, min(4, int(limit or 6)))]
+
+    profile_labels = {
+        "ciudad_diario": "moverte a diario por ciudad",
+        "viajes_familia": "viajar cómodo por carretera",
+        "deportivo_pasion": "disfrutar de altas prestaciones",
+        "movilidad_agil_moto": "moverte con agilidad en moto",
+    }
+    summary_es = (
+        f"Hemos analizado el inventario publicado para {profile_labels[profile]} con un presupuesto real de hasta "
+        f"{effective_ceiling_eur:,} €"
+        + (" priorizando acceso libre a Zonas de Bajas Emisiones." if needs_zbe_access else ".")
+    ).replace(",", ".")
+
+    return {
+        "usage_profile": profile,
+        "payment_mode": mode,
+        "effective_max_vehicle_price_eur": effective_ceiling_eur,
+        "needs_zbe_access": bool(needs_zbe_access),
+        "advisor_summary_es": summary_es,
+        "matched_items": [
+            {
+                "listing": item[2],
+                "match_score_pct": item[0],
+                "match_reasons_es": item[3],
+            }
+            for item in selected
+        ],
+    }
+
 
 
 

@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Calculator, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Calculator, Compass, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
-import type { AffordabilityBudgetResponse, PaginatedResponse, VehicleListing } from "../types/domain";
+import type {
+  AffordabilityBudgetResponse,
+  PaginatedResponse,
+  VehicleAdvisorResponse,
+  VehicleListing,
+} from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 
 export const CatalogPage: React.FC = () => {
@@ -27,6 +32,19 @@ export const CatalogPage: React.FC = () => {
   const [affRegion, setAffRegion] = useState("Extremadura");
   const [affLoading, setAffLoading] = useState(false);
   const [affResult, setAffResult] = useState<AffordabilityBudgetResponse | null>(null);
+
+  // Asesor guiado en 3 pasos para compradores sin conocimientos técnicos (100 % Backend)
+  const [showAdvisor, setShowAdvisor] = useState(() => searchParams.get("advisor") === "1");
+  const [advProfile, setAdvProfile] = useState<
+    "ciudad_diario" | "viajes_familia" | "deportivo_pasion" | "movilidad_agil_moto"
+  >("ciudad_diario");
+  const [advPayMode, setAdvPayMode] = useState<"monthly" | "cash">("monthly");
+  const [advMonthly, setAdvMonthly] = useState(380);
+  const [advDownPayment, setAdvDownPayment] = useState(5000);
+  const [advMaxCash, setAdvMaxCash] = useState(35000);
+  const [advZbe, setAdvZbe] = useState(true);
+  const [advLoading, setAdvLoading] = useState(false);
+  const [advResult, setAdvResult] = useState<VehicleAdvisorResponse | null>(null);
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
@@ -52,6 +70,7 @@ export const CatalogPage: React.FC = () => {
     setLoading(true);
     try {
       const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("advisor");
       nextParams.set("include_facets", "1");
       const qs = nextParams.toString();
       const res = await apiRequest<PaginatedResponse<VehicleListing>>(
@@ -147,6 +166,16 @@ export const CatalogPage: React.FC = () => {
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
           <button
             type="button"
+            onClick={() => setShowAdvisor((s) => !s)}
+            className="vm-btn vm-btn-primary vm-btn-sm"
+            aria-expanded={showAdvisor}
+          >
+            <Compass size={16} aria-hidden="true" />
+            <span>Ayúdame a elegir en 3 pasos</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowAffordability((s) => !s)}
             className="vm-btn vm-btn-secondary vm-btn-sm"
             aria-expanded={showAffordability}
@@ -238,6 +267,211 @@ export const CatalogPage: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* Asesor Guiado en 3 pasos sin tecnicismos (100 % Backend) */}
+      {showAdvisor && (
+        <section
+          aria-label="Asesor guiado para elegir vehículo"
+          className="vm-panel"
+          style={{ marginBottom: "var(--vm-space-5)", display: "grid", gap: "14px" }}
+        >
+          <div>
+            <h2 style={{ fontSize: "1.125rem", margin: "0 0 4px" }}>
+              ¿No sabes por dónde empezar? Te recomendamos el vehículo ideal en 3 pasos
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+              Cuéntanos cómo lo vas a usar en tu día a día y nuestro servidor seleccionará las unidades que mejor encajan contigo.
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+              gap: "12px",
+              alignItems: "end",
+            }}
+          >
+            <div className="vm-field">
+              <label htmlFor="adv-profile" className="vm-label">
+                Uso principal del vehículo
+              </label>
+              <select
+                id="adv-profile"
+                className="vm-select"
+                value={advProfile}
+                onChange={(e) =>
+                  setAdvProfile(
+                    e.target.value as
+                      | "ciudad_diario"
+                      | "viajes_familia"
+                      | "deportivo_pasion"
+                      | "movilidad_agil_moto"
+                  )
+                }
+              >
+                <option value="ciudad_diario">Moverme a diario por ciudad y aparcar fácil</option>
+                <option value="viajes_familia">Viajar cómodo por carretera con autonomía</option>
+                <option value="deportivo_pasion">Disfrutar de conducción y altas prestaciones</option>
+                <option value="movilidad_agil_moto">Moverme con agilidad en moto</option>
+              </select>
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="adv-paymode" className="vm-label">
+                ¿Cómo prefieres calcular tu tope?
+              </label>
+              <select
+                id="adv-paymode"
+                className="vm-select"
+                value={advPayMode}
+                onChange={(e) => setAdvPayMode(e.target.value as "monthly" | "cash")}
+              >
+                <option value="monthly">Por cuota mensual cómoda</option>
+                <option value="cash">Por precio total al contado</option>
+              </select>
+            </div>
+
+            {advPayMode === "monthly" ? (
+              <>
+                <div className="vm-field">
+                  <label htmlFor="adv-monthly" className="vm-label">
+                    Cuota mensual deseada (€)
+                  </label>
+                  <input
+                    id="adv-monthly"
+                    type="number"
+                    min={80}
+                    step={20}
+                    className="vm-input vm-mono"
+                    value={advMonthly}
+                    onChange={(e) => setAdvMonthly(Number(e.target.value))}
+                  />
+                </div>
+                <div className="vm-field">
+                  <label htmlFor="adv-dp" className="vm-label">
+                    Entrada inicial (€)
+                  </label>
+                  <input
+                    id="adv-dp"
+                    type="number"
+                    min={0}
+                    step={500}
+                    className="vm-input vm-mono"
+                    value={advDownPayment}
+                    onChange={(e) => setAdvDownPayment(Number(e.target.value))}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="vm-field">
+                <label htmlFor="adv-cash" className="vm-label">
+                  Presupuesto máximo al contado (€)
+                </label>
+                <input
+                  id="adv-cash"
+                  type="number"
+                  min={3000}
+                  step={1000}
+                  className="vm-input vm-mono"
+                  value={advMaxCash}
+                  onChange={(e) => setAdvMaxCash(Number(e.target.value))}
+                />
+              </div>
+            )}
+
+            <div className="vm-field">
+              <label htmlFor="adv-zbe" className="vm-label">
+                Acceso al centro de ciudades (ZBE)
+              </label>
+              <select
+                id="adv-zbe"
+                className="vm-select"
+                value={advZbe ? "yes" : "no"}
+                onChange={(e) => setAdvZbe(e.target.value === "yes")}
+              >
+                <option value="yes">Sí, necesito entrar sin restricciones</option>
+                <option value="no">No es imprescindible en mi zona</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <button
+              type="button"
+              disabled={advLoading}
+              onClick={async () => {
+                setAdvLoading(true);
+                try {
+                  const res = await apiRequest<VehicleAdvisorResponse>("/api/v1/catalog/advisor/", {
+                    method: "POST",
+                    body: {
+                      usage_profile: advProfile,
+                      payment_mode: advPayMode,
+                      max_monthly_eur: advMonthly,
+                      down_payment_eur: advDownPayment,
+                      months: 60,
+                      region: affRegion,
+                      max_price_eur: advMaxCash,
+                      needs_zbe_access: advZbe,
+                      limit: 3,
+                    },
+                  });
+                  setAdvResult(res);
+                } catch {
+                  setAdvResult(null);
+                } finally {
+                  setAdvLoading(false);
+                }
+              }}
+              className="vm-btn vm-btn-primary vm-btn-sm"
+            >
+              Ver vehículos recomendados para mí
+            </button>
+          </div>
+
+          {advResult && (
+            <div style={{ borderTop: "1px solid var(--vm-border-subtle)", paddingTop: "14px", display: "grid", gap: "12px" }}>
+              <div className="vm-alert vm-alert-success">{advResult.advisor_summary_es}</div>
+              {(advResult.results ?? []).length > 0 ? (
+                <div className="vm-vehicle-grid">
+                  {(advResult.results ?? []).map((cand) => (
+                    <div key={cand.public_id} style={{ display: "grid", gap: "8px" }}>
+                      {typeof cand.match_score_pct === "number" && (
+                        <div>
+                          <span className="vm-badge vm-badge-accent">{cand.match_score_pct} % de encaje</span>
+                        </div>
+                      )}
+                      <VehicleCard vehicle={cand} onToggleFavorite={handleToggleFavorite} />
+                      {(cand.match_reasons_es ?? []).length > 0 && (
+                        <ul
+                          style={{
+                            margin: 0,
+                            padding: "8px 12px 8px 26px",
+                            fontSize: "0.8125rem",
+                            color: "var(--vm-text-secondary)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                            border: "1px solid var(--vm-border-subtle)",
+                            borderRadius: "var(--vm-radius-sm)",
+                          }}
+                        >
+                          {(cand.match_reasons_es ?? []).map((r, idx) => (
+                            <li key={idx}>{r}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+                  No hay unidades exactas con ese tope actualmente; prueba a ampliar ligeramente la cuota o el presupuesto.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Asistente guiado de presupuesto mensual inverso (100 % Backend) */}
       {showAffordability && (

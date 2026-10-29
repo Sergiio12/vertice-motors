@@ -63,7 +63,10 @@ Nada más entrar en VÉRTICE Motors verás:
 2. En la parte superior verás botones directos para filtrar con un solo clic por:
    - **Tipo de vehículo:** Todos, Coches o Motos.
    - **Etiqueta ambiental oficial de la DGT:** *Etiqueta CERO*, *Etiqueta ECO*, *Etiqueta C* o *Etiqueta B* (muy útil si necesitas entrar en el centro de ciudades con Zona de Bajas Emisiones).
-3. **¿No sabes qué precio máximo de coche puedes permitirte?** Pulsa el botón **«Calcular mi presupuesto mensual»** arriba a la derecha:
+3. **¿No sabes qué coche o moto encaja mejor contigo?** Pulsa **«Ayúdame a elegir en 3 pasos»** arriba a la derecha (o **«¿No sabes cuál elegir? Asesor en 3 pasos»** desde la portada):
+   - Indica para qué lo vas a usar principalmente (*moverme por ciudad*, *viajar por carretera*, *altas prestaciones* o *moverme en moto*), cómo prefieres pagarlo (*por cuota mensual cómoda* o *al contado*) y si necesitas entrar sin restricciones en Zonas de Bajas Emisiones.
+   - Pulsa **«Ver vehículos recomendados para mí»**: nuestro servidor selecciona al instante las mejores unidades disponibles con su **porcentaje de encaje (por ejemplo, `96 % de encaje`)** y las razones explicadas en lenguaje claro.
+4. **¿No sabes qué precio máximo de coche puedes permitirte?** Pulsa el botón **«Calcular mi presupuesto mensual»** arriba a la derecha:
    - Escribe qué **cuota mensual cómoda** quieres pagar (por ejemplo, `350 €/mes`), cuánto ahorro tienes de **entrada**, el **plazo en meses** y tu **Comunidad Autónoma**.
    - Pulsa **«Calcular qué precio me puedo permitir»**: nuestro servidor calcula tu presupuesto real dejando ya reservados los impuestos autonómicos y la tasa de Tráfico para que no tengas gastos imprevistos, y te permite pulsar **«Filtrar catálogo hasta este presupuesto»** con un clic.
 4. En el panel de filtros detallados también puedes acotar exactamente lo que buscas:
@@ -139,8 +142,8 @@ Debajo de la calculadora de cambio de nombre verás el bloque **«¿Cuánto cues
 1. Cuando veas dos o tres anuncios que te gusten, pulsa el icono de la balanza (**«Comparar»**) en cada tarjeta.
 2. En la parte superior de la pantalla aparecerá el botón **«Comparar (2)»** o **«Comparar (3)»**.
 3. Púlsalo para abrir la tabla comparativa:
-   - Verás las fotos y datos uno al lado del otro.
-   - El servidor resalta automáticamente con una insignia verde cuál tiene **Mejor precio**, **Menos kilómetros**, **Mayor potencia** y cuál es **Más reciente**, además de calcular cuántos euros cuesta cada caballo de potencia.
+   - Arriba del todo leerás un **Resumen objetivo en español claro** redactado automáticamente por nuestro servidor explicándote cuál te conviene más según busques ahorrar cada mes, gastar menos al año en mantenimiento o disfrutar de más potencia.
+   - Verás las fotos y datos uno al lado del otro, y el servidor resalta con una insignia verde cuál tiene **Mejor precio**, **Cuota más baja**, **Menor gasto anual de mantenimiento (15.000 km)**, **Menos kilómetros**, **Mayor potencia** y cuál es **Más reciente**, además de mostrar su etiqueta ambiental DGT y su valoración frente al mercado.
 
 ---
 

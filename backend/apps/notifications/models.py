@@ -25,7 +25,7 @@ class SavedSearchAlert(models.Model):
     name = models.CharField(max_length=120)
     category_slug = models.SlugField(max_length=48, blank=True, default="", db_index=True)
     brand_slug = models.SlugField(max_length=64, blank=True, default="", db_index=True)
-    query_text = models.CharField(max_length=120, blank=True, default="")
+    query_text = EncryptedTextField(blank=True, default="", crypto_context="saved_alert_query")
     fuel_type = models.CharField(max_length=32, blank=True, default="")
     transmission = models.CharField(max_length=32, blank=True, default="")
     province = models.CharField(max_length=64, blank=True, default="")
@@ -35,7 +35,11 @@ class SavedSearchAlert(models.Model):
     min_year = models.PositiveSmallIntegerField(null=True, blank=True)
     max_mileage = models.PositiveIntegerField(null=True, blank=True)
 
-    dynamic_filters = models.JSONField(default=dict, blank=True)
+    dynamic_filters = EncryptedJSONField(
+        default=dict,
+        blank=True,
+        crypto_context="saved_alert_dynamic_filters",
+    )
     frequency = models.CharField(max_length=16, choices=FREQUENCY_CHOICES, default="instant")
     is_active = models.BooleanField(default=True, db_index=True)
 
@@ -77,7 +81,7 @@ class InAppNotification(models.Model):
     title = models.CharField(max_length=180)
     body = EncryptedTextField(crypto_context="notification_body")
     action_url = models.CharField(max_length=240, blank=True, default="")
-    metadata = models.JSONField(default=dict, blank=True)
+    metadata = EncryptedJSONField(default=dict, blank=True, crypto_context="notification_metadata")
 
     is_read = models.BooleanField(default=False, db_index=True)
     read_at = models.DateTimeField(null=True, blank=True)

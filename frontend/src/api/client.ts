@@ -355,11 +355,37 @@ export async function apiRequest<T>(
     return undefined as T;
   }
 
+  const expectedSha256 = response.headers.get("X-Vertice-Content-SHA256");
+  let rawText = "";
+  if (expectedSha256) {
+    const rawBuf = await response.arrayBuffer();
+    const digestBuf = await globalThis.crypto.subtle.digest("SHA-256", rawBuf);
+    const computedHex = Array.from(new Uint8Array(digestBuf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    if (computedHex !== expectedSha256.trim().toLowerCase()) {
+      throw new ApiRequestError(
+        502,
+        "integrity_mismatch",
+        "Respuesta bloqueada por seguridad: la huella criptográfica SHA-256 fue alterada en tránsito."
+      );
+    }
+    rawText = new TextDecoder().decode(rawBuf);
+  } else {
+    try {
+      rawText = await response.text();
+    } catch {
+      rawText = "";
+    }
+  }
+
   let parsed: unknown = null;
-  try {
-    parsed = await response.json();
-  } catch {
-    parsed = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as unknown;
+    } catch {
+      parsed = null;
+    }
   }
 
   if (

@@ -265,6 +265,8 @@ export interface VehicleListing {
   monthly_from_eur?: number;
   price_indicator?: MarketPriceIndicator;
   affinity_reason_es?: string;
+  match_score_pct?: number;
+  match_reasons_es?: string[];
   mileage_km: number;
   power_cv: number;
   fuel_type: string;
@@ -387,8 +389,21 @@ export interface ServerComparisonResponse {
     lowest_mileage_public_id: string | null;
     highest_power_public_id: string | null;
     newest_year_public_id: string | null;
+    lowest_monthly_public_id?: string | null;
+    lowest_tco_public_id?: string | null;
     price_per_cv_eur: Record<string, number>;
+    annual_tco_eur?: Record<string, number>;
+    verdict_es?: string;
   };
+}
+
+export interface VehicleAdvisorResponse {
+  usage_profile: "ciudad_diario" | "viajes_familia" | "deportivo_pasion" | "movilidad_agil_moto";
+  payment_mode: "monthly" | "cash";
+  effective_max_vehicle_price_eur: number;
+  needs_zbe_access: boolean;
+  advisor_summary_es: string;
+  results: VehicleListing[];
 }
 
 export interface ValuationEstimateResponse {

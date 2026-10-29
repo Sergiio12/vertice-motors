@@ -1985,6 +1985,65 @@ class SellerDashboardSummaryView(APIView):
         )
 
 
+class PublicVehicleAdvisorView(APIView):
+    """Asesor guiado en 3 pasos ejecutado 100 % en servidor para recomendar el vehículo ideal sin jerga técnica."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from apps.catalog.calculators import recommend_vehicles_for_buyer
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            advisor = recommend_vehicles_for_buyer(
+                usage_profile=str(data.get("usage_profile", "ciudad_diario")),
+                payment_mode=str(data.get("payment_mode", "monthly")),
+                max_monthly_eur=int(data.get("max_monthly_eur", 400)),
+                down_payment_eur=int(data.get("down_payment_eur", 5000)),
+                months=int(data.get("months", 60)),
+                region=str(data.get("region", "Madrid")),
+                max_price_eur=int(data.get("max_price_eur", 45000)),
+                needs_zbe_access=bool(data.get("needs_zbe_access", False)),
+                limit=int(data.get("limit", 6)),
+            )
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_advisor_params",
+                        "message": "Por favor, revisa los importes indicados para calcular tus recomendaciones.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        fav_ids = _user_favorited_ids(request)
+        results_payload = []
+        for entry in advisor["matched_items"]:
+            ser_data = dict(
+                VehicleListingListSerializer(
+                    entry["listing"],
+                    context={"request": request, "favorited_ids": fav_ids},
+                ).data
+            )
+            ser_data["match_score_pct"] = entry["match_score_pct"]
+            ser_data["match_reasons_es"] = entry["match_reasons_es"]
+            results_payload.append(ser_data)
+
+        return Response(
+            {
+                "usage_profile": advisor["usage_profile"],
+                "payment_mode": advisor["payment_mode"],
+                "effective_max_vehicle_price_eur": advisor["effective_max_vehicle_price_eur"],
+                "needs_zbe_access": advisor["needs_zbe_access"],
+                "advisor_summary_es": advisor["advisor_summary_es"],
+                "results": results_payload,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+
 
 
 

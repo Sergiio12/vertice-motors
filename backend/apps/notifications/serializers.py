@@ -6,6 +6,9 @@ from apps.notifications.models import InAppNotification, SavedSearchAlert
 
 
 class SavedSearchAlertSerializer(serializers.ModelSerializer):
+    query_text = serializers.CharField(required=False, allow_blank=True, max_length=120, default="")
+    dynamic_filters = serializers.JSONField(required=False, default=dict)
+
     class Meta:
         model = SavedSearchAlert
         fields = [
@@ -54,6 +57,8 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
 
 
 class InAppNotificationSerializer(serializers.ModelSerializer):
+    metadata = serializers.JSONField(read_only=True)
+
     class Meta:
         model = InAppNotification
         fields = [

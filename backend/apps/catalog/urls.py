@@ -11,6 +11,7 @@ urlpatterns = [
     path("catalog/compare/", views.PublicVehicleCompareView.as_view(), name="catalog-compare"),
     path("catalog/valuation-estimate/", views.PublicValuationEstimateView.as_view(), name="catalog-valuation-estimate"),
     path("catalog/affordability/", views.PublicAffordabilityCalculatorView.as_view(), name="catalog-affordability"),
+    path("catalog/advisor/", views.PublicVehicleAdvisorView.as_view(), name="catalog-advisor"),
     path("catalog/listings/<slug:slug>/", views.PublicListingDetailView.as_view(), name="catalog-listing-detail"),
     path("catalog/listings/<slug:slug>/similar/", views.PublicListingSimilarView.as_view(), name="catalog-listing-similar"),
     path("catalog/listings/<slug:slug>/quote/", views.PublicListingQuoteView.as_view(), name="catalog-listing-quote"),

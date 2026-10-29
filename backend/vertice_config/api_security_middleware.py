@@ -127,11 +127,21 @@ class ApiPerimeterAndCryptoMiddleware:
                     {"error": {"code": exc.code, "message": exc.message}},
                     status=exc.status_code,
                 )
+            if raw_qs and not enc_query_hdr:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "plaintext_query_forbidden",
+                            "message": "Los parámetros de consulta deben viajar cifrados en X-Vertice-Encrypted-Query.",
+                        }
+                    },
+                    status=426,
+                )
 
         content_type = str(request.META.get("CONTENT_TYPE", "")).lower()
         is_multipart = "multipart/form-data" in content_type
 
-        if not is_multipart and request.method in ("POST", "PUT", "PATCH"):
+        if not is_multipart and request.method in ("POST", "PUT", "PATCH", "DELETE"):
             raw_body = request.body
             if len(raw_body) > MAX_JSON_BODY_BYTES:
                 return JsonResponse(

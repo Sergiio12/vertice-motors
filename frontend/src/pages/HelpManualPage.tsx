@@ -35,8 +35,8 @@ const MANUAL_TOPICS: ManualTopic[] = [
     summary:
       "Encuentra en pocos segundos los vehículos que encajan con tu presupuesto, tu ciudad y el tipo de motor que prefieres.",
     steps: [
-      "Entra en «Catálogo» desde el menú superior o usa el buscador rápido de la portada.",
-      "Elige si buscas Coches o Motos, selecciona una marca o escribe directamente un modelo o ciudad (por ejemplo: «Madrid» o «Híbrido»).",
+      "Entra en «Catálogo» desde el menú superior; si no sabes qué tipo de motor o modelo te conviene, pulsa «Ayúdame a elegir en 3 pasos» para que nuestro asesor automático te recomiende las mejores opciones según tu uso diario y tu cuota cómoda.",
+      "Elige si buscas Coches o Motos, filtra con un clic por etiqueta ambiental DGT (CERO, ECO, C, B) o selecciona una marca o ciudad.",
       "Ajusta el precio máximo, el año mínimo o el tipo de cambio (Automático o Manual) y pulsa «Aplicar filtros».",
       "Ordena los resultados por menor precio, menor kilometraje o anuncios más recientes con el selector superior.",
     ],
@@ -54,7 +54,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
     steps: [
       "En cualquier tarjeta del catálogo o dentro de la ficha de un vehículo, pulsa el botón «Comparar».",
       "Verás aparecer en la barra superior un contador con tus vehículos seleccionados (hasta un máximo de 3).",
-      "Pulsa «Comparar» arriba para abrir la tabla visual: el sistema marca automáticamente el mejor precio, el menor kilometraje, el más reciente y el más potente.",
+      "Pulsa «Comparar» arriba para abrir la tabla visual: el servidor genera un resumen objetivo en español claro y destaca automáticamente el mejor precio, la cuota mensual más baja, el menor gasto anual de mantenimiento, el menor kilometraje y la mayor potencia.",
     ],
     ctaLabel: "Abrir el comparador",
     ctaHref: "/comparar",
