@@ -1,0 +1,263 @@
+export interface HeaderLink {
+  label: string;
+  href: string;
+  external?: boolean;
+}
+
+export interface PublicConfigPayload {
+  version: number;
+  isPreview: boolean;
+  sections: {
+    visual_identity: {
+      brand_name: string;
+      brand_monogram: string;
+      brand_tagline: string;
+      logo_primary_url: string;
+      logo_alt_url: string;
+      favicon_url: string;
+      theme_mode: "dark" | "light";
+      allow_user_theme_toggle: boolean;
+      bg_primary: string;
+      bg_surface: string;
+      bg_elevated: string;
+      brand_forest: string;
+      brand_accent: string;
+      text_on_accent: string;
+      text_primary: string;
+      text_secondary: string;
+      border_subtle: string;
+      status_success: string;
+      status_warning: string;
+      status_danger: string;
+      font_display: string;
+      font_body: string;
+      font_mono: string;
+      radius_profile: "sharp" | "precision" | "soft";
+      card_density: string;
+      ui_labels: Record<string, string>;
+    };
+    homepage: {
+      hero_title: string;
+      hero_subtitle: string;
+      hero_image_url: string;
+      hero_primary_cta_label: string;
+      hero_primary_cta_href: string;
+      hero_secondary_cta_label: string;
+      hero_secondary_cta_href: string;
+      show_quick_search: boolean;
+      promo_banner_enabled: boolean;
+      promo_banner_title: string;
+      promo_banner_body: string;
+      promo_banner_cta_label: string;
+      promo_banner_cta_href: string;
+      sections_order: string[];
+      sections_visibility: Record<string, boolean>;
+    };
+    content_pages: {
+      announcement_enabled: boolean;
+      announcement_text: string;
+      header_links: HeaderLink[];
+      footer_links: HeaderLink[];
+      corporate_info: {
+        legal_entity_placeholder: string;
+        contact_email: string;
+        contact_phone: string;
+        headquarters_address: string;
+        business_hours: string;
+      };
+    };
+    catalog_schema: {
+      allowed_fuel_types: { value: string; label: string }[];
+      allowed_transmissions: { value: string; label: string }[];
+      commercial_tags: string[];
+      sort_options: { value: string; label: string }[];
+      default_sort: string;
+      default_page_size: number;
+      show_sold_in_catalog: boolean;
+    };
+    forms_workflows: {
+      registration_require_phone: boolean;
+      allow_seller_self_registration: boolean;
+      listing_min_description_chars: number;
+      listing_require_city: boolean;
+      listing_require_year: boolean;
+      contact_require_phone: boolean;
+      contact_max_message_chars: number;
+      contact_topics: string[];
+    };
+    modules_features: Record<string, boolean>;
+    seo: {
+      site_title_template: string;
+      default_meta_description: string;
+      og_image_url: string;
+      allow_public_indexing: boolean;
+      enable_vehicle_jsonld: boolean;
+      disallow_private_routes_indexing: boolean;
+    };
+    regional: {
+      default_locale: string;
+      supported_locales: string[];
+      currency_code: string;
+      currency_symbol: string;
+      supported_currencies: string[];
+      distance_unit: string;
+      power_unit: string;
+      date_format: string;
+      timezone_display: string;
+      default_phone_prefix: string;
+      market_country: string;
+    };
+    operational_public: {
+      maintenance_banner_active: boolean;
+      maintenance_message: string;
+      read_only_marketplace: boolean;
+      max_photos_per_listing: number;
+      max_upload_size_mb: number;
+    };
+  };
+}
+
+export interface UserProfile {
+  public_id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  city: string;
+  seller_type: "private" | "dealer";
+  company_name: string;
+  role_slug: string;
+  role_name: string;
+  account_status: string;
+  email_verified: boolean;
+  mfa_enabled: boolean;
+  requires_mfa: boolean;
+  marketing_opt_in: boolean;
+  permissions: string[];
+  created_at: string;
+}
+
+export interface VehicleCategory {
+  id: number;
+  slug: string;
+  name: string;
+  singular_name: string;
+  description: string;
+  is_active: boolean;
+  display_order: number;
+}
+
+export interface Brand {
+  id: number;
+  slug: string;
+  name: string;
+  country_origin: string;
+  category_slugs: string[];
+  is_active: boolean;
+}
+
+export interface DynamicAttributeDef {
+  id: number;
+  category_slug: string;
+  key: string;
+  label: string;
+  field_type: "text" | "number" | "select" | "boolean";
+  unit: string;
+  options: string[];
+  is_required: boolean;
+  is_filterable: boolean;
+  min_value: number | null;
+  max_value: number | null;
+  display_order: number;
+  is_active: boolean;
+}
+
+export interface CatalogMetadata {
+  categories: VehicleCategory[];
+  brands: Brand[];
+  models: {
+    id: number;
+    slug: string;
+    name: string;
+    brand_slug: string;
+    category_slug: string;
+    default_body_style: string;
+  }[];
+  dynamicAttributes: DynamicAttributeDef[];
+}
+
+export interface ListingImage {
+  id: number;
+  image_url: string;
+  alt_text: string;
+  width: number;
+  height: number;
+  display_order: number;
+}
+
+export interface VehicleListing {
+  public_id: string;
+  slug: string;
+  title: string;
+  category_slug: string;
+  category_name: string;
+  brand_name: string;
+  brand_slug: string;
+  model_name: string;
+  year: number;
+  price_eur: number;
+  mileage_km: number;
+  power_cv: number;
+  fuel_type: string;
+  transmission: string;
+  color?: string;
+  province: string;
+  city: string;
+  description?: string;
+  commercial_tags: string[];
+  dynamic_attributes: Record<string, string | number | boolean>;
+  primary_image: string;
+  images?: ListingImage[];
+  is_featured: boolean;
+  status: string;
+  is_favorited: boolean;
+  is_owner?: boolean;
+  moderation_notes?: string;
+  seller?: {
+    display_name: string;
+    seller_type: "private" | "dealer";
+    city: string;
+  };
+  published_at: string | null;
+}
+
+export interface PaginatedResponse<T> {
+  count: number;
+  total_pages: number;
+  current_page: number;
+  page_size: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+export interface FaqItem {
+  id: number;
+  question: string;
+  answer: string;
+  category: string;
+  display_order: number;
+  is_visible: boolean;
+}
+
+export interface PublicPageData {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  body_markdown: string;
+  meta_title: string;
+  meta_description: string;
+  is_published: boolean;
+  is_indexable: boolean;
+  updated_at: string;
+}

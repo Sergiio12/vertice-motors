@@ -1,0 +1,61 @@
+# Guía de Despliegue en Producción y Entrega a Cliente — VÉRTICE Motors
+
+## 1. Requisitos de infraestructura recomendada
+
+- Servidor Linux endurecido (Debian 12 / Ubuntu 24.04 LTS) o clúster de contenedores con Docker Engine `>= 26` y Docker Compose `v2`.
+- Balanceador o proxy inverso perimetral con terminación **TLS 1.2 / 1.3** (Caddy, Traefik, Cloudflare empresarial o AWS ALB) delante del puerto expuesto por el contenedor `web`.
+- Base de datos **PostgreSQL 16** (en contenedor con volumen dedicado cifrado en disco o servicio gestionado RDS/Cloud SQL con backups automáticos).
+- Cuenta SMTP transaccional dedicada con registros SPF, DKIM y DMARC configurados sobre el dominio del cliente.
+
+## 2. Pasos de despliegue con Docker Compose
+
+1. **Preparar variables de entorno fuera de Git**:
+   ```bash
+   cp .env.production.example .env
+   chmod 600 .env
+   ```
+2. **Generar y asignar secretos únicos del cliente**:
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(64))"
+   ```
+   Rellenar en `.env`:
+   - `DJANGO_SECRET_KEY`
+   - `POSTGRES_PASSWORD`
+   - `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` con el dominio corporativo definitivo.
+   - Credenciales SMTP (`EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`).
+3. **Construir y levantar servicios**:
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   ```
+   El contenedor `api` ejecuta automáticamente `migrate --noinput` y `seed_vertice` (sin `--with-demo-data`, por lo que crea únicamente la taxonomía limpia, configuración v1 y el aviso interno inicial, **sin cuentas de demostración**).
+4. **Crear la cuenta titular inicial del cliente (`superadmin`)**:
+   ```bash
+   docker compose exec api python manage.py shell -c "
+   from apps.accounts.models import Role, User
+   import pyotp
+   secret = pyotp.random_base32()
+   role = Role.objects.get(slug='superadmin')
+   u = User.objects.create_user(
+       email='direccion@cliente.es',
+       password='CAMBIAR_CONTRASENA_ROBUSTA_AQUI',
+       full_name='Dirección Plataforma',
+       role=role,
+       email_verified=True,
+       mfa_enabled=True,
+       mfa_secret=secret,
+   )
+   print('Cuenta creada. Registrar secreto TOTP en autenticador:', secret)
+   "
+   ```
+
+## 3. Lista de verificación para transferencia de propiedad al cliente
+
+Antes de dar por cerrada la puesta en producción definitiva por parte del cliente receptor:
+
+- [ ] Confirmar que `DJANGO_ENV=production` y `DJANGO_DEBUG=False`.
+- [ ] Verificar que no existe ninguna cuenta `*.demo@verticemotors.local` en la base de datos productiva.
+- [ ] Enrolar el dispositivo TOTP corporativo del cliente y revocar cualquier credencial provisional usada durante la implantación.
+- [ ] Sustituir en `/panel-admin -> Páginas públicas` los datos identificativos definitivos del operador mercantil (denominación social, NIF, domicilio registral, correo DPO) validados por la asesoría jurídica del cliente.
+- [ ] Revisar en `/panel-admin -> Aviso interno exclusivo` la versión inicial de la nota interna con asesoría legal antes de operar comercialmente.
+- [ ] Programar ejecución diaria de `scripts/backup_vertice.sh` hacia almacenamiento externo aislado y ejecutar un simulacro real con `scripts/restore_vertice.sh`.

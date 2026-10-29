@@ -1,0 +1,18 @@
+# Estado Real y Verificado del Proyecto — VÉRTICE Motors
+
+Siguiendo un criterio estricto de honestidad técnica, se distingue con precisión entre capacidades verificadas mediante ejecución real en este entorno, artefactos construidos pero dependientes de demonios externos y tareas organizativas propias del cliente receptor.
+
+## 1. Matriz de estado por bloque funcional y de seguridad
+
+| Bloque | Estado | Evidencia verificada |
+| :--- | :--- | :--- |
+| **Backend Django 5.2 + DRF 3.18 (6 apps)** | **Implementado y verificado** | `manage.py check` (`0 issues`), `ruff check` (`All checks passed!`), `bandit -ll` (`0 Medium/High`), `pip-audit` (`0 vulnerabilidades`), `16/16` tests `pytest` en verde. |
+| **Motor de configurabilidad total (14 áreas, borrador, vista previa, publicación, reversión y caché)** | **Implementado y verificado** | Validado extremo a extremo en API, interfaz administrativa (`/panel-admin`) y pruebas automatizadas incluyendo guardarraíles WCAG/anti-XSS/dependencias. |
+| **Aviso interno exclusivo de uso y responsabilidad (Sección 5)** | **Implementado y verificado** | Entidad independiente `apps.legal_internal`, versionado inmutable, permiso explícito `view_developer_liability_notice`, `403` verificado para anónimos/compradores/vendedores/moderadores/admins ordinarios y `0` coincidencias en el bundle compilado `frontend/dist`. |
+| **Catálogo extensible de coches y motocicletas (atributos dinámicos sin migración)** | **Implementado y verificado** | Búsqueda, filtros combinables, ordenación, paginación, ficha técnica, favoritos, comparador, contacto a vendedor y alta en caliente de campos dinámicos verificados. |
+| **Autenticación, sesiones HttpOnly+CSRF, MFA TOTP y reautenticación step-up** | **Implementado y verificado** | Cero tokens en `localStorage`, revocación inmediata de sesiones en middleware, MFA obligatorio en roles administrativos y modal/endpoint de reautenticación probados. |
+| **Subida segura de imágenes con verificación y recodificación Pillow** | **Implementado y verificado** | Probado tanto con fotografías válidas recodificadas como con rechazo (`HTTP 400`) de archivos ejecutables falsificados. |
+| **Frontend React 19 + TypeScript + Vite 8 + Sistema de Diseño VÉRTICE** | **Implementado y verificado** | `npm run typecheck` (`0 errores`), `npm test` (`4/4` tests con `axe-core` WCAG `0 violaciones`), `npm run build` exitoso, `npm audit` (`0 vulnerabilidades`), `npx impeccable detect frontend/src` (`0 hallazgos`) y servidor en vivo respondiendo `HTTP 200` en `0.0.0.0:5173`. |
+| **Dockerfiles, `docker-compose.yml` (PostgreSQL 16 + Nginx), scripts de backup/restore y GitHub Actions CI** | **Implementado pero no verificado en ejecución de contenedor** | Sintaxis Bash verificada (`bash -n`) y controlador `psycopg[binary]` instalado, pero el entorno aislado de trabajo no dispone de demonios `docker` ni `postgresql` en ejecución local. El workflow `.github/workflows/ci-secops.yml` levantará PostgreSQL 16 real en GitHub Actions. |
+| **Escaneo visual de página renderizada sobre binario Chrome/Chromium** | **Implementado pero no verificado en motor Chromium local** | El contenedor actual carece de binario Chrome/Chromium (`IMPECCABLE_BROWSER`); se suplió con análisis estático `impeccable detect`, validación matemática de contraste WCAG 2.2 AA y auditoría DOM automatizada con `axe-core`. |
+| **Datos fiscales reales del operador mercantil, credenciales SMTP de producción y validación jurídica externa** | **Pendiente (responsabilidad del cliente receptor)** | Requiere los datos societarios definitivos del cliente comprador, su dominio corporativo con TLS y revisión por asesoría jurídica colegiada antes del lanzamiento comercial. |

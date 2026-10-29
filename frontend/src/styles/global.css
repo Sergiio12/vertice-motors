@@ -1,0 +1,302 @@
+/* VÉRTICE Motors — Estilos Globales, Accesibilidad WCAG 2.2 AA y Composición */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--vm-bg-primary);
+  color: var(--vm-text-primary);
+  font-family: var(--vm-font-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--vm-font-display);
+  color: var(--vm-text-primary);
+  margin: 0 0 var(--vm-space-3) 0;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(1.875rem, 3.2vw, 2.75rem);
+  line-height: 1.15;
+}
+
+h2 {
+  font-size: clamp(1.375rem, 2.2vw, 1.875rem);
+  line-height: 1.24;
+  margin-top: var(--vm-space-6);
+}
+
+h3 {
+  font-size: 1.25rem;
+  line-height: 1.32;
+}
+
+p {
+  margin: 0 0 var(--vm-space-4) 0;
+  max-width: 68ch;
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Foco de teclado visible e inequívoco (WCAG 2.2 AA) */
+:focus-visible {
+  outline: 2px solid var(--vm-brand-accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: var(--vm-space-3);
+  z-index: 999;
+  padding: var(--vm-space-3) var(--vm-space-4);
+  background: var(--vm-brand-accent);
+  color: var(--vm-text-on-accent);
+  font-weight: 600;
+  border-radius: var(--vm-radius-md);
+}
+
+.skip-link:focus {
+  left: var(--vm-space-4);
+}
+
+.vm-container {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding-inline: var(--vm-space-5);
+}
+
+@media (max-width: 640px) {
+  .vm-container {
+    padding-inline: var(--vm-space-4);
+  }
+}
+
+.vm-mono {
+  font-family: var(--vm-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Botones accesibles (tamaño táctil mínimo >= 44px) */
+.vm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vm-space-2);
+  min-height: 44px;
+  padding: 10px 20px;
+  font-family: var(--vm-font-body);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  border-radius: var(--vm-radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 180ms var(--vm-ease-out), border-color 180ms var(--vm-ease-out), transform 180ms var(--vm-ease-out);
+  white-space: nowrap;
+}
+
+.vm-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vm-btn-primary {
+  background-color: var(--vm-brand-accent);
+  color: var(--vm-text-on-accent);
+}
+
+.vm-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.vm-btn-secondary {
+  background-color: var(--vm-bg-elevated);
+  color: var(--vm-text-primary);
+  border-color: var(--vm-border-strong);
+}
+
+.vm-btn-secondary:hover:not(:disabled) {
+  border-color: var(--vm-accent-ink);
+}
+
+.vm-btn-ghost {
+  background-color: transparent;
+  color: var(--vm-text-secondary);
+  border-color: var(--vm-border-subtle);
+}
+
+.vm-btn-ghost:hover:not(:disabled) {
+  color: var(--vm-text-primary);
+  background-color: var(--vm-bg-surface);
+}
+
+.vm-btn-danger {
+  background-color: rgba(242, 100, 100, 0.14);
+  color: var(--vm-status-danger);
+  border-color: rgba(242, 100, 100, 0.45);
+}
+
+.vm-btn-sm {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 0.875rem;
+}
+
+/* Campos de formulario accesibles */
+.vm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vm-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--vm-text-primary);
+}
+
+.vm-hint {
+  font-size: 0.8125rem;
+  color: var(--vm-text-secondary);
+}
+
+.vm-input,
+.vm-select,
+.vm-textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-family: var(--vm-font-body);
+  font-size: 1rem;
+  color: var(--vm-text-primary);
+  background-color: var(--vm-bg-primary);
+  border: 1px solid var(--vm-border-strong);
+  border-radius: var(--vm-radius-md);
+  transition: border-color 160ms var(--vm-ease-out);
+}
+
+.vm-textarea {
+  min-height: 112px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.vm-input:focus,
+.vm-select:focus,
+.vm-textarea:focus {
+  border-color: var(--vm-brand-accent);
+  outline: none;
+}
+
+/* Etiquetas informativas discretas (piso mínimo 12px) */
+.vm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: var(--vm-radius-pill);
+  background-color: var(--vm-bg-elevated);
+  color: var(--vm-text-primary);
+  border: 1px solid var(--vm-border-subtle);
+}
+
+.vm-badge-accent {
+  background-color: var(--vm-brand-forest);
+  color: var(--vm-accent-ink);
+  border-color: var(--vm-border-strong);
+}
+
+.vm-badge-sold {
+  background-color: rgba(245, 185, 66, 0.16);
+  color: var(--vm-status-warning);
+  border-color: rgba(245, 185, 66, 0.4);
+}
+
+/* Superficies planas disciplinadas (sin anidar tarjetas dentro de tarjetas) */
+.vm-panel {
+  background-color: var(--vm-bg-surface);
+  border: 1px solid var(--vm-border-subtle);
+  border-radius: var(--vm-radius-lg);
+  padding: var(--vm-space-5);
+}
+
+.vm-divider {
+  border: 0;
+  border-top: 1px solid var(--vm-border-subtle);
+  margin: var(--vm-space-5) 0;
+}
+
+.vm-alert {
+  padding: var(--vm-space-4);
+  border-radius: var(--vm-radius-md);
+  border: 1px solid var(--vm-border-strong);
+  background-color: var(--vm-bg-elevated);
+  font-size: 0.9375rem;
+}
+
+.vm-alert-error {
+  border-color: rgba(242, 100, 100, 0.55);
+  color: var(--vm-text-primary);
+}
+
+.vm-alert-success {
+  border-color: rgba(92, 224, 138, 0.55);
+  color: var(--vm-text-primary);
+}
+
+/* Grids responsivos */
+.vm-vehicle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--vm-space-5);
+}
+
+@media (max-width: 420px) {
+  .vm-vehicle-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Respeto estricto a preferencias de movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

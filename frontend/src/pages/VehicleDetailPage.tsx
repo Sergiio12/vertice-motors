@@ -1,0 +1,486 @@
+import React, { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Heart, MapPin, Scale } from "lucide-react";
+import { apiRequest, ApiRequestError } from "../api/client";
+import { usePlatform } from "../context/PlatformContext";
+import { useAuth } from "../context/AuthContext";
+import { useCompare } from "../context/CompareContext";
+import type { VehicleListing } from "../types/domain";
+
+export const VehicleDetailPage: React.FC = () => {
+  const { slug } = useParams<{ slug: string }>();
+  const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
+  const { user } = useAuth();
+  const { toggleCompare, isCompared } = useCompare();
+  const navigate = useNavigate();
+
+  const [vehicle, setVehicle] = useState<VehicleListing | null>(null);
+  const [activeImage, setActiveImage] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  const [senderName, setSenderName] = useState(user?.full_name ?? "");
+  const [senderEmail, setSenderEmail] = useState(user?.email ?? "");
+  const [senderPhone, setSenderPhone] = useState(user?.phone ?? "");
+  const [topic, setTopic] = useState(
+    config.sections.forms_workflows.contact_topics[0] ?? "Solicitud de información general"
+  );
+  const [message, setMessage] = useState("");
+  const [contactStatus, setContactStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setSenderName((prev) => prev || user.full_name);
+      setSenderEmail((prev) => prev || user.email);
+      setSenderPhone((prev) => prev || user.phone);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    setNotFound(false);
+    void (async () => {
+      try {
+        const res = await apiRequest<VehicleListing>(`/api/v1/catalog/listings/${slug}/`);
+        setVehicle(res);
+        setActiveImage(res.images?.[0]?.image_url || res.primary_image);
+      } catch {
+        setNotFound(true);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [slug]);
+
+  if (loading) {
+    return (
+      <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
+        <div className="vm-panel">Cargando ficha técnica...</div>
+      </div>
+    );
+  }
+
+  if (notFound || !vehicle) {
+    return (
+      <div className="vm-container" style={{ paddingTop: "var(--vm-space-7)" }}>
+        <div className="vm-panel" style={{ textAlign: "center" }}>
+          <h1 style={{ fontSize: "1.75rem" }}>Vehículo no disponible</h1>
+          <p style={{ color: "var(--vm-text-secondary)", marginInline: "auto" }}>
+            Es posible que el anuncio haya sido retirado, esté en revisión o la dirección no sea correcta.
+          </p>
+          <Link to="/catalogo" className="vm-btn vm-btn-primary">
+            Volver al catálogo
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const categoryAttrs = metadata.dynamicAttributes.filter(
+    (a) => a.category_slug === vehicle.category_slug
+  );
+  const formsCfg = config.sections.forms_workflows;
+  const powerUnit = config.sections.regional.power_unit || "CV";
+  const gallery =
+    vehicle.images && vehicle.images.length > 0
+      ? vehicle.images
+      : [{ id: 0, image_url: vehicle.primary_image, alt_text: vehicle.title, width: 1600, height: 1000, display_order: 1 }];
+
+  const handleToggleFav = async () => {
+    if (!user) {
+      navigate("/acceso");
+      return;
+    }
+    const res = await apiRequest<{ favorited: boolean }>("/api/v1/favorites/", {
+      method: "POST",
+      body: { listing_public_id: vehicle.public_id },
+    });
+    setVehicle({ ...vehicle, is_favorited: res.favorited });
+  };
+
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSending(true);
+    setContactStatus(null);
+    try {
+      const res = await apiRequest<{ message: string }>(
+        `/api/v1/catalog/listings/${vehicle.slug}/contact/`,
+        {
+          method: "POST",
+          body: {
+            sender_name: senderName,
+            sender_email: senderEmail,
+            sender_phone: senderPhone,
+            topic,
+            message,
+          },
+        }
+      );
+      setContactStatus({ ok: true, text: res.message });
+      setMessage("");
+    } catch (err) {
+      setContactStatus({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo enviar la solicitud.",
+      });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const jsonLd = config.sections.seo.enable_vehicle_jsonld
+    ? {
+        "@context": "https://schema.org",
+        "@type": "Vehicle",
+        name: vehicle.title,
+        brand: { "@type": "Brand", name: vehicle.brand_name },
+        model: vehicle.model_name,
+        vehicleModelDate: String(vehicle.year),
+        mileageFromOdometer: {
+          "@type": "QuantitativeValue",
+          value: vehicle.mileage_km,
+          unitCode: "KMT",
+        },
+        offers: {
+          "@type": "Offer",
+          price: vehicle.price_eur,
+          priceCurrency: config.sections.regional.currency_code || "EUR",
+          availability:
+            vehicle.status === "published"
+              ? "https://schema.org/InStock"
+              : "https://schema.org/SoldOut",
+        },
+      }
+    : null;
+
+  return (
+    <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
+      {jsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      )}
+
+      <div style={{ marginBottom: "var(--vm-space-4)" }}>
+        <Link
+          to="/catalogo"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            color: "var(--vm-text-secondary)",
+            fontSize: "0.9375rem",
+            fontWeight: 500,
+          }}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Volver al listado</span>
+        </Link>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+          gap: "var(--vm-space-6)",
+          alignItems: "start",
+        }}
+      >
+        {/* Columna principal: Galería y especificaciones */}
+        <div>
+          <div
+            style={{
+              borderRadius: "var(--vm-radius-lg)",
+              overflow: "hidden",
+              border: "1px solid var(--vm-border-subtle)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              aspectRatio: "16 / 10",
+              marginBottom: "12px",
+            }}
+          >
+            <img
+              src={activeImage || vehicle.primary_image}
+              alt={vehicle.title}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          </div>
+
+          {gallery.length > 1 && (
+            <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "8px" }}>
+              {gallery.map((img) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  onClick={() => setActiveImage(img.image_url)}
+                  aria-label={`Mostrar imagen: ${img.alt_text || vehicle.title}`}
+                  style={{
+                    padding: 0,
+                    width: "96px",
+                    height: "64px",
+                    borderRadius: "var(--vm-radius-md)",
+                    overflow: "hidden",
+                    border:
+                      activeImage === img.image_url
+                        ? "2px solid var(--vm-brand-accent)"
+                        : "1px solid var(--vm-border-subtle)",
+                    cursor: "pointer",
+                    background: "none",
+                    flexShrink: 0,
+                  }}
+                >
+                  <img
+                    src={img.image_url}
+                    alt={img.alt_text || vehicle.title}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          <section style={{ marginTop: "var(--vm-space-6)" }}>
+            <h2 style={{ marginTop: 0 }}>Especificaciones técnicas</h2>
+            <dl
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gap: "14px",
+                borderTop: "1px solid var(--vm-border-subtle)",
+                paddingTop: "16px",
+                margin: 0,
+              }}
+            >
+              {[
+                ["Marca", vehicle.brand_name],
+                ["Modelo", vehicle.model_name],
+                ["Año de matriculación", String(vehicle.year)],
+                ["Kilometraje", formatMileage(vehicle.mileage_km)],
+                ["Potencia", `${vehicle.power_cv} ${powerUnit}`],
+                ["Combustible", vehicle.fuel_type],
+                ["Transmisión", vehicle.transmission],
+                ["Color exterior", vehicle.color || "Consultar"],
+                ...categoryAttrs
+                  .filter((a) => vehicle.dynamic_attributes?.[a.key] !== undefined)
+                  .map((a) => [
+                    a.label,
+                    `${String(vehicle.dynamic_attributes[a.key])}${a.unit ? ` ${a.unit}` : ""}`,
+                  ]),
+              ].map(([label, val]) => (
+                <div
+                  key={label}
+                  style={{
+                    paddingBottom: "10px",
+                    borderBottom: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>{label}</dt>
+                  <dd className="vm-mono" style={{ margin: "4px 0 0", fontWeight: 600 }}>
+                    {val}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section style={{ marginTop: "var(--vm-space-6)" }}>
+            <h2 style={{ marginTop: 0 }}>Memoria descriptiva del vehículo</h2>
+            <p style={{ color: "var(--vm-text-secondary)", whiteSpace: "pre-line" }}>
+              {vehicle.description}
+            </p>
+          </section>
+        </div>
+
+        {/* Columna comercial: Precio, estado, vendedor y contacto */}
+        <aside className="vm-panel">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+            <span className="vm-badge">{vehicle.category_name}</span>
+            {vehicle.status === "sold" && <span className="vm-badge vm-badge-sold">Vendido</span>}
+            {vehicle.status === "pending_moderation" && (
+              <span className="vm-badge">Pendiente de revisión</span>
+            )}
+            {vehicle.commercial_tags.map((tag) => (
+              <span key={tag} className="vm-badge vm-badge-accent">
+                {tag}
+              </span>
+            ))}
+          </div>
+
+          <h1 style={{ fontSize: "1.65rem", marginBottom: "8px" }}>{vehicle.title}</h1>
+
+          <div
+            className="vm-mono"
+            style={{
+              fontSize: "2rem",
+              fontWeight: 700,
+              color: "var(--vm-accent-ink)",
+              marginBottom: "12px",
+            }}
+          >
+            {formatPrice(vehicle.price_eur)}
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              color: "var(--vm-text-secondary)",
+              fontSize: "0.9375rem",
+              marginBottom: "18px",
+            }}
+          >
+            <MapPin size={16} aria-hidden="true" />
+            <span>
+              {vehicle.city} ({vehicle.province}) ·{" "}
+              {vehicle.seller?.seller_type === "dealer" ? "Concesionario / Profesional" : "Particular"}:{" "}
+              <strong>{vehicle.seller?.display_name}</strong>
+            </span>
+          </div>
+
+          <div style={{ display: "flex", gap: "10px", marginBottom: "20px" }}>
+            {isFeatureEnabled("favorites") && (
+              <button
+                type="button"
+                onClick={() => void handleToggleFav()}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                style={{ flex: 1 }}
+              >
+                <Heart
+                  size={16}
+                  aria-hidden="true"
+                  fill={vehicle.is_favorited ? "currentColor" : "none"}
+                />
+                <span>{vehicle.is_favorited ? "Guardado" : "Guardar favorito"}</span>
+              </button>
+            )}
+
+            {isFeatureEnabled("vehicle_comparison") && (
+              <button
+                type="button"
+                onClick={() => toggleCompare(vehicle)}
+                className={`vm-btn vm-btn-sm ${
+                  isCompared(vehicle.public_id) ? "vm-btn-primary" : "vm-btn-secondary"
+                }`}
+                style={{ flex: 1 }}
+              >
+                <Scale size={16} aria-hidden="true" />
+                <span>{isCompared(vehicle.public_id) ? "En comparador" : "Comparar"}</span>
+              </button>
+            )}
+          </div>
+
+          <hr className="vm-divider" />
+
+          {vehicle.status !== "published" ? (
+            <div className="vm-alert">
+              Este vehículo figura actualmente en estado <strong>{vehicle.status}</strong> y no admite nuevas solicitudes comerciales públicas.
+            </div>
+          ) : !isFeatureEnabled("seller_contact") ? (
+            <div className="vm-alert">
+              El canal de contacto directo está temporalmente deshabilitado por el administrador.
+            </div>
+          ) : (
+            <form onSubmit={handleContactSubmit} style={{ display: "grid", gap: "14px" }}>
+              <h2 style={{ marginTop: 0, fontSize: "1.2rem" }}>
+                {uiLabel("cta_contact_seller", "Solicitar información al vendedor")}
+              </h2>
+
+              {contactStatus && (
+                <div
+                  role="alert"
+                  className={`vm-alert ${contactStatus.ok ? "vm-alert-success" : "vm-alert-error"}`}
+                >
+                  {contactStatus.text}
+                </div>
+              )}
+
+              <div className="vm-field">
+                <label htmlFor="c-name" className="vm-label">
+                  Nombre y apellidos
+                </label>
+                <input
+                  id="c-name"
+                  type="text"
+                  required
+                  className="vm-input"
+                  value={senderName}
+                  onChange={(e) => setSenderName(e.target.value)}
+                />
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="c-email" className="vm-label">
+                  Correo electrónico
+                </label>
+                <input
+                  id="c-email"
+                  type="email"
+                  required
+                  className="vm-input"
+                  value={senderEmail}
+                  onChange={(e) => setSenderEmail(e.target.value)}
+                />
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="c-phone" className="vm-label">
+                  Teléfono {formsCfg.contact_require_phone ? "(obligatorio)" : "(opcional)"}
+                </label>
+                <input
+                  id="c-phone"
+                  type="tel"
+                  required={formsCfg.contact_require_phone}
+                  className="vm-input"
+                  placeholder="+34 600 000 000"
+                  value={senderPhone}
+                  onChange={(e) => setSenderPhone(e.target.value)}
+                />
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="c-topic" className="vm-label">
+                  Motivo de la consulta
+                </label>
+                <select
+                  id="c-topic"
+                  className="vm-select"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                >
+                  {formsCfg.contact_topics.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="c-message" className="vm-label">
+                  Mensaje
+                </label>
+                <textarea
+                  id="c-message"
+                  required
+                  minLength={12}
+                  maxLength={formsCfg.contact_max_message_chars}
+                  className="vm-textarea"
+                  placeholder="Indique su disponibilidad para visita o consulta específica sobre el vehículo..."
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                />
+              </div>
+
+              <button type="submit" disabled={sending} className="vm-btn vm-btn-primary">
+                {sending ? "Enviando consulta..." : "Enviar consulta al vendedor"}
+              </button>
+            </form>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+};

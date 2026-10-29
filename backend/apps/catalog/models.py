@@ -1,0 +1,203 @@
+"""Modelos extensibles para categorías, marcas, atributos dinámicos, anuncios, fotos, favoritos y contactos."""
+from __future__ import annotations
+
+import uuid
+
+from django.conf import settings
+from django.db import models
+from django.utils.text import slugify
+
+
+class VehicleCategory(models.Model):
+    slug = models.SlugField(max_length=48, unique=True)
+    name = models.CharField(max_length=80)
+    singular_name = models.CharField(max_length=80, default="Vehículo")
+    description = models.CharField(max_length=260, blank=True, default="")
+    is_active = models.BooleanField(default=True, db_index=True)
+    display_order = models.PositiveSmallIntegerField(default=10)
+
+    class Meta:
+        ordering = ["display_order", "name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class Brand(models.Model):
+    slug = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=96)
+    country_origin = models.CharField(max_length=64, blank=True, default="")
+    categories = models.ManyToManyField(VehicleCategory, related_name="brands", blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class VehicleModel(models.Model):
+    brand = models.ForeignKey(Brand, on_delete=models.CASCADE, related_name="models")
+    category = models.ForeignKey(VehicleCategory, on_delete=models.CASCADE, related_name="vehicle_models")
+    slug = models.SlugField(max_length=80)
+    name = models.CharField(max_length=96)
+    default_body_style = models.CharField(max_length=64, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["brand__name", "name"]
+        unique_together = [("brand", "category", "slug")]
+
+    def __str__(self) -> str:
+        return f"{self.brand.name} {self.name}"
+
+
+class DynamicAttributeDefinition(models.Model):
+    FIELD_TYPE_CHOICES = [
+        ("text", "Texto corto"),
+        ("number", "Numérico"),
+        ("select", "Selección controlada"),
+        ("boolean", "Sí / No"),
+    ]
+
+    category = models.ForeignKey(
+        VehicleCategory,
+        on_delete=models.CASCADE,
+        related_name="attribute_definitions",
+    )
+    key = models.SlugField(max_length=64)
+    label = models.CharField(max_length=96)
+    field_type = models.CharField(max_length=16, choices=FIELD_TYPE_CHOICES, default="text")
+    unit = models.CharField(max_length=24, blank=True, default="")
+    options = models.JSONField(default=list, blank=True)
+    is_required = models.BooleanField(default=False)
+    is_filterable = models.BooleanField(default=True)
+    min_value = models.FloatField(null=True, blank=True)
+    max_value = models.FloatField(null=True, blank=True)
+    display_order = models.PositiveSmallIntegerField(default=10)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["category", "display_order", "label"]
+        unique_together = [("category", "key")]
+
+    def __str__(self) -> str:
+        return f"{self.category.slug}.{self.key}"
+
+
+class VehicleListing(models.Model):
+    STATUS_CHOICES = [
+        ("draft", "Borrador"),
+        ("pending_moderation", "En revisión"),
+        ("published", "Publicado"),
+        ("paused", "Pausado"),
+        ("sold", "Vendido"),
+        ("withdrawn", "Retirado"),
+        ("rejected", "Rechazado"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    slug = models.SlugField(max_length=160, unique=True, db_index=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="listings",
+    )
+    category = models.ForeignKey(VehicleCategory, on_delete=models.PROTECT, related_name="listings")
+    brand = models.ForeignKey(Brand, on_delete=models.PROTECT, related_name="listings")
+    vehicle_model = models.ForeignKey(
+        VehicleModel,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="listings",
+    )
+    model_name = models.CharField(max_length=96)
+    title = models.CharField(max_length=160)
+    year = models.PositiveSmallIntegerField(db_index=True)
+    price_eur = models.PositiveIntegerField(db_index=True)
+    mileage_km = models.PositiveIntegerField(default=0, db_index=True)
+    power_cv = models.PositiveSmallIntegerField(default=0)
+    fuel_type = models.CharField(max_length=32, db_index=True)
+    transmission = models.CharField(max_length=32, db_index=True)
+    color = models.CharField(max_length=48, blank=True, default="")
+    province = models.CharField(max_length=64, db_index=True)
+    city = models.CharField(max_length=80)
+    description = models.TextField()
+
+    commercial_tags = models.JSONField(default=list, blank=True)
+    dynamic_attributes = models.JSONField(default=dict, blank=True)
+
+    cover_image_url = models.CharField(max_length=280, blank=True, default="")
+    is_featured = models.BooleanField(default=False, db_index=True)
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default="draft", db_index=True)
+    moderation_notes = models.CharField(max_length=400, blank=True, default="")
+
+    published_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-is_featured", "-published_at", "-created_at"]
+        indexes = [
+            models.Index(fields=["status", "category", "-published_at"]),
+            models.Index(fields=["status", "price_eur"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(f"{self.brand.name}-{self.model_name}-{self.year}")[:120] or "vehiculo"
+            self.slug = f"{base}-{str(self.public_id)[:8]}"
+        super().save(*args, **kwargs)
+
+
+class ListingImage(models.Model):
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="images")
+    image_url = models.CharField(max_length=280)
+    alt_text = models.CharField(max_length=180, blank=True, default="")
+    width = models.PositiveSmallIntegerField(default=0)
+    height = models.PositiveSmallIntegerField(default=0)
+    display_order = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["display_order", "id"]
+
+
+class Favorite(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="favorites")
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="favorited_by")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("user", "listing")]
+        ordering = ["-created_at"]
+
+
+class SellerContactRequest(models.Model):
+    STATUS_CHOICES = [
+        ("new", "Nueva"),
+        ("read", "Leída"),
+        ("answered", "Respondida"),
+        ("archived", "Archivada"),
+    ]
+
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="inquiries")
+    sender_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sent_inquiries",
+    )
+    sender_name = models.CharField(max_length=120)
+    sender_email = models.EmailField()
+    sender_phone = models.CharField(max_length=32, blank=True, default="")
+    topic = models.CharField(max_length=120, default="Solicitud de información general")
+    message = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new", db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

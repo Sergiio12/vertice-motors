@@ -1,0 +1,478 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { RotateCcw, SlidersHorizontal } from "lucide-react";
+import { apiRequest } from "../api/client";
+import { usePlatform } from "../context/PlatformContext";
+import { useAuth } from "../context/AuthContext";
+import type { PaginatedResponse, VehicleListing } from "../types/domain";
+import { VehicleCard } from "../components/VehicleCard";
+
+export const CatalogPage: React.FC = () => {
+  const { config, metadata, isFeatureEnabled, uiLabel } = usePlatform();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [data, setData] = useState<PaginatedResponse<VehicleListing> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(true);
+
+  const category = searchParams.get("category") ?? "";
+  const brand = searchParams.get("brand") ?? "";
+  const q = searchParams.get("q") ?? "";
+  const province = searchParams.get("province") ?? "";
+  const fuelType = searchParams.get("fuel_type") ?? "";
+  const transmission = searchParams.get("transmission") ?? "";
+  const minPrice = searchParams.get("min_price") ?? "";
+  const maxPrice = searchParams.get("max_price") ?? "";
+  const minYear = searchParams.get("min_year") ?? "";
+  const maxMileage = searchParams.get("max_mileage") ?? "";
+  const includeSold = searchParams.get("include_sold") === "1";
+  const sort = searchParams.get("sort") ?? config.sections.catalog_schema.default_sort;
+  const page = Number(searchParams.get("page") ?? "1") || 1;
+
+  const filterableDynamicAttrs = metadata.dynamicAttributes.filter(
+    (attr) => attr.is_filterable && (!category || attr.category_slug === category)
+  );
+
+  const loadListings = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = searchParams.toString();
+      const res = await apiRequest<PaginatedResponse<VehicleListing>>(
+        `/api/v1/catalog/listings/${qs ? `?${qs}` : ""}`
+      );
+      setData(res);
+    } catch {
+      setData({
+        count: 0,
+        total_pages: 1,
+        current_page: 1,
+        page_size: 12,
+        next: null,
+        previous: null,
+        results: [],
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    void loadListings();
+  }, [loadListings]);
+
+  const updateFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) {
+      next.set(key, value);
+    } else {
+      next.delete(key);
+    }
+    if (key === "category") {
+      // Limpia atributos dinámicos específicos de la categoría anterior
+      Array.from(next.keys())
+        .filter((k) => k.startsWith("attr_"))
+        .forEach((k) => next.delete(k));
+    }
+    if (key !== "page") {
+      next.delete("page");
+    }
+    setSearchParams(next);
+  };
+
+  const resetAllFilters = () => {
+    setSearchParams(new URLSearchParams());
+  };
+
+  const handleToggleFavorite = async (publicId: string) => {
+    if (!user) {
+      navigate("/acceso");
+      return;
+    }
+    const res = await apiRequest<{ favorited: boolean }>("/api/v1/favorites/", {
+      method: "POST",
+      body: { listing_public_id: publicId },
+    });
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            results: prev.results.map((v) =>
+              v.public_id === publicId ? { ...v, is_favorited: res.favorited } : v
+            ),
+          }
+        : prev
+    );
+  };
+
+  const catSchema = config.sections.catalog_schema;
+
+  return (
+    <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          gap: "16px",
+          marginBottom: "var(--vm-space-5)",
+        }}
+      >
+        <div>
+          <h1 style={{ marginBottom: "6px" }}>Catálogo de vehículos</h1>
+          <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+            {loading
+              ? "Consultando inventario disponible..."
+              : `${data?.count ?? 0} vehículos disponibles según los criterios seleccionados`}
+          </p>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
+          {isFeatureEnabled("advanced_search") && (
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((s) => !s)}
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              aria-expanded={showAdvanced}
+            >
+              <SlidersHorizontal size={16} aria-hidden="true" />
+              <span>{showAdvanced ? "Ocultar filtros" : "Mostrar filtros"}</span>
+            </button>
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <label htmlFor="catalog-sort" className="vm-label" style={{ whiteSpace: "nowrap" }}>
+              Ordenar por
+            </label>
+            <select
+              id="catalog-sort"
+              className="vm-select"
+              style={{ minWidth: "210px" }}
+              value={sort}
+              onChange={(e) => updateFilter("sort", e.target.value)}
+            >
+              {catSchema.sort_options.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Pestañas rápidas de categoría */}
+      <div
+        role="group"
+        aria-label="Filtrar por categoría de vehículo"
+        style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "var(--vm-space-4)" }}
+      >
+        <button
+          type="button"
+          className={`vm-btn vm-btn-sm ${category === "" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+          onClick={() => updateFilter("category", "")}
+        >
+          Todos
+        </button>
+        {metadata.categories.map((cat) => (
+          <button
+            key={cat.slug}
+            type="button"
+            className={`vm-btn vm-btn-sm ${category === cat.slug ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onClick={() => updateFilter("category", cat.slug)}
+          >
+            {cat.name}
+          </button>
+        ))}
+      </div>
+
+      {isFeatureEnabled("advanced_search") && showAdvanced && (
+        <section
+          aria-label="Filtros combinables del catálogo"
+          className="vm-panel"
+          style={{ marginBottom: "var(--vm-space-6)" }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))",
+              gap: "16px",
+            }}
+          >
+            <div className="vm-field">
+              <label htmlFor="f-q" className="vm-label">
+                Búsqueda libre
+              </label>
+              <input
+                id="f-q"
+                type="search"
+                className="vm-input"
+                placeholder="Modelo, versión..."
+                value={q}
+                onChange={(e) => updateFilter("q", e.target.value)}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-brand" className="vm-label">
+                Marca
+              </label>
+              <select
+                id="f-brand"
+                className="vm-select"
+                value={brand}
+                onChange={(e) => updateFilter("brand", e.target.value)}
+              >
+                <option value="">Todas</option>
+                {metadata.brands
+                  .filter((b) => !category || b.category_slugs.includes(category))
+                  .map((b) => (
+                    <option key={b.slug} value={b.slug}>
+                      {b.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-province" className="vm-label">
+                Provincia o ciudad
+              </label>
+              <input
+                id="f-province"
+                type="text"
+                className="vm-input"
+                placeholder="Ej. Madrid, Cáceres..."
+                value={province}
+                onChange={(e) => updateFilter("province", e.target.value)}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-fuel" className="vm-label">
+                Combustible
+              </label>
+              <select
+                id="f-fuel"
+                className="vm-select"
+                value={fuelType}
+                onChange={(e) => updateFilter("fuel_type", e.target.value)}
+              >
+                <option value="">Cualquiera</option>
+                {catSchema.allowed_fuel_types.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-trans" className="vm-label">
+                Transmisión
+              </label>
+              <select
+                id="f-trans"
+                className="vm-select"
+                value={transmission}
+                onChange={(e) => updateFilter("transmission", e.target.value)}
+              >
+                <option value="">Cualquiera</option>
+                {catSchema.allowed_transmissions.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-min-price" className="vm-label">
+                Precio mínimo (€)
+              </label>
+              <input
+                id="f-min-price"
+                type="number"
+                min={0}
+                step={1000}
+                className="vm-input vm-mono"
+                placeholder="0"
+                value={minPrice}
+                onChange={(e) => updateFilter("min_price", e.target.value)}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-max-price" className="vm-label">
+                Precio máximo (€)
+              </label>
+              <input
+                id="f-max-price"
+                type="number"
+                min={0}
+                step={1000}
+                className="vm-input vm-mono"
+                placeholder="Sin límite"
+                value={maxPrice}
+                onChange={(e) => updateFilter("max_price", e.target.value)}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-min-year" className="vm-label">
+                Año desde
+              </label>
+              <input
+                id="f-min-year"
+                type="number"
+                min={1970}
+                max={2027}
+                className="vm-input vm-mono"
+                placeholder="Ej. 2022"
+                value={minYear}
+                onChange={(e) => updateFilter("min_year", e.target.value)}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-max-km" className="vm-label">
+                Kilometraje máx.
+              </label>
+              <input
+                id="f-max-km"
+                type="number"
+                min={0}
+                step={5000}
+                className="vm-input vm-mono"
+                placeholder="Ej. 50000"
+                value={maxMileage}
+                onChange={(e) => updateFilter("max_mileage", e.target.value)}
+              />
+            </div>
+
+            {filterableDynamicAttrs.map((attr) =>
+              attr.field_type === "select" ? (
+                <div key={attr.id} className="vm-field">
+                  <label htmlFor={`f-attr-${attr.key}`} className="vm-label">
+                    {attr.label}
+                  </label>
+                  <select
+                    id={`f-attr-${attr.key}`}
+                    className="vm-select"
+                    value={searchParams.get(`attr_${attr.key}`) ?? ""}
+                    onChange={(e) => updateFilter(`attr_${attr.key}`, e.target.value)}
+                  >
+                    <option value="">Todos</option>
+                    {attr.options.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null
+            )}
+          </div>
+
+          <div
+            style={{
+              marginTop: "16px",
+              paddingTop: "14px",
+              borderTop: "1px solid var(--vm-border-subtle)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+            }}
+          >
+            {catSchema.show_sold_in_catalog ? (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={includeSold}
+                  onChange={(e) => updateFilter("include_sold", e.target.checked ? "1" : "")}
+                />
+                <span style={{ fontSize: "0.9375rem", color: "var(--vm-text-secondary)" }}>
+                  Mostrar también unidades recientemente vendidas
+                </span>
+              </label>
+            ) : (
+              <span />
+            )}
+
+            <button type="button" onClick={resetAllFilters} className="vm-btn vm-btn-ghost vm-btn-sm">
+              <RotateCcw size={15} aria-hidden="true" />
+              <span>Limpiar filtros</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {loading ? (
+        <div className="vm-panel" role="status">
+          Cargando catálogo verificado...
+        </div>
+      ) : data && data.results.length > 0 ? (
+        <>
+          <div className="vm-vehicle-grid">
+            {data.results.map((vehicle) => (
+              <VehicleCard
+                key={vehicle.public_id}
+                vehicle={vehicle}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            ))}
+          </div>
+
+          {data.total_pages > 1 && (
+            <nav
+              aria-label="Paginación de resultados"
+              style={{
+                marginTop: "var(--vm-space-6)",
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: "12px",
+              }}
+            >
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                disabled={page <= 1}
+                onClick={() => updateFilter("page", String(page - 1))}
+              >
+                Anterior
+              </button>
+              <span className="vm-mono" style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                Página {data.current_page} de {data.total_pages}
+              </span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                disabled={page >= data.total_pages}
+                onClick={() => updateFilter("page", String(page + 1))}
+              >
+                Siguiente
+              </button>
+            </nav>
+          )}
+        </>
+      ) : (
+        <div className="vm-panel" style={{ textAlign: "center", paddingBlock: "var(--vm-space-7)" }}>
+          <h2 style={{ marginTop: 0 }}>
+            {uiLabel("empty_catalog_title", "No hay vehículos que coincidan con estos criterios")}
+          </h2>
+          <p style={{ color: "var(--vm-text-secondary)", marginInline: "auto" }}>
+            Pruebe a ampliar el rango de precios, seleccionar otra provincia o restablecer los filtros activos.
+          </p>
+          <button type="button" onClick={resetAllFilters} className="vm-btn vm-btn-primary">
+            {uiLabel("empty_catalog_action", "Restablecer filtros")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

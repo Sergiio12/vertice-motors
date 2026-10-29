@@ -1,0 +1,43 @@
+# Arquitectura y Controles de Seguridad — VÉRTICE Motors
+
+## 1. Autenticación, Contraseñas y MFA
+
+- **Hashing de contraseñas**: `Argon2PasswordHasher` (`argon2-cffi`) configurado como algoritmo principal en `PASSWORD_HASHERS`, acompañado de validadores de longitud mínima (12 caracteres), similitud de atributos, contraseñas comunes y exclusividad numérica.
+- **Autenticación multifactor (MFA TOTP)**:
+  - Las cuentas con rol `admin` o `superadmin` (y cualquier rol personalizado marcado con `requires_mfa=True`) deben completar la verificación de segundo factor TOTP de 6 dígitos (`POST /api/v1/auth/mfa/verify/`).
+  - Incluso con sesión autenticada en primera fase, `RequiresPermission` bloquea cualquier acceso a permisos no básicos (`!perm.startswith("marketplace.")`) mientras `session["mfa_verified"]` no sea `True`.
+- **Reautenticación reforzada (Step-up Authentication)**:
+  - Las acciones sensibles (publicar o revertir configuración global, editar parámetros de seguridad autorizada o integraciones, asignar roles, suspender cuentas, actualizar el aviso interno o eliminar la propia cuenta) exigen haber confirmado contraseña y código MFA dentro de la ventana temporal configurada (`step_up_reauth_minutes`, por defecto 10 minutos; piso mínimo inquebrantable de 2 minutos).
+
+## 2. Gestión de Sesiones y Protección CSRF/XSS
+
+- **Cero secretos en almacenamiento Web**: el frontend no guarda tokens de acceso ni de refresco en `localStorage` ni `sessionStorage`.
+- **Cookies endurecidas**:
+  - `vertice_session`: `HttpOnly=True`, `SameSite=Lax`, `Secure=True` en producción HTTPS.
+  - `vertice_csrf`: sincronizada con cabecera `X-CSRFToken` en toda operación mutadora (`POST`, `PUT`, `PATCH`, `DELETE`).
+- **Inventario y revocación inmediata**: cada inicio de sesión registra un `UserSession` con `session_token` público, resumen de agente de usuario e IP truncada/auditada. El usuario puede revocar sesiones individuales o cerrar el resto de dispositivos (`POST /api/v1/auth/sessions/revoke-others/`), surtiendo efecto inmediato en la siguiente petición gracias a `ActiveSessionEnforcementMiddleware`.
+
+## 3. Cabeceras HTTP y Transporte
+
+Tanto `SecurityHeadersMiddleware` (Django) como `frontend/nginx.conf` aplican:
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`
+- En producción (`DJANGO_ENV=production`): `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` y redirección HTTPS.
+
+## 4. Validación y Procesamiento Seguro de Archivos
+
+Toda imagen subida a `/api/v1/seller/listings/<public_id>/images/` atraviesa `apps/catalog/image_security.py`:
+1. Comprobación de tamaño máximo configurable por anuncio (acotado por servidor a `<= 15 MB`) y cupo máximo de fotografías por vehículo.
+2. Apertura y verificación estructural mediante `Pillow` (`Image.verify()`), rechazando archivos corruptos, ejecutables renombrados o SVG con código activo.
+3. Restricción estricta a formatos `JPEG`, `PNG` y `WEBP`, dimensiones mínimas (`320x240`) y límite anti-bomba de píxeles (`25 MP`).
+4. **Recodificación limpia en memoria** y escritura con nombre aleatorio UUID (`uuid4().hex`), eliminando por completo metadatos EXIF de geolocalización o cabeceras maliciosas.
+
+## 5. Salvaguardas sobre la Configurabilidad Administrativa
+
+El panel administrativo ofrece control amplio sin permitir autoboicot de seguridad:
+- **Inmutabilidad de controles críticos**: ningún administrador puede desactivar desde la interfaz la autenticación obligatoria, el requisito MFA administrativo, las comprobaciones CSRF ni el registro de auditoría.
+- **Secretos fuera de la base de datos y de la UI**: claves criptográficas, cadenas de conexión PostgreSQL y contraseñas SMTP residen exclusivamente en variables de entorno del servidor; la sección 14 (*Integraciones externas*) solo admite conmutadores funcionales e identificadores públicos no secretos.
+- **Auditoría inmutable con sanitización**: `record_audit_event()` registra actor, rol, IP, dominio, acción, objeto y diferencias relevantes, enmascarando recursivamente cualquier clave sensible (`[REDACTED]`).

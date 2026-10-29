@@ -1,0 +1,621 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Eye, History, RotateCcw, Save, UploadCloud } from "lucide-react";
+import { apiRequest, ApiRequestError } from "../../api/client";
+import { usePlatform } from "../../context/PlatformContext";
+import { ReauthModal } from "../../components/ReauthModal";
+
+interface SectionMeta {
+  key: string;
+  order: number;
+  title: string;
+  permission: string;
+  public: boolean;
+  requiresReauth: boolean;
+}
+
+interface ConfigVersionItem {
+  versionNumber: number;
+  changeSummary: string;
+  publishedBy: string;
+  createdAt: string;
+}
+
+interface AdminConfigHubResponse {
+  publishedVersion: number;
+  hasUnpublishedChanges: boolean;
+  updatedAt: string;
+  sectionsMeta: SectionMeta[];
+  published: Record<string, Record<string, unknown>>;
+  draft: Record<string, Record<string, unknown>>;
+  versions: ConfigVersionItem[];
+}
+
+interface AuditLogItem {
+  id: number;
+  actor_identifier: string;
+  actor_role: string;
+  domain: string;
+  action: string;
+  outcome: string;
+  summary: string;
+  created_at: string;
+}
+
+export const AdminConfigCenterTab: React.FC = () => {
+  const { enablePreviewMode, refreshPublicConfig } = usePlatform();
+  const navigate = useNavigate();
+
+  const [hub, setHub] = useState<AdminConfigHubResponse | null>(null);
+  const [selectedSection, setSelectedSection] = useState<string>("visual_identity");
+  const [sectionDraft, setSectionDraft] = useState<Record<string, unknown>>({});
+  const [publishSummary, setPublishSummary] = useState("");
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => Promise<void>) | null>(null);
+
+  const loadHub = useCallback(async () => {
+    try {
+      const data = await apiRequest<AdminConfigHubResponse>("/api/v1/admin/config/");
+      setHub(data);
+      const firstKey = data.sectionsMeta[0]?.key ?? "visual_identity";
+      setSelectedSection((curr) =>
+        data.sectionsMeta.some((s) => s.key === curr) ? curr : firstKey
+      );
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo cargar la configuración.",
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHub();
+  }, [loadHub]);
+
+  useEffect(() => {
+    if (hub && hub.draft[selectedSection]) {
+      setSectionDraft(structuredClone(hub.draft[selectedSection]));
+    }
+    if (selectedSection === "audit") {
+      void apiRequest<{ results: AuditLogItem[] }>("/api/v1/admin/audit-logs/")
+        .then((res) => setAuditLogs(res.results))
+        .catch(() => setAuditLogs([]));
+    }
+  }, [hub, selectedSection]);
+
+  if (!hub) {
+    return <div className="vm-panel">Cargando las 14 áreas de configuración...</div>;
+  }
+
+  const currentMeta = hub.sectionsMeta.find((s) => s.key === selectedSection);
+
+  const handleFieldChange = (fieldKey: string, val: unknown) => {
+    setSectionDraft((prev) => ({ ...prev, [fieldKey]: val }));
+  };
+
+  const saveCurrentSectionDraft = async () => {
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/v1/admin/config/sections/${selectedSection}/`, {
+        method: "PATCH",
+        body: { values: sectionDraft },
+      });
+      await loadHub();
+      setFeedback({
+        ok: true,
+        text: `Borrador guardado y validado en servidor para '${currentMeta?.title}'.`,
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingAction(() => saveCurrentSectionDraft);
+        setReauthOpen(true);
+        return;
+      }
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "Configuración rechazada por validación.",
+      });
+    }
+  };
+
+  const handlePublish = async () => {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ publishedVersion: number }>("/api/v1/admin/config/publish/", {
+        method: "POST",
+        body: { change_summary: publishSummary || "Actualización administrativa publicada" },
+      });
+      setPublishSummary("");
+      await loadHub();
+      await refreshPublicConfig(false);
+      setFeedback({
+        ok: true,
+        text: `Versión v${res.publishedVersion} publicada y aplicada para todos los visitantes.`,
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingAction(() => handlePublish);
+        setReauthOpen(true);
+        return;
+      }
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "Error al publicar la configuración.",
+      });
+    }
+  };
+
+  const handleDiscard = async () => {
+    await apiRequest("/api/v1/admin/config/discard/", { method: "POST", body: {} });
+    await loadHub();
+    await refreshPublicConfig(false);
+    setFeedback({ ok: true, text: "Cambios en borrador descartados." });
+  };
+
+  const handleRollback = async (versionNumber: number) => {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ publishedVersion: number }>(
+        `/api/v1/admin/config/rollback/${versionNumber}/`,
+        { method: "POST", body: {} }
+      );
+      await loadHub();
+      await refreshPublicConfig(false);
+      setFeedback({
+        ok: true,
+        text: `Configuración restaurada a snapshot v${versionNumber} (publicada como v${res.publishedVersion}).`,
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingAction(() => () => handleRollback(versionNumber));
+        setReauthOpen(true);
+        return;
+      }
+      setFeedback({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No fue posible revertir esta versión.",
+      });
+    }
+  };
+
+  const renderControlForField = (key: string, value: unknown) => {
+    const id = `cfg-${selectedSection}-${key}`;
+
+    if (typeof value === "boolean") {
+      return (
+        <label
+          key={key}
+          htmlFor={id}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            padding: "10px 0",
+            borderBottom: "1px solid var(--vm-border-subtle)",
+            cursor: "pointer",
+          }}
+        >
+          <span style={{ fontWeight: 500 }}>{key.replace(/_/g, " ")}</span>
+          <input
+            id={id}
+            type="checkbox"
+            checked={value}
+            onChange={(e) => handleFieldChange(key, e.target.checked)}
+          />
+        </label>
+      );
+    }
+
+    if (typeof value === "number") {
+      return (
+        <div key={key} className="vm-field">
+          <label htmlFor={id} className="vm-label">
+            {key.replace(/_/g, " ")}
+          </label>
+          <input
+            id={id}
+            type="number"
+            className="vm-input vm-mono"
+            value={value}
+            onChange={(e) => handleFieldChange(key, Number(e.target.value))}
+          />
+        </div>
+      );
+    }
+
+    if (typeof value === "string") {
+      const isHexColor = /^#[0-9A-Fa-f]{6}$/.test(value);
+      if (isHexColor) {
+        return (
+          <div key={key} className="vm-field">
+            <label htmlFor={id} className="vm-label">
+              {key.replace(/_/g, " ")}
+            </label>
+            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+              <input
+                type="color"
+                aria-label={`Selector cromático ${key}`}
+                value={value}
+                onChange={(e) => handleFieldChange(key, e.target.value)}
+                style={{ width: "48px", height: "44px", border: 0, background: "none", cursor: "pointer" }}
+              />
+              <input
+                id={id}
+                type="text"
+                className="vm-input vm-mono"
+                value={value}
+                onChange={(e) => handleFieldChange(key, e.target.value)}
+              />
+            </div>
+          </div>
+        );
+      }
+
+      if (key === "theme_mode") {
+        return (
+          <div key={key} className="vm-field">
+            <label htmlFor={id} className="vm-label">Tema predeterminado</label>
+            <select
+              id={id}
+              className="vm-select"
+              value={value}
+              onChange={(e) => handleFieldChange(key, e.target.value)}
+            >
+              <option value="dark">Oscuro VÉRTICE (Obsidiana y Bosque)</option>
+              <option value="light">Claro Showroom</option>
+            </select>
+          </div>
+        );
+      }
+
+      if (key === "font_display") {
+        return (
+          <div key={key} className="vm-field">
+            <label htmlFor={id} className="vm-label">Tipografía de titulares</label>
+            <select
+              id={id}
+              className="vm-select"
+              value={value}
+              onChange={(e) => handleFieldChange(key, e.target.value)}
+            >
+              <option value="Sora">Sora</option>
+              <option value="Outfit">Outfit</option>
+              <option value="Manrope">Manrope</option>
+            </select>
+          </div>
+        );
+      }
+
+      if (key === "font_body") {
+        return (
+          <div key={key} className="vm-field">
+            <label htmlFor={id} className="vm-label">Tipografía de cuerpo e interfaz</label>
+            <select
+              id={id}
+              className="vm-select"
+              value={value}
+              onChange={(e) => handleFieldChange(key, e.target.value)}
+            >
+              <option value="Manrope">Manrope</option>
+              <option value="DM Sans">DM Sans</option>
+            </select>
+          </div>
+        );
+      }
+
+      if (key === "radius_profile") {
+        return (
+          <div key={key} className="vm-field">
+            <label htmlFor={id} className="vm-label">Perfil de bordes y radios</label>
+            <select
+              id={id}
+              className="vm-select"
+              value={value}
+              onChange={(e) => handleFieldChange(key, e.target.value)}
+            >
+              <option value="sharp">Recto técnico (sharp)</option>
+              <option value="precision">Precisión equilibrada (precision)</option>
+              <option value="soft">Suavizado (soft)</option>
+            </select>
+          </div>
+        );
+      }
+
+      return (
+        <div key={key} className="vm-field">
+          <label htmlFor={id} className="vm-label">
+            {key.replace(/_/g, " ")}
+          </label>
+          <input
+            id={id}
+            type="text"
+            className="vm-input"
+            value={value}
+            onChange={(e) => handleFieldChange(key, e.target.value)}
+          />
+        </div>
+      );
+    }
+
+    // Estructuras anidadas (listas de enlaces, etiquetas, diccionarios de textos/plantillas)
+    return (
+      <div key={key} className="vm-field" style={{ gridColumn: "1 / -1" }}>
+        <label htmlFor={id} className="vm-label">
+          {key.replace(/_/g, " ")} (esquema estructurado JSON)
+        </label>
+        <textarea
+          id={id}
+          className="vm-textarea vm-mono"
+          style={{ fontSize: "0.85rem", minHeight: "130px" }}
+          defaultValue={JSON.stringify(value, null, 2)}
+          onBlur={(e) => {
+            try {
+              const parsed = JSON.parse(e.target.value) as unknown;
+              handleFieldChange(key, parsed);
+            } catch {
+              setFeedback({ ok: false, text: `Formato JSON inválido en el campo '${key}'.` });
+            }
+          }}
+        />
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+      <ReauthModal
+        open={reauthOpen}
+        onClose={() => setReauthOpen(false)}
+        onVerified={() => {
+          setReauthOpen(false);
+          if (pendingAction) void pendingAction();
+        }}
+      />
+
+      {/* Barra superior de publicación controlada y previsualización */}
+      <div
+        className="vm-panel"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "16px",
+        }}
+      >
+        <div>
+          <div style={{ fontWeight: 700 }}>
+            Versión activa publicada: <span className="vm-mono">v{hub.publishedVersion}</span>
+          </div>
+          <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+            {hub.hasUnpublishedChanges
+              ? "Existen modificaciones guardadas en borrador pendientes de publicar."
+              : "El borrador coincide actualmente con la versión publicada."}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+          <button
+            type="button"
+            onClick={async () => {
+              await enablePreviewMode(true);
+              navigate("/");
+            }}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+          >
+            <Eye size={16} aria-hidden="true" />
+            <span>Previsualizar en tienda</span>
+          </button>
+
+          {hub.hasUnpublishedChanges && (
+            <>
+              <input
+                type="text"
+                aria-label="Resumen de publicación"
+                placeholder="Motivo de publicación..."
+                className="vm-input"
+                style={{ width: "220px", minHeight: "38px" }}
+                value={publishSummary}
+                onChange={(e) => setPublishSummary(e.target.value)}
+              />
+              <button type="button" onClick={() => void handlePublish()} className="vm-btn vm-btn-primary vm-btn-sm">
+                <UploadCloud size={16} aria-hidden="true" />
+                <span>Publicar versión</span>
+              </button>
+              <button type="button" onClick={() => void handleDiscard()} className="vm-btn vm-btn-ghost vm-btn-sm">
+                <RotateCcw size={15} aria-hidden="true" />
+                <span>Descartar</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div role="alert" className={`vm-alert ${feedback.ok ? "vm-alert-success" : "vm-alert-error"}`}>
+          {feedback.text}
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(230px, 270px) 1fr",
+          gap: "var(--vm-space-5)",
+          alignItems: "start",
+        }}
+        className="vm-admin-config-grid"
+      >
+        {/* Navegación lateral de las 14 áreas filtrada según permisos del rol */}
+        <nav aria-label="Secciones de configuración" className="vm-panel" style={{ padding: "12px" }}>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "4px" }}>
+            {hub.sectionsMeta.map((sec) => {
+              const active = sec.key === selectedSection;
+              return (
+                <li key={sec.key}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSection(sec.key);
+                      setFeedback(null);
+                    }}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-md)",
+                      border: 0,
+                      cursor: "pointer",
+                      fontFamily: "var(--vm-font-body)",
+                      fontSize: "0.9rem",
+                      fontWeight: active ? 700 : 500,
+                      backgroundColor: active ? "var(--vm-brand-forest)" : "transparent",
+                      color: active ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
+                    }}
+                  >
+                    {sec.order}. {sec.title}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        {/* Editor de la sección activa */}
+        <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+          <section className="vm-panel">
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                marginBottom: "18px",
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.35rem" }}>{currentMeta?.title}</h2>
+                <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                  Permiso requerido: <code className="vm-mono">{currentMeta?.permission}</code>
+                  {currentMeta?.requiresReauth ? " · Exige reautenticación" : ""}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void saveCurrentSectionDraft()}
+                className="vm-btn vm-btn-primary vm-btn-sm"
+              >
+                <Save size={16} aria-hidden="true" />
+                <span>Guardar en borrador</span>
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                gap: "16px",
+              }}
+            >
+              {Object.entries(sectionDraft).map(([k, v]) => renderControlForField(k, v))}
+            </div>
+
+            {selectedSection === "audit" && (
+              <div style={{ marginTop: "24px" }}>
+                <h3>Últimos eventos registrados en auditoría</h3>
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+                    <thead>
+                      <tr>
+                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Fecha</th>
+                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Actor</th>
+                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Dominio / Acción</th>
+                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Resultado</th>
+                        <th style={{ textAlign: "left", padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>Resumen</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditLogs.slice(0, 30).map((ev) => (
+                        <tr key={ev.id}>
+                          <td className="vm-mono" style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                            {new Date(ev.created_at).toLocaleString("es-ES")}
+                          </td>
+                          <td style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                            {ev.actor_identifier} ({ev.actor_role})
+                          </td>
+                          <td className="vm-mono" style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                            {ev.domain}.{ev.action}
+                          </td>
+                          <td style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                            {ev.outcome}
+                          </td>
+                          <td style={{ padding: "8px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                            {ev.summary}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Historial de versiones con reversión controlada */}
+          <section className="vm-panel">
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
+              <History size={18} aria-hidden="true" />
+              <h3 style={{ margin: 0 }}>Historial de versiones publicadas</h3>
+            </div>
+            <div style={{ display: "grid", gap: "10px" }}>
+              {hub.versions.map((ver) => (
+                <div
+                  key={ver.versionNumber}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "12px",
+                    paddingBottom: "10px",
+                    borderBottom: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <div>
+                    <strong className="vm-mono">v{ver.versionNumber}</strong> — {ver.changeSummary}
+                    <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                      Publicado por {ver.publishedBy} · {new Date(ver.createdAt).toLocaleString("es-ES")}
+                    </div>
+                  </div>
+                  {ver.versionNumber !== hub.publishedVersion && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRollback(ver.versionNumber)}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Revertir a v{ver.versionNumber}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <style>{`
+        @media (max-width: 900px) {
+          .vm-admin-config-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};

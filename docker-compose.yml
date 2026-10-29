@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:16.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vertice_motors_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-vertice_prod_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-vertice_prod_user} -d $${POSTGRES_DB:-vertice_motors_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - media_uploads:/app/media
+    networks:
+      - backend_net
+      - frontend_net
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_HTTP_PORT:-8080}:8080"
+    networks:
+      - frontend_net
+
+networks:
+  backend_net:
+    internal: true
+  frontend_net: {}
+
+volumes:
+  postgres_data: {}
+  media_uploads: {}

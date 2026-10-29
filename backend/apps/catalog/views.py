@@ -1,0 +1,715 @@
+"""Vistas del catálogo público, portal del vendedor, favoritos, consultas y gestión administrativa."""
+from __future__ import annotations
+
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.permissions import make_permission_class
+from apps.audit.services import record_audit_event
+from apps.catalog.image_security import validate_and_store_listing_image
+from apps.catalog.models import (
+    Brand,
+    DynamicAttributeDefinition,
+    Favorite,
+    ListingImage,
+    SellerContactRequest,
+    VehicleCategory,
+    VehicleListing,
+    VehicleModel,
+)
+from apps.catalog.serializers import (
+    BrandSerializer,
+    DynamicAttributeDefinitionSerializer,
+    ListingImageSerializer,
+    SellerContactRequestCreateSerializer,
+    SellerContactRequestReadSerializer,
+    VehicleCategorySerializer,
+    VehicleListingDetailSerializer,
+    VehicleListingListSerializer,
+    VehicleListingWriteSerializer,
+    VehicleModelSerializer,
+)
+from apps.catalog.services import apply_listing_transition, check_seller_listing_quota
+from apps.platform_config.services import get_published_section
+from vertice_config.pagination import SafePageNumberPagination
+from vertice_config.throttles import ContactInquiryThrottle, MediaUploadThrottle
+
+
+def _user_favorited_ids(request) -> set[int]:
+    if request.user and request.user.is_authenticated:
+        return set(Favorite.objects.filter(user=request.user).values_list("listing_id", flat=True))
+    return set()
+
+
+class CatalogMetadataView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        categories = VehicleCategory.objects.filter(is_active=True)
+        brands = Brand.objects.filter(is_active=True).prefetch_related("categories")
+        models_qs = VehicleModel.objects.filter(is_active=True).select_related("brand", "category")
+        attrs = DynamicAttributeDefinition.objects.filter(is_active=True, category__is_active=True).select_related(
+            "category"
+        )
+        return Response(
+            {
+                "categories": VehicleCategorySerializer(categories, many=True).data,
+                "brands": BrandSerializer(brands, many=True).data,
+                "models": VehicleModelSerializer(models_qs, many=True).data,
+                "dynamicAttributes": DynamicAttributeDefinitionSerializer(attrs, many=True).data,
+            }
+        )
+
+
+class PublicListingCollectionView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        mods = get_published_section("modules_features")
+        if not mods.get("catalog_public", True):
+            return Response(
+                {"error": {"code": "catalog_disabled", "message": "El catálogo público está temporalmente desactivado."}},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        cat_cfg = get_published_section("catalog_schema")
+        include_sold = str(request.query_params.get("include_sold", "")).lower() in ("1", "true")
+        visible_statuses = ["published", "sold"] if (include_sold and cat_cfg.get("show_sold_in_catalog", True)) else ["published"]
+
+        qs = (
+            VehicleListing.objects.filter(status__in=visible_statuses, category__is_active=True)
+            .select_related("category", "brand", "owner")
+            .prefetch_related("images")
+        )
+
+        category_slug = str(request.query_params.get("category", "")).strip()
+        if category_slug:
+            qs = qs.filter(category__slug=category_slug)
+
+        brand_slug = str(request.query_params.get("brand", "")).strip()
+        if brand_slug:
+            qs = qs.filter(brand__slug=brand_slug)
+
+        q = str(request.query_params.get("q", "")).strip()
+        if q:
+            qs = qs.filter(
+                Q(title__icontains=q)
+                | Q(brand__name__icontains=q)
+                | Q(model_name__icontains=q)
+                | Q(city__icontains=q)
+                | Q(province__icontains=q)
+            )
+
+        province = str(request.query_params.get("province", "")).strip()
+        if province:
+            qs = qs.filter(Q(province__iexact=province) | Q(city__icontains=province))
+
+        fuel_type = str(request.query_params.get("fuel_type", "")).strip()
+        if fuel_type:
+            qs = qs.filter(fuel_type=fuel_type)
+
+        transmission = str(request.query_params.get("transmission", "")).strip()
+        if transmission:
+            qs = qs.filter(transmission=transmission)
+
+        if str(request.query_params.get("featured", "")).lower() in ("1", "true") and mods.get("featured_vehicles", True):
+            qs = qs.filter(is_featured=True)
+
+        for param, lookup in (
+            ("min_price", "price_eur__gte"),
+            ("max_price", "price_eur__lte"),
+            ("min_year", "year__gte"),
+            ("max_mileage", "mileage_km__lte"),
+            ("min_power", "power_cv__gte"),
+        ):
+            raw_val = request.query_params.get(param)
+            if raw_val not in (None, ""):
+                try:
+                    qs = qs.filter(**{lookup: int(raw_val)})
+                except ValueError:
+                    pass
+
+        # Filtros combinables sobre atributos dinámicos configurables (`attr_<key>=valor`)
+        for key, val in request.query_params.items():
+            if key.startswith("attr_") and val:
+                attr_key = key[5:]
+                qs = qs.filter(**{f"dynamic_attributes__{attr_key}": val})
+
+        sort_map = {
+            "-published_at": ["-is_featured", "-published_at", "-created_at"],
+            "price_asc": ["price_eur", "-published_at"],
+            "price_desc": ["-price_eur", "-published_at"],
+            "mileage_asc": ["mileage_km", "-published_at"],
+            "year_desc": ["-year", "-published_at"],
+        }
+        requested_sort = str(request.query_params.get("sort", cat_cfg.get("default_sort", "-published_at")))
+        qs = qs.order_by(*sort_map.get(requested_sort, sort_map["-published_at"]))
+
+        paginator = SafePageNumberPagination()
+        paginator.page_size = min(50, max(1, int(cat_cfg.get("default_page_size", 12))))
+        page = paginator.paginate_queryset(qs, request, view=self)
+        ser = VehicleListingListSerializer(
+            page,
+            many=True,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        )
+        return paginator.get_paginated_response(ser.data)
+
+
+class PublicListingDetailView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images"),
+            slug=slug,
+        )
+        is_owner = bool(request.user and request.user.is_authenticated and request.user.pk == listing.owner_id)
+        is_mod = bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.has_platform_perm("moderation.review_listings")
+        )
+
+        # Control estricto de visibilidad según estado y titularidad
+        if listing.status not in ("published", "sold") and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "not_found", "message": "El vehículo solicitado no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        ser = VehicleListingDetailSerializer(
+            listing,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        )
+        return Response(ser.data)
+
+
+class SellerListingListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = (
+            VehicleListing.objects.filter(owner=request.user)
+            .select_related("category", "brand", "owner")
+            .prefetch_related("images")
+            .order_by("-updated_at")
+        )
+        return Response(
+            {
+                "results": VehicleListingDetailSerializer(
+                    qs,
+                    many=True,
+                    context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+                ).data
+            }
+        )
+
+    def post(self, request):
+        if not request.user.has_platform_perm("marketplace.create_listings"):
+            return Response(
+                {
+                    "error": {
+                        "code": "seller_permission_required",
+                        "message": "Su cuenta debe tener perfil de vendedor autorizado para publicar anuncios.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        mods = get_published_section("modules_features")
+        ops = get_published_section("operational")
+        if not mods.get("user_listing_publication", True) or ops.get("read_only_marketplace", False):
+            return Response(
+                {
+                    "error": {
+                        "code": "publication_disabled",
+                        "message": "La creación de nuevos anuncios está temporalmente deshabilitada por configuración.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        check_seller_listing_quota(request.user)
+
+        ser = VehicleListingWriteSerializer(data=request.data, context={"request": request})
+        ser.is_valid(raise_exception=True)
+        v = ser.validated_data
+
+        with transaction.atomic():
+            listing = VehicleListing.objects.create(
+                owner=request.user,
+                category=v["category_obj"],
+                brand=v["brand_obj"],
+                model_name=v["model_name"],
+                title=v["title"],
+                year=v["year"],
+                price_eur=v["price_eur"],
+                mileage_km=v["mileage_km"],
+                power_cv=v["power_cv"],
+                fuel_type=v["fuel_type"],
+                transmission=v["transmission"],
+                color=v["color"],
+                province=v["province"],
+                city=v["city"],
+                description=v["description"],
+                commercial_tags=v["commercial_tags"],
+                dynamic_attributes=v["dynamic_attributes"],
+                status="draft",
+            )
+            record_audit_event(
+                domain="catalog",
+                action="listing_created",
+                summary=f"Anuncio borrador '{listing.title}' creado.",
+                actor=request.user,
+                request=request,
+                target_type="VehicleListing",
+                target_id=str(listing.public_id),
+            )
+
+        return Response(
+            VehicleListingDetailSerializer(listing, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SellerListingDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _get_authorized_listing(self, request, public_id: str) -> VehicleListing | None:
+        listing = get_object_or_404(VehicleListing, public_id=public_id)
+        is_owner = listing.owner_id == request.user.pk
+        is_mod = request.user.has_platform_perm("moderation.review_listings")
+        if not is_owner and not is_mod:
+            record_audit_event(
+                domain="security",
+                action="foreign_listing_access_blocked",
+                summary="Intento bloqueado de modificar un anuncio ajeno.",
+                actor=request.user,
+                request=request,
+                target_type="VehicleListing",
+                target_id=str(listing.public_id),
+                outcome="denied",
+            )
+            return None
+        return listing
+
+    def patch(self, request, public_id: str):
+        listing = self._get_authorized_listing(request, public_id)
+        if listing is None:
+            return Response(
+                {"error": {"code": "forbidden_not_owner", "message": "No puede modificar anuncios de otros usuarios."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        merged_input = {
+            "category_slug": listing.category.slug,
+            "brand_slug": listing.brand.slug,
+            "model_name": listing.model_name,
+            "title": listing.title,
+            "year": listing.year,
+            "price_eur": listing.price_eur,
+            "mileage_km": listing.mileage_km,
+            "power_cv": listing.power_cv,
+            "fuel_type": listing.fuel_type,
+            "transmission": listing.transmission,
+            "color": listing.color,
+            "province": listing.province,
+            "city": listing.city,
+            "description": listing.description,
+            "commercial_tags": listing.commercial_tags,
+            "dynamic_attributes": listing.dynamic_attributes,
+            **request.data,
+        }
+
+        ser = VehicleListingWriteSerializer(data=merged_input, context={"request": request})
+        ser.is_valid(raise_exception=True)
+        v = ser.validated_data
+
+        listing.category = v["category_obj"]
+        listing.brand = v["brand_obj"]
+        listing.model_name = v["model_name"]
+        listing.title = v["title"]
+        listing.year = v["year"]
+        listing.price_eur = v["price_eur"]
+        listing.mileage_km = v["mileage_km"]
+        listing.power_cv = v["power_cv"]
+        listing.fuel_type = v["fuel_type"]
+        listing.transmission = v["transmission"]
+        listing.color = v["color"]
+        listing.province = v["province"]
+        listing.city = v["city"]
+        listing.description = v["description"]
+        listing.commercial_tags = v["commercial_tags"]
+        listing.dynamic_attributes = v["dynamic_attributes"]
+
+        # Si un anuncio publicado se edita con moderación previa activa y el editor no es moderador, vuelve a revisión
+        mods = get_published_section("modules_features")
+        if (
+            listing.status == "published"
+            and mods.get("prior_moderation", True)
+            and not request.user.has_platform_perm("moderation.review_listings")
+        ):
+            listing.status = "pending_moderation"
+
+        listing.save()
+        record_audit_event(
+            domain="catalog",
+            action="listing_updated",
+            summary=f"Anuncio '{listing.title}' actualizado.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleListing",
+            target_id=str(listing.public_id),
+        )
+        return Response(VehicleListingDetailSerializer(listing, context={"request": request}).data)
+
+
+class SellerListingTransitionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, public_id: str):
+        listing = get_object_or_404(VehicleListing, public_id=public_id)
+        if listing.owner_id != request.user.pk and not request.user.has_platform_perm("moderation.review_listings"):
+            record_audit_event(
+                domain="security",
+                action="foreign_listing_transition_blocked",
+                summary="Intento bloqueado de cambiar el estado de un anuncio ajeno.",
+                actor=request.user,
+                request=request,
+                target_type="VehicleListing",
+                target_id=str(listing.public_id),
+                outcome="denied",
+            )
+            return Response(
+                {"error": {"code": "forbidden_not_owner", "message": "No tiene permisos sobre este anuncio."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        action = str(request.data.get("action", "")).strip()
+        notes = str(request.data.get("notes", "")).strip()
+        updated = apply_listing_transition(listing=listing, action=action, actor=request.user, notes=notes)
+
+        record_audit_event(
+            domain="catalog",
+            action=f"listing_transition_{action}",
+            summary=f"Transición '{action}' aplicada al anuncio '{updated.title}' -> '{updated.status}'.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleListing",
+            target_id=str(updated.public_id),
+        )
+        return Response(VehicleListingDetailSerializer(updated, context={"request": request}).data)
+
+
+class SellerListingImageUploadView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [MediaUploadThrottle]
+
+    def post(self, request, public_id: str):
+        listing = get_object_or_404(VehicleListing, public_id=public_id)
+        if listing.owner_id != request.user.pk and not request.user.has_platform_perm("moderation.review_listings"):
+            return Response(
+                {"error": {"code": "forbidden_not_owner", "message": "No puede adjuntar imágenes a anuncios ajenos."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        ops = get_published_section("operational")
+        max_photos = int(ops.get("max_photos_per_listing", 10))
+        max_mb = int(ops.get("max_upload_size_mb", 6))
+
+        if listing.images.count() >= max_photos:
+            return Response(
+                {
+                    "error": {
+                        "code": "photo_limit_reached",
+                        "message": f"Se ha alcanzado el máximo configurado de {max_photos} fotografías por anuncio.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        uploaded = request.FILES.get("image")
+        if uploaded is None:
+            return Response(
+                {"error": {"code": "missing_file", "message": "Adjunte un archivo de imagen en el campo 'image'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        alt_text = str(request.data.get("alt_text", listing.title)).strip()[:180]
+        image_url, width, height = validate_and_store_listing_image(
+            uploaded_file=uploaded,
+            listing_public_id=str(listing.public_id),
+            max_mb=max_mb,
+        )
+
+        img_obj = ListingImage.objects.create(
+            listing=listing,
+            image_url=image_url,
+            alt_text=alt_text,
+            width=width,
+            height=height,
+            display_order=listing.images.count() + 1,
+        )
+        if not listing.cover_image_url:
+            listing.cover_image_url = image_url
+            listing.save(update_fields=["cover_image_url", "updated_at"])
+
+        return Response(ListingImageSerializer(img_obj).data, status=status.HTTP_201_CREATED)
+
+
+class SellerListingImageDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, public_id: str, image_id: int):
+        listing = get_object_or_404(VehicleListing, public_id=public_id)
+        if listing.owner_id != request.user.pk and not request.user.has_platform_perm("moderation.review_listings"):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        img = get_object_or_404(ListingImage, pk=image_id, listing=listing)
+        img.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class FavoriteListToggleView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        mods = get_published_section("modules_features")
+        if not mods.get("favorites", True):
+            return Response({"results": [], "disabled": True})
+
+        fav_listings = (
+            VehicleListing.objects.filter(
+                favorited_by__user=request.user,
+                status__in=["published", "sold"],
+            )
+            .select_related("category", "brand", "owner")
+            .prefetch_related("images")
+        )
+        ser = VehicleListingListSerializer(
+            fav_listings,
+            many=True,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        )
+        return Response({"results": ser.data})
+
+    def post(self, request):
+        mods = get_published_section("modules_features")
+        if not mods.get("favorites", True):
+            return Response(
+                {"error": {"code": "favorites_disabled", "message": "El módulo de favoritos está desactivado."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        public_id = request.data.get("listing_public_id")
+        listing = get_object_or_404(VehicleListing, public_id=public_id, status__in=["published", "sold"])
+        fav, created = Favorite.objects.get_or_create(user=request.user, listing=listing)
+        if not created:
+            fav.delete()
+            return Response({"favorited": False})
+        return Response({"favorited": True}, status=status.HTTP_201_CREATED)
+
+
+class PublicContactSellerView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ContactInquiryThrottle]
+
+    def post(self, request, slug: str):
+        mods = get_published_section("modules_features")
+        if not mods.get("seller_contact", True):
+            return Response(
+                {
+                    "error": {
+                        "code": "contact_disabled",
+                        "message": "El formulario de contacto con vendedores está desactivado temporalmente.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        listing = get_object_or_404(VehicleListing, slug=slug, status="published")
+        ser = SellerContactRequestCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+
+        inquiry = SellerContactRequest.objects.create(
+            listing=listing,
+            sender_user=request.user if (request.user and request.user.is_authenticated) else None,
+            sender_name=d["sender_name"],
+            sender_email=d["sender_email"],
+            sender_phone=d.get("sender_phone", ""),
+            topic=d.get("topic", "Solicitud de información general"),
+            message=d["message"],
+        )
+        record_audit_event(
+            domain="catalog",
+            action="seller_contact_sent",
+            summary=f"Solicitud de contacto registrada para '{listing.title}'.",
+            request=request,
+            target_type="SellerContactRequest",
+            target_id=str(inquiry.pk),
+        )
+        return Response(
+            {"sent": True, "message": "Su consulta se ha enviado al vendedor correctamente."},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SellerInquiryListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = SellerContactRequest.objects.filter(listing__owner=request.user).select_related("listing")
+        return Response({"results": SellerContactRequestReadSerializer(qs, many=True).data})
+
+
+class SellerInquiryDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk: int):
+        inquiry = get_object_or_404(SellerContactRequest, pk=pk, listing__owner=request.user)
+        new_status = str(request.data.get("status", "")).strip()
+        if new_status in ("new", "read", "answered", "archived"):
+            inquiry.status = new_status
+            inquiry.save(update_fields=["status"])
+        return Response(SellerContactRequestReadSerializer(inquiry).data)
+
+
+# --- Administración de Moderación y Esquema de Catálogo ---
+
+
+class AdminModerationQueueView(APIView):
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def get(self, request):
+        status_filter = str(request.query_params.get("status", "")).strip()
+        qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images")
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        qs = qs.order_by("-updated_at")[:100]
+        return Response(
+            {
+                "results": VehicleListingDetailSerializer(qs, many=True, context={"request": request}).data,
+                "counts": {
+                    "pending_moderation": VehicleListing.objects.filter(status="pending_moderation").count(),
+                    "published": VehicleListing.objects.filter(status="published").count(),
+                    "paused": VehicleListing.objects.filter(status="paused").count(),
+                    "sold": VehicleListing.objects.filter(status="sold").count(),
+                    "rejected": VehicleListing.objects.filter(status="rejected").count(),
+                },
+            }
+        )
+
+
+class AdminToggleFeaturedListingView(APIView):
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def patch(self, request, public_id: str):
+        listing = get_object_or_404(VehicleListing, public_id=public_id)
+        listing.is_featured = bool(request.data.get("is_featured", not listing.is_featured))
+        listing.save(update_fields=["is_featured", "updated_at"])
+        record_audit_event(
+            domain="catalog",
+            action="listing_featured_toggled",
+            summary=f"Estado destacado de '{listing.title}' cambiado a {listing.is_featured}.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleListing",
+            target_id=str(listing.public_id),
+        )
+        return Response({"public_id": str(listing.public_id), "is_featured": listing.is_featured})
+
+
+class AdminCategoryManageView(APIView):
+    permission_classes = [make_permission_class("catalog.manage_schema")]
+
+    def get(self, request):
+        return Response({"results": VehicleCategorySerializer(VehicleCategory.objects.all(), many=True).data})
+
+    def post(self, request):
+        ser = VehicleCategorySerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        cat = ser.save()
+        record_audit_event(
+            domain="catalog",
+            action="category_created",
+            summary=f"Categoría de vehículo '{cat.name}' creada.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleCategory",
+            target_id=cat.slug,
+        )
+        return Response(VehicleCategorySerializer(cat).data, status=status.HTTP_201_CREATED)
+
+
+class AdminBrandManageView(APIView):
+    permission_classes = [make_permission_class("catalog.manage_schema")]
+
+    def get(self, request):
+        return Response({"results": BrandSerializer(Brand.objects.all(), many=True).data})
+
+    def post(self, request):
+        ser = BrandSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        brand = ser.save()
+        cat_slugs = request.data.get("category_slugs", [])
+        if isinstance(cat_slugs, list) and cat_slugs:
+            brand.categories.set(VehicleCategory.objects.filter(slug__in=cat_slugs))
+        record_audit_event(
+            domain="catalog",
+            action="brand_created",
+            summary=f"Marca '{brand.name}' añadida al catálogo.",
+            actor=request.user,
+            request=request,
+            target_type="Brand",
+            target_id=brand.slug,
+        )
+        return Response(BrandSerializer(brand).data, status=status.HTTP_201_CREATED)
+
+
+class AdminDynamicAttributeManageView(APIView):
+    permission_classes = [make_permission_class("catalog.manage_schema")]
+
+    def get(self, request):
+        attrs = DynamicAttributeDefinition.objects.select_related("category").all()
+        return Response({"results": DynamicAttributeDefinitionSerializer(attrs, many=True).data})
+
+    def post(self, request):
+        ser = DynamicAttributeDefinitionSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        attr = ser.save()
+        record_audit_event(
+            domain="catalog",
+            action="dynamic_attribute_created",
+            summary=f"Atributo dinámico '{attr.category.slug}.{attr.key}' creado.",
+            actor=request.user,
+            request=request,
+            target_type="DynamicAttributeDefinition",
+            target_id=str(attr.pk),
+        )
+        return Response(DynamicAttributeDefinitionSerializer(attr).data, status=status.HTTP_201_CREATED)
+
+
+class AdminDynamicAttributeDetailView(APIView):
+    permission_classes = [make_permission_class("catalog.manage_schema")]
+
+    def patch(self, request, pk: int):
+        attr = get_object_or_404(DynamicAttributeDefinition, pk=pk)
+        ser = DynamicAttributeDefinitionSerializer(instance=attr, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        attr = ser.save()
+        record_audit_event(
+            domain="catalog",
+            action="dynamic_attribute_updated",
+            summary=f"Atributo dinámico '{attr.category.slug}.{attr.key}' actualizado.",
+            actor=request.user,
+            request=request,
+            target_type="DynamicAttributeDefinition",
+            target_id=str(attr.pk),
+        )
+        return Response(DynamicAttributeDefinitionSerializer(attr).data)
