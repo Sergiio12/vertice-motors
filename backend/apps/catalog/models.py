@@ -7,6 +7,8 @@ from django.conf import settings
 from django.db import models
 from django.utils.text import slugify
 
+from vertice_config.crypto import EncryptedTextField
+
 
 class VehicleCategory(models.Model):
     slug = models.SlugField(max_length=48, unique=True)
@@ -195,10 +197,10 @@ class SellerContactRequest(models.Model):
     )
     sender_name = models.CharField(max_length=120)
     sender_email = models.EmailField()
-    sender_phone = models.CharField(max_length=32, blank=True, default="")
+    sender_phone = EncryptedTextField(blank=True, default="", crypto_context="inquiry_phone")
     topic = models.CharField(max_length=120, default="Solicitud de información general")
-    message = models.TextField()
-    reply_message = models.TextField(blank=True, default="")
+    message = EncryptedTextField(crypto_context="inquiry_message")
+    reply_message = EncryptedTextField(blank=True, default="", crypto_context="inquiry_reply")
     replied_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -250,9 +252,9 @@ class ViewingAppointment(models.Model):
     scheduled_for = models.DateTimeField(db_index=True)
     requester_name = models.CharField(max_length=120)
     requester_email = models.EmailField()
-    requester_phone = models.CharField(max_length=32, blank=True, default="")
-    notes = models.CharField(max_length=800, blank=True, default="")
-    seller_response = models.CharField(max_length=800, blank=True, default="")
+    requester_phone = EncryptedTextField(blank=True, default="", crypto_context="appointment_phone")
+    notes = EncryptedTextField(blank=True, default="", crypto_context="appointment_notes")
+    seller_response = EncryptedTextField(blank=True, default="", crypto_context="appointment_response")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -177,3 +177,33 @@ def apply_listing_transition(*, listing: VehicleListing, action: str, actor, not
         )
 
     return listing
+
+
+def get_allowed_listing_actions(listing: VehicleListing, actor) -> list[str]:
+    """Calcula en servidor las acciones de ciclo de vida permitidas para el usuario y estado actuales."""
+    if actor is None or not getattr(actor, "is_authenticated", False):
+        return []
+    is_moderator = actor.has_platform_perm("moderation.review_listings")
+    is_owner = listing.owner_id == actor.pk
+    if not is_owner and not is_moderator:
+        return []
+
+    actions: list[str] = []
+    if listing.status in ("draft", "rejected"):
+        actions.append("submit")
+    elif listing.status == "paused":
+        actions.extend(["resume", "mark_sold"])
+    elif listing.status == "published":
+        actions.extend(["pause", "mark_sold"])
+
+    if listing.status not in ("sold", "withdrawn"):
+        actions.append("withdraw")
+
+    if is_moderator:
+        if listing.status != "published":
+            actions.append("approve")
+        if listing.status != "rejected":
+            actions.append("reject")
+
+    return actions
+

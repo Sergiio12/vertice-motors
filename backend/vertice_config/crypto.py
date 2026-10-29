@@ -1,0 +1,234 @@
+"""
+Núcleo criptográfico de VÉRTICE Motors:
+1. Cifrado autenticado en reposo (AEAD AES-256-GCM + derivación HKDF-SHA256 por contexto) para campos sensibles en BD.
+2. Canal cifrado de capa de aplicación (ECDH P-256 efímero + HKDF-SHA256 + AES-256-GCM) con protección anti-replay y AAD vinculada a método HTTP + ruta + marca temporal + nonce.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import time
+import uuid
+from typing import Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from django.conf import settings
+from django.core.cache import cache
+from django.db import models
+
+ENC_PREFIX = "enc:v1:"
+CHANNEL_TTL_SECONDS = 1800
+REPLAY_WINDOW_SECONDS = 120
+
+
+def _master_key_material() -> bytes:
+    raw = os.environ.get("DJANGO_FIELD_ENCRYPTION_KEY", "").strip() or settings.SECRET_KEY
+    return raw.encode("utf-8")
+
+
+def _derive_aead_key(context: str) -> bytes:
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"vertice-motors-aead-field-salt-v1",
+        info=f"vertice:field:{context}".encode(),
+    ).derive(_master_key_material())
+
+
+def encrypt_field_value(plaintext: str, *, context: str = "default") -> str:
+    if not plaintext:
+        return ""
+    if plaintext.startswith(ENC_PREFIX):
+        return plaintext
+    aesgcm = AESGCM(_derive_aead_key(context))
+    nonce = os.urandom(12)
+    aad = f"field:{context}:v1".encode()
+    ct = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), aad)
+    token = base64.urlsafe_b64encode(nonce + ct).decode("ascii")
+    return f"{ENC_PREFIX}{token}"
+
+
+def decrypt_field_value(stored: str, *, context: str = "default") -> str:
+    if not stored:
+        return ""
+    if not stored.startswith(ENC_PREFIX):
+        return stored
+    raw = base64.urlsafe_b64decode(stored[len(ENC_PREFIX) :].encode("ascii"))
+    nonce, ct = raw[:12], raw[12:]
+    aesgcm = AESGCM(_derive_aead_key(context))
+    aad = f"field:{context}:v1".encode()
+    return aesgcm.decrypt(nonce, ct, aad).decode("utf-8")
+
+
+class EncryptedTextField(models.TextField):
+    """Campo ORM que cifra transparentemente con AES-256-GCM antes de persistir en SQLite/PostgreSQL."""
+
+    def __init__(self, *args, crypto_context: str = "model_field", **kwargs):
+        self.crypto_context = crypto_context
+        super().__init__(*args, **kwargs)
+
+    def deconstruct(self):
+        name, path, args, kwargs = super().deconstruct()
+        if self.crypto_context != "model_field":
+            kwargs["crypto_context"] = self.crypto_context
+        return name, path, args, kwargs
+
+    def get_prep_value(self, value: Any) -> Any:
+        val = super().get_prep_value(value)
+        if val is None or val == "":
+            return val
+        return encrypt_field_value(str(val), context=self.crypto_context)
+
+    def from_db_value(self, value: Any, _expression, _connection) -> Any:
+        if value is None or value == "":
+            return value
+        try:
+            return decrypt_field_value(str(value), context=self.crypto_context)
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def to_python(self, value: Any) -> Any:
+        if value is None or value == "":
+            return value
+        sval = str(value)
+        if sval.startswith(ENC_PREFIX):
+            try:
+                return decrypt_field_value(sval, context=self.crypto_context)
+            except Exception:  # noqa: BLE001
+                return ""
+        return sval
+
+
+# --- Canal Cifrado Efímero ECDH P-256 + HKDF-SHA256 + AES-256-GCM para la API ---
+
+
+class EnvelopeSecurityError(Exception):
+    def __init__(self, code: str, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+def perform_server_ecdh_handshake(client_pub_spki_b64: str) -> dict[str, Any]:
+    try:
+        client_der = base64.b64decode(client_pub_spki_b64.strip(), validate=True)
+        client_pub = serialization.load_der_public_key(client_der)
+        if not isinstance(client_pub, ec.EllipticCurvePublicKey) or not isinstance(
+            client_pub.curve, ec.SECP256R1
+        ):
+            raise ValueError("Curva no soportada.")
+    except Exception as exc:  # noqa: BLE001
+        raise EnvelopeSecurityError(
+            "invalid_client_public_key",
+            "Clave pública efímera ECDH P-256 inválida.",
+            status_code=400,
+        ) from exc
+
+    server_priv = ec.generate_private_key(ec.SECP256R1())
+    server_pub_der = server_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    channel_id = f"vch-{uuid.uuid4().hex}"
+    shared_secret = server_priv.exchange(ec.ECDH(), client_pub)
+    aes_key = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=channel_id.encode("utf-8"),
+        info=b"vertice-api-channel-v1",
+    ).derive(shared_secret)
+
+    cache.set(
+        f"vertice:crypto_channel:{channel_id}",
+        base64.b64encode(aes_key).decode("ascii"),
+        timeout=CHANNEL_TTL_SECONDS,
+    )
+    return {
+        "channelId": channel_id,
+        "serverPublicKeySpkiB64": base64.b64encode(server_pub_der).decode("ascii"),
+        "algorithm": "ECDH-P256-HKDF-SHA256-AES256GCM",
+        "expiresInSeconds": CHANNEL_TTL_SECONDS,
+    }
+
+
+def get_channel_aes_key(channel_id: str) -> bytes:
+    if not channel_id:
+        raise EnvelopeSecurityError("missing_channel", "Identificador de canal seguro ausente.", status_code=401)
+    cached_b64 = cache.get(f"vertice:crypto_channel:{channel_id}")
+    if not cached_b64:
+        raise EnvelopeSecurityError(
+            "channel_expired",
+            "El canal cifrado ha expirado o no existe. Ejecute un nuevo handshake seguro.",
+            status_code=401,
+        )
+    return base64.b64decode(cached_b64)
+
+
+def unseal_api_envelope(*, channel_id: str, method: str, path: str, raw_body: bytes) -> bytes:
+    aes_key = get_channel_aes_key(channel_id)
+    try:
+        envelope = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise EnvelopeSecurityError("invalid_envelope_json", "Formato de sobre cifrado inválido.") from exc
+
+    if not isinstance(envelope, dict) or envelope.get("v") != 1 or envelope.get("alg") != "A256GCM":
+        raise EnvelopeSecurityError("unsupported_envelope", "Versión o algoritmo de sobre cifrado no soportado.")
+
+    try:
+        ts = int(envelope["ts"])
+        nonce = str(envelope["nonce"]).strip()
+        iv = base64.b64decode(str(envelope["iv"]), validate=True)
+        ct = base64.b64decode(str(envelope["ct"]), validate=True)
+    except Exception as exc:  # noqa: BLE001
+        raise EnvelopeSecurityError("malformed_envelope_fields", "Campos criptográficos incompletos.") from exc
+
+    if len(iv) != 12 or not (8 <= len(nonce) <= 64):
+        raise EnvelopeSecurityError("invalid_iv_or_nonce", "IV o nonce fuera de especificación NIST AES-GCM.")
+
+    now = int(time.time())
+    if abs(now - ts) > REPLAY_WINDOW_SECONDS:
+        raise EnvelopeSecurityError(
+            "envelope_timestamp_expired",
+            "Marca temporal del sobre cifrado fuera de la ventana de seguridad permitida.",
+            status_code=401,
+        )
+
+    replay_key = f"vertice:replay:{channel_id}:{nonce}"
+    if not cache.add(replay_key, "1", timeout=REPLAY_WINDOW_SECONDS * 2):
+        raise EnvelopeSecurityError(
+            "replay_detected",
+            "Intento de repetición (replay) de paquete cifrado bloqueado.",
+            status_code=401,
+        )
+
+    aad = f"{method.upper()}:{path}:{ts}:{nonce}".encode()
+    try:
+        return AESGCM(aes_key).decrypt(iv, ct, aad)
+    except InvalidTag as exc:
+        raise EnvelopeSecurityError(
+            "envelope_decryption_failed",
+            "Integridad o autenticidad criptográfica AES-256-GCM rechazada.",
+            status_code=400,
+        ) from exc
+
+
+def seal_api_envelope(*, channel_id: str, status_code: int, path: str, plaintext_bytes: bytes) -> bytes:
+    aes_key = get_channel_aes_key(channel_id)
+    iv = os.urandom(12)
+    ts = int(time.time())
+    aad = f"RESP:{status_code}:{path}:{ts}".encode()
+    ct = AESGCM(aes_key).encrypt(iv, plaintext_bytes, aad)
+    payload = {
+        "v": 1,
+        "alg": "A256GCM",
+        "iv": base64.b64encode(iv).decode("ascii"),
+        "ts": ts,
+        "ct": base64.b64encode(ct).decode("ascii"),
+    }
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")

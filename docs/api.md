@@ -5,6 +5,9 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 ## 1. Protocolo de sesión, CSRF y errores
 
 - **Obtención de estado y token CSRF**: `GET /api/v1/auth/me/` establece la cookie `vertice_csrf` y devuelve `csrfToken`, estado `authenticated`, `mfaSatisfied` y perfil/permisos vigentes.
+- **Canal cifrado extremo a extremo (`ECDH P-256 + HKDF-SHA256 + AES-256-GCM`)**:
+  - `POST /api/v1/security/channel/handshake/` intercambia claves públicas efímeras `SPKI P-256` y devuelve `channelId` + `serverPublicKeySpkiB64`.
+  - Con `X-Vertice-Channel` y `X-Vertice-Encrypted: 1`, el cuerpo JSON viaja sellado en un sobre autenticado `{"v":1,"alg":"A256GCM","iv":"...","ts":...,"nonce":"...","ct":"..."}` con protección anti-replay (`401 replay_detected`). Con `X-Vertice-Accept-Encrypted: 1`, el servidor cifra también la respuesta JSON y adjunta siempre `X-Vertice-Content-SHA256`.
 - **Peticiones mutadoras**: todo `POST`, `PUT`, `PATCH` o `DELETE` debe enviar la cookie de sesión y la cabecera `X-CSRFToken: <valor>`.
 - **Estructura uniforme de error**:
   ```json
@@ -22,11 +25,14 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | Método y ruta | Descripción |
 | :--- | :--- |
 | `GET /api/v1/health/` · `GET /api/v1/health/ready/` | Sondas de disponibilidad (*liveness*) y preparación profunda (*readiness*: base de datos + caché). |
+| `POST /api/v1/security/channel/handshake/` | Negociación criptográfica efímera `ECDH P-256` para establecer canal simétrico `AES-256-GCM` en memoria. |
 | `GET /api/v1/config/public/` | Devuelve las secciones públicas publicadas con soporte `ETag` / `If-None-Match` (`HTTP 304`). Con `?preview=1` por un administrador con `config.view_admin` y MFA activo, entrega el borrador en curso (`no-store`). |
 | `GET /api/v1/catalog/metadata/` | Categorías activas, marcas, modelos y definiciones de atributos dinámicos. |
 | `GET /api/v1/catalog/dealers/` · `GET /api/v1/catalog/dealers/<slug>/` | Directorio público de concesionarios activos con insignia `dealer_verified`, tasa de respuesta e inventario publicado del concesionario. |
 | `GET /api/v1/catalog/listings/` | Búsqueda paginada y filtrable (`q`, `category`, `brand`, `fuel_type`, `transmission`, `province`, `min_price`, `max_price`, `min_year`, `max_mileage`, `featured`, `include_sold`, `include_facets=1`, `sort`, `page`). |
-| `GET /api/v1/catalog/listings/<slug>/` | Ficha técnica completa, galería fotográfica, evolución de precios (`price_history`), perfil resumido del vendedor/concesionario y estado de disponibilidad. |
+| `POST /api/v1/catalog/compare/` | Matriz comparativa procesada en servidor (`public_ids` o `slugs`) con destacados objetivos (`best_price_public_id`, `lowest_mileage_public_id`, `highest_power_public_id`, `newest_year_public_id`, `price_per_cv_eur`). |
+| `GET /api/v1/catalog/listings/<slug>/` | Ficha técnica completa, galería fotográfica, evolución de precios (`price_history`), `status_label`, `allowed_actions`, perfil resumido del vendedor/concesionario y estado de disponibilidad. |
+| `POST /api/v1/catalog/listings/<slug>/quote/` | Motor 100 % backend de cálculo fiscal (`Decimal` ITP autonómico + tasa DGT) y simulación financiera con TAE anual exacta (Newton-Raphson) y cuota mensual. |
 | `POST /api/v1/catalog/listings/<slug>/contact/` | Envía consulta al vendedor sobre un vehículo publicado (soporta `X-Idempotency-Key` y límite de tasa `contact_seller`). |
 | `POST /api/v1/catalog/listings/<slug>/appointments/` | Solicita cita previa, prueba dinámica o videollamada con bloqueo anti-solapamiento horario (`409 Conflict`) y soporte `X-Idempotency-Key`. |
 | `POST /api/v1/catalog/listings/<slug>/report/` | Registra reporte antifraude ciudadano con protección anti-duplicados y cuarentena preventiva automática según umbral configurado. |

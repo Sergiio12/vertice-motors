@@ -9,6 +9,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from apps.cms.views import robots_txt_view, sitemap_xml_view
+from vertice_config.api_security_middleware import channel_handshake_view
 
 
 def health_check_view(_request):
@@ -48,6 +49,7 @@ urlpatterns = [
     path("sitemap.xml", sitemap_xml_view, name="sitemap-xml"),
     path("api/v1/health/", health_check_view, name="api-health"),
     path("api/v1/health/ready/", readiness_check_view, name="api-health-ready"),
+    path("api/v1/security/channel/handshake/", channel_handshake_view, name="api-security-handshake"),
     path("api/v1/", include("apps.accounts.urls")),
     path("api/v1/", include("apps.platform_config.urls")),
     path("api/v1/", include("apps.legal_internal.urls")),

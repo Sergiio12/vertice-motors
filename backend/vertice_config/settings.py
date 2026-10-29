@@ -78,6 +78,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "vertice_config.api_security_middleware.ApiPerimeterAndCryptoMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -85,6 +86,12 @@ MIDDLEWARE = [
     "vertice_config.middleware.SecurityHeadersAndSessionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
+
+API_REQUIRE_ENCRYPTED_CHANNEL = os.environ.get("API_REQUIRE_ENCRYPTED_CHANNEL", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 if IS_PRODUCTION:
     MIDDLEWARE.append("django.middleware.clickjacking.XFrameOptionsMiddleware")
@@ -206,6 +213,25 @@ else:
 # CORS restrictivo
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "authorization",
+    "content-type",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-idempotency-key",
+    "x-vertice-channel",
+    "x-vertice-encrypted",
+    "x-vertice-accept-encrypted",
+]
+CORS_EXPOSE_HEADERS = [
+    "ETag",
+    "X-Vertice-Encrypted",
+    "X-Vertice-Content-SHA256",
+    "X-Idempotent-Replay",
+]
 raw_cors_origins = os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "")
 if IS_PRODUCTION:
     CORS_ALLOWED_ORIGINS = [o.strip() for o in raw_cors_origins.split(",") if o.strip()]

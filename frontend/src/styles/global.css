@@ -276,6 +276,50 @@ a {
   color: var(--vm-text-primary);
 }
 
+/* Tarjetas comerciales de escaparate e interacción intuitiva */
+.vm-card-commercial {
+  background-color: var(--vm-bg-surface);
+  border: 1px solid var(--vm-border-subtle);
+  border-radius: var(--vm-radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: border-color 180ms var(--vm-ease-out), transform 180ms var(--vm-ease-out);
+}
+
+.vm-card-commercial:hover {
+  border-color: var(--vm-border-strong);
+  transform: translateY(-2px);
+}
+
+.vm-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: var(--vm-radius-pill);
+  font-size: 0.85rem;
+  font-weight: 600;
+  background-color: var(--vm-bg-surface);
+  color: var(--vm-text-secondary);
+  border: 1px solid var(--vm-border-subtle);
+  transition: border-color 160ms var(--vm-ease-out), color 160ms var(--vm-ease-out), background-color 160ms var(--vm-ease-out);
+}
+
+.vm-quick-chip:hover {
+  border-color: var(--vm-accent-ink);
+  color: var(--vm-text-primary);
+  background-color: var(--vm-bg-elevated);
+}
+
+.vm-trust-ribbon {
+  background-color: var(--vm-bg-surface);
+  border-bottom: 1px solid var(--vm-border-subtle);
+  padding-block: 14px;
+}
+
 /* Grids responsivos */
 .vm-vehicle-grid {
   display: grid;

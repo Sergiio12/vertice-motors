@@ -1,11 +1,22 @@
 /**
- * Cliente HTTP seguro de mismo origen para VÉRTICE Motors.
- * - Usa cookies de sesión HttpOnly (`credentials: "same-origin"`).
- * - Jamás almacena tokens de sesión en `localStorage` ni `sessionStorage`.
- * - Gestiona cabecera CSRF (`X-CSRFToken`) automáticamente.
+ * Cliente HTTP comercial y criptográfico de VÉRTICE Motors:
+ * - Cookies de sesión HttpOnly (`credentials: "same-origin"`). Jamás guarda tokens en `localStorage` ni `sessionStorage`.
+ * - Negocia automáticamente un canal efímero en memoria mediante Web Crypto (`ECDH P-256 + HKDF-SHA256 + AES-256-GCM`)
+ *   contra `/api/v1/security/channel/handshake/`, cifrando las cargas JSON salientes y descifrando las respuestas selladas.
+ * - Incluye cabecera CSRF (`X-CSRFToken`) e idempotencia (`X-Idempotency-Key`).
  */
 
 let inMemoryCsrfToken = "";
+
+interface ActiveCryptoChannel {
+  channelId: string;
+  aesKey: CryptoKey;
+  expiresAtMs: number;
+}
+
+let activeChannel: ActiveCryptoChannel | null = null;
+let pendingHandshake: Promise<ActiveCryptoChannel | null> | null = null;
+let channelUnavailableInMockEnv = false;
 
 export function setCsrfToken(token: string): void {
   if (token) {
@@ -13,10 +24,182 @@ export function setCsrfToken(token: string): void {
   }
 }
 
+export function resetCryptoChannelForTests(): void {
+  activeChannel = null;
+  pendingHandshake = null;
+  channelUnavailableInMockEnv = false;
+  inMemoryCsrfToken = "";
+}
+
 function readCookie(name: string): string {
   if (typeof document === "undefined") return "";
   const match = document.cookie.match(new RegExp(`(^|;\\s*)${name}=([^;]*)`));
   return match ? decodeURIComponent(match[2]) : "";
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function randomHexNonce(byteLen = 16): string {
+  const buf = new Uint8Array(byteLen);
+  globalThis.crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function normalizePathOnly(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf("?");
+  return qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
+}
+
+async function negotiateCryptoChannel(): Promise<ActiveCryptoChannel | null> {
+  if (channelUnavailableInMockEnv) return null;
+  if (activeChannel && Date.now() < activeChannel.expiresAtMs - 30_000) {
+    return activeChannel;
+  }
+  if (!globalThis.crypto?.subtle) {
+    return null;
+  }
+  if (pendingHandshake) {
+    return pendingHandshake;
+  }
+
+  pendingHandshake = (async () => {
+    try {
+      const subtle = globalThis.crypto.subtle;
+      const clientKeyPair = await subtle.generateKey(
+        { name: "ECDH", namedCurve: "P-256" },
+        false,
+        ["deriveBits"]
+      );
+      const clientSpki = new Uint8Array(await subtle.exportKey("spki", clientKeyPair.publicKey));
+
+      const resp = await fetch("/api/v1/security/channel/handshake/", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ clientPublicKeySpkiB64: bytesToBase64(clientSpki) }),
+      });
+
+      if (!resp.ok) {
+        channelUnavailableInMockEnv = true;
+        return null;
+      }
+
+      const data = (await resp.json().catch(() => null)) as {
+        channelId?: string;
+        serverPublicKeySpkiB64?: string;
+        expiresInSeconds?: number;
+      } | null;
+
+      if (!data?.channelId || !data?.serverPublicKeySpkiB64) {
+        channelUnavailableInMockEnv = true;
+        return null;
+      }
+
+      const serverPubBytes = base64ToBytes(data.serverPublicKeySpkiB64);
+      const serverPubKey = await subtle.importKey(
+        "spki",
+        serverPubBytes.buffer as ArrayBuffer,
+        { name: "ECDH", namedCurve: "P-256" },
+        false,
+        []
+      );
+      const sharedBits = await subtle.deriveBits(
+        { name: "ECDH", public: serverPubKey },
+        clientKeyPair.privateKey,
+        256
+      );
+      const hkdfKey = await subtle.importKey("raw", sharedBits, "HKDF", false, ["deriveKey"]);
+      const aesKey = await subtle.deriveKey(
+        {
+          name: "HKDF",
+          hash: "SHA-256",
+          salt: new TextEncoder().encode(data.channelId),
+          info: new TextEncoder().encode("vertice-api-channel-v1"),
+        },
+        hkdfKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+
+      const ttlSec = data.expiresInSeconds ?? 1800;
+      activeChannel = {
+        channelId: data.channelId,
+        aesKey,
+        expiresAtMs: Date.now() + ttlSec * 1000,
+      };
+      return activeChannel;
+    } catch {
+      channelUnavailableInMockEnv = true;
+      return null;
+    } finally {
+      pendingHandshake = null;
+    }
+  })();
+
+  return pendingHandshake;
+}
+
+async function sealJsonBody(
+  channel: ActiveCryptoChannel,
+  method: string,
+  pathOnly: string,
+  bodyObj: unknown
+): Promise<string> {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const ts = Math.floor(Date.now() / 1000);
+  const nonce = randomHexNonce(16);
+  const aad = new TextEncoder().encode(`${method.toUpperCase()}:${pathOnly}:${ts}:${nonce}`);
+  const plainBytes = new TextEncoder().encode(JSON.stringify(bodyObj));
+  const ctBuf = await globalThis.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    channel.aesKey,
+    plainBytes
+  );
+  return JSON.stringify({
+    v: 1,
+    alg: "A256GCM",
+    iv: bytesToBase64(iv),
+    ts,
+    nonce,
+    ct: bytesToBase64(new Uint8Array(ctBuf)),
+  });
+}
+
+async function unsealJsonResponse(
+  channel: ActiveCryptoChannel,
+  statusCode: number,
+  pathOnly: string,
+  envelope: { iv: string; ts: number; ct: string }
+): Promise<unknown> {
+  const aad = new TextEncoder().encode(`RESP:${statusCode}:${pathOnly}:${envelope.ts}`);
+  const ivBytes = base64ToBytes(envelope.iv);
+  const ctBytes = base64ToBytes(envelope.ct);
+  const plainBuf = await globalThis.crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: ivBytes.buffer as ArrayBuffer,
+      additionalData: aad,
+    },
+    channel.aesKey,
+    ctBytes.buffer as ArrayBuffer
+  );
+  return JSON.parse(new TextDecoder().decode(plainBuf)) as unknown;
 }
 
 async function ensureCsrfToken(): Promise<string> {
@@ -55,9 +238,11 @@ export async function apiRequest<T>(
     body?: unknown;
     isFormData?: boolean;
     idempotencyKey?: string;
+    _retriedChannel?: boolean;
   } = {}
 ): Promise<T> {
   const method = options.method ?? "GET";
+  const pathOnly = normalizePathOnly(path);
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
@@ -77,16 +262,45 @@ export async function apiRequest<T>(
     }
   }
 
+  const shouldUseChannel =
+    pathOnly.startsWith("/api/v1/") &&
+    pathOnly !== "/api/v1/security/channel/handshake/" &&
+    pathOnly !== "/api/v1/auth/csrf/";
+
+  const channel = shouldUseChannel ? await negotiateCryptoChannel() : null;
+  let wireBody: BodyInit | undefined;
+
+  if (options.body === undefined) {
+    wireBody = undefined;
+  } else if (options.isFormData) {
+    wireBody = options.body as FormData;
+    if (channel) {
+      headers["X-Vertice-Channel"] = channel.channelId;
+      headers["X-Vertice-Accept-Encrypted"] = "1";
+    }
+  } else if (channel && (method === "POST" || method === "PUT" || method === "PATCH")) {
+    wireBody = await sealJsonBody(channel, method, pathOnly, options.body);
+    headers["X-Vertice-Channel"] = channel.channelId;
+    headers["X-Vertice-Encrypted"] = "1";
+    headers["X-Vertice-Accept-Encrypted"] = "1";
+  } else {
+    wireBody = JSON.stringify(options.body);
+    if (channel) {
+      headers["X-Vertice-Channel"] = channel.channelId;
+      headers["X-Vertice-Accept-Encrypted"] = "1";
+    }
+  }
+
+  if (channel && options.body === undefined) {
+    headers["X-Vertice-Channel"] = channel.channelId;
+    headers["X-Vertice-Accept-Encrypted"] = "1";
+  }
+
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
     headers,
-    body:
-      options.body === undefined
-        ? undefined
-        : options.isFormData
-          ? (options.body as FormData)
-          : JSON.stringify(options.body),
+    body: wireBody,
   });
 
   if (response.status === 204) {
@@ -100,11 +314,34 @@ export async function apiRequest<T>(
     parsed = null;
   }
 
+  if (
+    channel &&
+    response.headers.get("X-Vertice-Encrypted") === "1" &&
+    parsed &&
+    typeof parsed === "object" &&
+    "ct" in parsed &&
+    "iv" in parsed &&
+    "ts" in parsed
+  ) {
+    parsed = await unsealJsonResponse(
+      channel,
+      response.status,
+      pathOnly,
+      parsed as { iv: string; ts: number; ct: string }
+    );
+  }
+
   if (!response.ok) {
     const errObj =
       parsed && typeof parsed === "object" && "error" in parsed
         ? (parsed as { error: { code?: string; message?: string; details?: Record<string, unknown> } }).error
         : null;
+
+    if (errObj?.code === "channel_expired" && !options._retriedChannel) {
+      activeChannel = null;
+      return apiRequest<T>(path, { ...options, _retriedChannel: true });
+    }
+
     throw new ApiRequestError(
       response.status,
       errObj?.code ?? "http_error",

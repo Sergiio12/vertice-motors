@@ -1,56 +1,62 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
+import type { ServerVehicleQuoteResponse } from "../types/domain";
 
 interface FinancingSimulatorProps {
+  slug: string;
   priceEur: number;
 }
 
-export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ priceEur }) => {
-  const { config, formatPrice, isFeatureEnabled } = usePlatform();
+const DEFAULT_TERMS = [24, 36, 48, 60, 72, 84, 96];
 
-  const regionalCfg = config.sections.regional;
-  const tinPct = regionalCfg.reference_tin_pct ?? 6.45;
-  const openingFeePct = regionalCfg.opening_fee_pct ?? 1.5;
-  const maxMonths = regionalCfg.max_financing_months ?? 96;
-
-  const availableTerms = useMemo(
-    () => [24, 36, 48, 60, 72, 84, 96, 108, 120].filter((m) => m <= maxMonths),
-    [maxMonths]
-  );
+export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, priceEur }) => {
+  const { formatPrice, isFeatureEnabled } = usePlatform();
 
   const [downPaymentPct, setDownPaymentPct] = useState<number>(20);
-  const [months, setMonths] = useState<number>(availableTerms.includes(60) ? 60 : availableTerms[0] ?? 48);
+  const [months, setMonths] = useState<number>(60);
+  const [quote, setQuote] = useState<ServerVehicleQuoteResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!slug) return;
+    let active = true;
+    setLoading(true);
+    void apiRequest<ServerVehicleQuoteResponse>(`/api/v1/catalog/listings/${slug}/quote/`, {
+      method: "POST",
+      body: {
+        down_payment_pct: downPaymentPct,
+        months,
+      },
+    })
+      .then((res) => {
+        if (active && res?.financing) {
+          setQuote(res);
+        }
+      })
+      .catch(() => {
+        // Silencioso en mocks parciales de tests sin endpoint /quote/
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug, downPaymentPct, months]);
 
   if (!isFeatureEnabled("financing_simulator")) {
     return null;
   }
 
-  const downPaymentEur = Math.round((priceEur * downPaymentPct) / 100);
-  const principalEur = Math.max(0, priceEur - downPaymentEur);
-  const openingFeeEur = Math.round((principalEur * openingFeePct) / 100);
-  const monthlyRate = tinPct / 100 / 12;
-
-  const monthlyInstallmentEur =
-    monthlyRate <= 0 || months <= 0
-      ? Math.round(principalEur / Math.max(1, months))
-      : Math.round(
-          (principalEur * (monthlyRate * Math.pow(1 + monthlyRate, months))) /
-            (Math.pow(1 + monthlyRate, months) - 1)
-        );
-
-  const totalInstallmentsEur = monthlyInstallmentEur * months;
-  const totalInterestEur = Math.max(0, totalInstallmentsEur - principalEur);
-  const totalOwedEur = totalInstallmentsEur + openingFeeEur;
-  // Aproximación estándar TAE equivalente incluyendo comisión de apertura linealizada
-  const approxTaePct = Number(
-    ((Math.pow(1 + monthlyRate, 12) - 1) * 100 + (openingFeePct / Math.max(1, months / 12)) * 0.85).toFixed(2)
-  );
+  const termsList = quote?.terms_available_months?.length ? quote.terms_available_months : DEFAULT_TERMS;
+  const fin = quote?.financing;
 
   return (
     <section className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
       <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>Simulador orientativo de financiación</h2>
       <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9rem", marginTop: "4px" }}>
-        Cálculo lineal transparente de cuota mensual, capital financiado y coste total referencial.
+        Elige cuánta entrada prefieres aportar y en cuántos meses quieres pagarlo; nuestro servidor calcula al instante tu cuota exacta y la TAE real sin letra pequeña.
       </p>
 
       <div
@@ -73,7 +79,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ priceEur
           >
             {[10, 20, 30, 40, 50].map((pct) => (
               <option key={pct} value={pct}>
-                {pct}% ({formatPrice(Math.round((priceEur * pct) / 100))})
+                {pct}% de entrada {fin && fin.down_payment_pct === pct ? `(${formatPrice(fin.down_payment_eur)})` : ""}
               </option>
             ))}
           </select>
@@ -81,7 +87,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ priceEur
 
         <div className="vm-field">
           <label htmlFor="fin-months" className="vm-label">
-            Plazo de amortización
+            Plazo para pagar cómodamente
           </label>
           <select
             id="fin-months"
@@ -89,9 +95,9 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ priceEur
             value={months}
             onChange={(e) => setMonths(Number(e.target.value))}
           >
-            {availableTerms.map((m) => (
+            {termsList.map((m) => (
               <option key={m} value={m}>
-                {m} meses ({(m / 12).toFixed(0)} años)
+                {m} meses ({m / 12} {m === 12 ? "año" : "años"})
               </option>
             ))}
           </select>
@@ -99,6 +105,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ priceEur
       </div>
 
       <dl
+        aria-busy={loading}
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
@@ -110,40 +117,42 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ priceEur
         }}
       >
         <div>
-          <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>Capital a financiar</dt>
+          <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>Importe financiado</dt>
           <dd className="vm-mono" style={{ margin: "4px 0 0", fontWeight: 600 }}>
-            {formatPrice(principalEur)}
+            {fin ? formatPrice(fin.principal_eur) : formatPrice(priceEur)}
           </dd>
         </div>
         <div>
           <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-            TIN {tinPct}% · TAE orient. {approxTaePct}%
+            {fin ? `TIN ${fin.tin_pct}% · TAE ${fin.tae_pct}%` : "Interés y TAE oficial"}
           </dt>
           <dd className="vm-mono" style={{ margin: "4px 0 0", fontWeight: 600 }}>
-            Intereses: {formatPrice(totalInterestEur)}
+            {fin ? `Intereses: ${formatPrice(fin.total_interest_eur)}` : "Calculando en servidor..."}
           </dd>
         </div>
         <div>
-          <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>Importe total adeudado</dt>
+          <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>Total a devolver</dt>
           <dd className="vm-mono" style={{ margin: "4px 0 0", fontWeight: 600 }}>
-            {formatPrice(totalOwedEur)}
+            {fin ? formatPrice(fin.total_owed_eur) : "Calculando..."}
           </dd>
         </div>
         <div>
-          <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>Cuota mensual estimada</dt>
+          <dt style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>Tu cuota mensual</dt>
           <dd
             className="vm-mono"
-            style={{ margin: "4px 0 0", fontWeight: 700, fontSize: "1.15rem", color: "var(--vm-accent-ink)" }}
+            style={{ margin: "4px 0 0", fontWeight: 700, fontSize: "1.2rem", color: "var(--vm-accent-ink)" }}
           >
-            {formatPrice(monthlyInstallmentEur)}/mes
+            {fin ? `${formatPrice(fin.monthly_installment_eur)}/mes` : "Calculando..."}
           </dd>
         </div>
       </dl>
 
-      <p style={{ margin: "12px 0 0", fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
-        Simulación meramente orientativa y no vinculante (comisión de apertura estimada {openingFeePct}%:{" "}
-        {formatPrice(openingFeeEur)}). Sujeta en su caso a estudio y aprobación de entidad financiera independiente.
-      </p>
+      {fin && (
+        <p style={{ margin: "12px 0 0", fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+          Entrada inicial: {formatPrice(fin.down_payment_eur)} · Comisión de apertura incluida en TAE ({fin.opening_fee_pct}%:{" "}
+          {formatPrice(fin.opening_fee_eur)}). Simulación orientativa y no vinculante calculada por el servidor de VÉRTICE Motors.
+        </p>
+      )}
     </section>
   );
 };

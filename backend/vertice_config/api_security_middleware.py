@@ -1,0 +1,205 @@
+"""
+Cortafuegos perimetral de API, cifrado de carga útil extremo a extremo y firma de integridad HTTP.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from django.conf import settings
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+from vertice_config.crypto import (
+    EnvelopeSecurityError,
+    get_channel_aes_key,
+    perform_server_ecdh_handshake,
+    seal_api_envelope,
+    unseal_api_envelope,
+)
+
+FORBIDDEN_OBJECT_KEYS = {
+    "__proto__",
+    "prototype",
+    "constructor",
+    "__class__",
+    "__globals__",
+    "__subclasses__",
+    "__builtins__",
+}
+MAX_JSON_BODY_BYTES = 512 * 1024
+MAX_JSON_DEPTH = 12
+EXEMPT_FROM_MANDATORY_CHANNEL = {
+    "/api/v1/health/",
+    "/api/v1/health/ready/",
+    "/api/v1/security/channel/handshake/",
+    "/api/v1/auth/csrf/",
+}
+
+
+def _inspect_json_structure(node: Any, depth: int = 0) -> None:
+    if depth > MAX_JSON_DEPTH:
+        raise ValueError("Profundidad máxima de estructura JSON superada.")
+    if isinstance(node, dict):
+        for k, v in node.items():
+            key_str = str(k)
+            if key_str in FORBIDDEN_OBJECT_KEYS or "\x00" in key_str:
+                raise ValueError(f"Clave prohibida detectada: {key_str}")
+            _inspect_json_structure(v, depth + 1)
+    elif isinstance(node, list):
+        for item in node:
+            _inspect_json_structure(item, depth + 1)
+    elif isinstance(node, str) and "\x00" in node:
+        raise ValueError("Carácter nulo no permitido en cadenas de entrada.")
+
+
+class ApiPerimeterAndCryptoMiddleware:
+    """
+    Protege todas las rutas `/api/`:
+    1. Bloquea bytes nulos, contaminación de prototipos, anidamiento excesivo y cuerpos desmesurados.
+    2. Descifra peticiones selladas con AES-256-GCM y cifra respuestas cuando el cliente negocia canal seguro.
+    3. Permite exigir canal cifrado obligatorio mediante `API_REQUIRE_ENCRYPTED_CHANNEL=True`.
+    4. Añade resumen criptográfico `X-Vertice-Content-SHA256` a cada respuesta JSON de la API.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        path = request.path or ""
+        raw_qs = request.META.get("QUERY_STRING", "")
+
+        if "\x00" in path or "%00" in path.lower() or "\x00" in raw_qs or "%00" in raw_qs.lower():
+            return JsonResponse(
+                {
+                    "error": {
+                        "code": "malicious_payload_blocked",
+                        "message": "Secuencia de caracteres no permitida bloqueada por el cortafuegos de API.",
+                    }
+                },
+                status=400,
+            )
+
+        if not path.startswith("/api/"):
+            return self.get_response(request)
+
+        channel_id = str(request.headers.get("X-Vertice-Channel", "")).strip()
+        is_encrypted_req = str(request.headers.get("X-Vertice-Encrypted", "")).strip() == "1"
+        wants_encrypted_resp = str(request.headers.get("X-Vertice-Accept-Encrypted", "")).strip() == "1"
+
+        if getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False) and path not in EXEMPT_FROM_MANDATORY_CHANNEL:
+            if not channel_id:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "encrypted_channel_required",
+                            "message": "Esta API exige negociación previa de canal cifrado ECDH + AES-256-GCM.",
+                        }
+                    },
+                    status=426,
+                )
+            try:
+                get_channel_aes_key(channel_id)
+            except EnvelopeSecurityError as exc:
+                return JsonResponse(
+                    {"error": {"code": exc.code, "message": exc.message}},
+                    status=exc.status_code,
+                )
+
+        content_type = str(request.META.get("CONTENT_TYPE", "")).lower()
+        is_multipart = "multipart/form-data" in content_type
+
+        if not is_multipart and request.method in ("POST", "PUT", "PATCH"):
+            raw_body = request.body
+            if len(raw_body) > MAX_JSON_BODY_BYTES:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "payload_too_large",
+                            "message": "El tamaño de la petición supera el límite de seguridad permitido.",
+                        }
+                    },
+                    status=413,
+                )
+
+            if is_encrypted_req:
+                try:
+                    decrypted = unseal_api_envelope(
+                        channel_id=channel_id,
+                        method=request.method,
+                        path=path,
+                        raw_body=raw_body,
+                    )
+                    request._body = decrypted
+                except EnvelopeSecurityError as exc:
+                    return JsonResponse(
+                        {"error": {"code": exc.code, "message": exc.message}},
+                        status=exc.status_code,
+                    )
+
+            effective_body = request.body
+            if effective_body and "application/json" in content_type:
+                try:
+                    parsed = json.loads(effective_body.decode("utf-8"))
+                    _inspect_json_structure(parsed)
+                except ValueError as exc:
+                    return JsonResponse(
+                        {
+                            "error": {
+                                "code": "malicious_payload_blocked",
+                                "message": str(exc),
+                            }
+                        },
+                        status=400,
+                    )
+
+        response = self.get_response(request)
+
+        resp_ct = str(response.get("Content-Type", "")).lower()
+        if (
+            wants_encrypted_resp
+            and channel_id
+            and "application/json" in resp_ct
+            and response.status_code != 204
+            and getattr(response, "content", b"")
+        ):
+            try:
+                sealed = seal_api_envelope(
+                    channel_id=channel_id,
+                    status_code=response.status_code,
+                    path=path,
+                    plaintext_bytes=response.content,
+                )
+                response.content = sealed
+                response["Content-Length"] = str(len(sealed))
+                response["X-Vertice-Encrypted"] = "1"
+            except EnvelopeSecurityError:
+                pass
+
+        if getattr(response, "content", b"") and "application/json" in resp_ct:
+            response["X-Vertice-Content-SHA256"] = hashlib.sha256(response.content).hexdigest()
+
+        return response
+
+
+@csrf_exempt
+def channel_handshake_view(request):
+    """Negociación efímera ECDH P-256 para establecer canal simétrico AES-256-GCM en memoria."""
+    if request.method != "POST":
+        return JsonResponse(
+            {"error": {"code": "method_not_allowed", "message": "Método no permitido."}},
+            status=405,
+        )
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+        pub_b64 = str(body.get("clientPublicKeySpkiB64", ""))
+        result = perform_server_ecdh_handshake(pub_b64)
+        return JsonResponse(result, status=200)
+    except EnvelopeSecurityError as exc:
+        return JsonResponse({"error": {"code": exc.code, "message": exc.message}}, status=exc.status_code)
+    except Exception:  # noqa: BLE001
+        return JsonResponse(
+            {"error": {"code": "invalid_handshake", "message": "Petición de negociación inválida."}},
+            status=400,
+        )

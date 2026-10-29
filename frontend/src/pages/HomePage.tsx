@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, ChevronDown, Search } from "lucide-react";
+import { ArrowRight, Calculator, Calendar, CheckCircle2, ChevronDown, Search, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
@@ -181,6 +181,32 @@ export const HomePage: React.FC = () => {
                     </div>
                   </form>
                 )}
+
+                {isFeatureEnabled("catalog_public") && (
+                  <div
+                    aria-label="Accesos directos populares"
+                    style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "14px" }}
+                  >
+                    <Link to="/catalogo?category=coches" className="vm-quick-chip">
+                      Ver coches
+                    </Link>
+                    <Link to="/catalogo?category=motos" className="vm-quick-chip">
+                      Ver motos
+                    </Link>
+                    <Link to="/catalogo?max_price=40000" className="vm-quick-chip">
+                      Hasta 40.000 €
+                    </Link>
+                    <Link to="/catalogo?transmission=automatico" className="vm-quick-chip">
+                      Cambio automático
+                    </Link>
+                    <Link to="/concesionarios" className="vm-quick-chip">
+                      Concesionarios oficiales
+                    </Link>
+                    <Link to="/ayuda" className="vm-quick-chip">
+                      ¿Cómo funciona? Guía fácil
+                    </Link>
+                  </div>
+                )}
               </div>
 
               <div
@@ -197,6 +223,55 @@ export const HomePage: React.FC = () => {
                   alt="Vehículo destacado en el showroom de VÉRTICE Motors"
                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                 />
+              </div>
+            </div>
+
+            <div className="vm-container" style={{ marginTop: "var(--vm-space-6)" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                  gap: "14px",
+                  paddingTop: "var(--vm-space-5)",
+                  borderTop: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                  <ShieldCheck size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Anuncios revisados</div>
+                    <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+                      Datos claros y fotografías verificadas antes de publicarse.
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                  <Calculator size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Precio llave en mano</div>
+                    <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+                      Impuestos autonómicos, tasa DGT y cuota mensual calculados al instante.
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                  <Calendar size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Visita o videollamada</div>
+                    <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+                      Reserva día y hora para ver o probar el vehículo cómodamente.
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                  <CheckCircle2 size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Fácil para cualquiera</div>
+                    <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
+                      Sin tecnicismos, con comunicación cifrada y guía paso a paso.
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </section>

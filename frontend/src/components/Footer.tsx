@@ -58,8 +58,18 @@ export const Footer: React.FC = () => {
               </Link>
             </li>
             <li>
+              <Link to="/concesionarios" style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
+                Concesionarios verificados
+              </Link>
+            </li>
+            <li>
               <Link to="/mi-cuenta" style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
                 Área de clientes y vendedores
+              </Link>
+            </li>
+            <li>
+              <Link to="/ayuda" style={{ color: "var(--vm-accent-ink)", fontSize: "0.9375rem", fontWeight: 600 }}>
+                Guía práctica de uso (paso a paso)
               </Link>
             </li>
           </ul>

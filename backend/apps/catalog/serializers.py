@@ -15,7 +15,7 @@ from apps.catalog.models import (
     VehicleModel,
     ViewingAppointment,
 )
-from apps.catalog.services import validate_dynamic_attributes_for_category
+from apps.catalog.services import get_allowed_listing_actions, validate_dynamic_attributes_for_category
 from apps.platform_config.services import get_published_section
 
 
@@ -115,6 +115,8 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
     brand_slug = serializers.CharField(source="brand.slug", read_only=True)
     primary_image = serializers.SerializerMethodField()
     is_favorited = serializers.SerializerMethodField()
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    allowed_actions = serializers.SerializerMethodField()
 
     class Meta:
         model = VehicleListing
@@ -140,6 +142,8 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "primary_image",
             "is_featured",
             "status",
+            "status_label",
+            "allowed_actions",
             "is_favorited",
             "published_at",
         ]
@@ -153,6 +157,11 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
     def get_is_favorited(self, obj: VehicleListing) -> bool:
         fav_ids: set[int] = self.context.get("favorited_ids", set())
         return obj.pk in fav_ids
+
+    def get_allowed_actions(self, obj: VehicleListing) -> list[str]:
+        req = self.context.get("request")
+        actor = req.user if req is not None else None
+        return get_allowed_listing_actions(obj, actor)
 
 
 class VehicleListingDetailSerializer(VehicleListingListSerializer):

@@ -235,6 +235,8 @@ export interface VehicleListing {
   price_history?: ListingPriceHistoryItem[];
   is_featured: boolean;
   status: string;
+  status_label?: string;
+  allowed_actions?: string[];
   is_favorited: boolean;
   is_owner?: boolean;
   moderation_notes?: string;
@@ -298,3 +300,44 @@ export interface PublicPageData {
   is_indexable: boolean;
   updated_at: string;
 }
+
+export interface ServerVehicleQuoteResponse {
+  regions_available: string[];
+  terms_available_months: number[];
+  transfer: {
+    price_eur: number;
+    region: string;
+    sale_mode: "private" | "dealer";
+    itp_rate_pct: number;
+    estimated_tax_base_eur: number;
+    itp_tax_eur: number;
+    dgt_fee_eur: number;
+    total_acquisition_eur: number;
+  };
+  financing: {
+    price_eur: number;
+    down_payment_pct: number;
+    down_payment_eur: number;
+    principal_eur: number;
+    months: number;
+    tin_pct: number;
+    tae_pct: number;
+    opening_fee_pct: number;
+    opening_fee_eur: number;
+    monthly_installment_eur: number;
+    total_interest_eur: number;
+    total_owed_eur: number;
+  };
+}
+
+export interface ServerComparisonResponse {
+  vehicles: VehicleListing[];
+  highlights: {
+    best_price_public_id: string | null;
+    lowest_mileage_public_id: string | null;
+    highest_power_public_id: string | null;
+    newest_year_public_id: string | null;
+    price_per_cv_eur: Record<string, number>;
+  };
+}
+

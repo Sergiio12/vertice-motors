@@ -813,64 +813,91 @@ export const AccountPortalPage: React.FC = () => {
                     gap: "16px",
                   }}
                 >
-                  <div>
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "6px" }}>
-                      <span className="vm-badge">{item.status}</span>
-                      <span className="vm-mono" style={{ fontWeight: 700, color: "var(--vm-accent-ink)" }}>
-                        {formatPrice(item.price_eur)}
-                      </span>
-                    </div>
-                    <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{item.title}</h3>
-                    {item.moderation_notes && (
-                      <p style={{ fontSize: "0.875rem", color: "var(--vm-status-warning)", marginTop: "6px", marginBottom: 0 }}>
-                        Observación de moderación: {item.moderation_notes}
-                      </p>
-                    )}
+                <div>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "6px" }}>
+                    <span className="vm-badge">
+                      {item.status_label ??
+                        (
+                          {
+                            draft: "Borrador",
+                            pending_moderation: "En revisión",
+                            published: "Publicado",
+                            paused: "Pausado",
+                            sold: "Vendido",
+                            rejected: "Requiere corrección",
+                            withdrawn: "Retirado",
+                          } as Record<string, string>
+                        )[item.status] ??
+                        item.status}
+                    </span>
+                    <span className="vm-mono" style={{ fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                      {formatPrice(item.price_eur)}
+                    </span>
                   </div>
+                  <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{item.title}</h3>
+                  {item.moderation_notes && (
+                    <p style={{ fontSize: "0.875rem", color: "var(--vm-status-warning)", marginTop: "6px", marginBottom: 0 }}>
+                      Observación de moderación: {item.moderation_notes}
+                    </p>
+                  )}
+                </div>
 
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                    <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
-                      <Upload size={15} aria-hidden="true" />
-                      <span>Subir foto</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        style={{ display: "none" }}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void handleUploadImage(item.public_id, file);
-                        }}
-                      />
-                    </label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
+                    <Upload size={15} aria-hidden="true" />
+                    <span>Subir foto</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleUploadImage(item.public_id, file);
+                      }}
+                    />
+                  </label>
 
-                    {["draft", "rejected", "paused"].includes(item.status) && (
-                      <button
-                        type="button"
-                        onClick={() => void handleTransition(item.public_id, "submit")}
-                        className="vm-btn vm-btn-primary vm-btn-sm"
-                      >
-                        Enviar a publicación
-                      </button>
-                    )}
-                    {item.status === "published" && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleTransition(item.public_id, "pause")}
-                          className="vm-btn vm-btn-secondary vm-btn-sm"
-                        >
-                          Pausar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleTransition(item.public_id, "mark_sold")}
-                          className="vm-btn vm-btn-secondary vm-btn-sm"
-                        >
-                          Marcar vendido
-                        </button>
-                      </>
-                    )}
-                    {item.status !== "withdrawn" && item.status !== "sold" && (
+                  {(item.allowed_actions
+                    ? item.allowed_actions.includes("submit") || item.allowed_actions.includes("resume")
+                    : ["draft", "rejected", "paused"].includes(item.status)) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleTransition(
+                          item.public_id,
+                          item.allowed_actions?.includes("resume") ? "resume" : "submit"
+                        )
+                      }
+                      className="vm-btn vm-btn-primary vm-btn-sm"
+                    >
+                      {item.status === "paused" ? "Reactivar anuncio" : "Enviar a publicación"}
+                    </button>
+                  )}
+                  {(item.allowed_actions
+                    ? item.allowed_actions.includes("pause")
+                    : item.status === "published") && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTransition(item.public_id, "pause")}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Pausar
+                    </button>
+                  )}
+                  {(item.allowed_actions
+                    ? item.allowed_actions.includes("mark_sold")
+                    : item.status === "published") && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTransition(item.public_id, "mark_sold")}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Marcar vendido
+                    </button>
+                  )}
+                  {(item.allowed_actions
+                    ? item.allowed_actions.includes("withdraw")
+                    : item.status !== "withdrawn" && item.status !== "sold") && (
                       <button
                         type="button"
                         onClick={() => void handleTransition(item.public_id, "withdraw")}

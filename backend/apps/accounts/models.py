@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.accounts.permissions_catalog import ALL_PERMISSIONS, DEFAULT_ROLE_DEFINITIONS
+from vertice_config.crypto import EncryptedTextField
 
 
 class RoleDefinition(models.Model):
@@ -70,7 +71,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
     email = models.EmailField(unique=True, db_index=True)
     full_name = models.CharField(max_length=140)
-    phone = models.CharField(max_length=32, blank=True, default="")
+    phone = EncryptedTextField(blank=True, default="", crypto_context="user_phone")
     city = models.CharField(max_length=80, blank=True, default="")
     seller_type = models.CharField(max_length=24, choices=SELLER_TYPE_CHOICES, default="private")
     company_name = models.CharField(max_length=140, blank=True, default="")
@@ -87,9 +88,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
 
-    # MFA TOTP (obligatorio para roles con requires_mfa=True)
+    # MFA TOTP (obligatorio para roles con requires_mfa=True) — cifrado en reposo AES-256-GCM
     mfa_enabled = models.BooleanField(default=False)
-    mfa_secret = models.CharField(max_length=64, blank=True, default="")
+    mfa_secret = EncryptedTextField(blank=True, default="", crypto_context="user_mfa_secret")
 
     marketing_opt_in = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -104,6 +105,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         ordering = ["-created_at"]
 
     def save(self, *args, **kwargs):
+        if self.full_name:
+            self.full_name = self.full_name.strip()
         if self.seller_type == "dealer" and not self.dealer_slug:
             base = slugify(self.company_name or self.full_name) or "concesionario"
             candidate = base[:140]

@@ -65,6 +65,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     """Restringe estrictamente los campos editables por el titular de la cuenta."""
 
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+
     FORBIDDEN_SELF_FIELDS = {
         "role_slug",
         "is_staff",

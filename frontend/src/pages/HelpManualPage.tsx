@@ -1,0 +1,379 @@
+import React, { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Bell,
+  Calculator,
+  Calendar,
+  Car,
+  CheckCircle2,
+  Lock,
+  Scale,
+  Search,
+  Settings,
+  ShieldCheck,
+  Tag,
+} from "lucide-react";
+
+interface ManualTopic {
+  id: string;
+  category: "comprar" | "vender" | "citas" | "finanzas" | "seguridad" | "gestion";
+  categoryLabel: string;
+  title: string;
+  summary: string;
+  steps: string[];
+  ctaLabel: string;
+  ctaHref: string;
+  icon: React.ReactNode;
+}
+
+const MANUAL_TOPICS: ManualTopic[] = [
+  {
+    id: "buscar-filtrar",
+    category: "comprar",
+    categoryLabel: "Comprar",
+    title: "Cómo buscar y filtrar el coche o la moto ideal",
+    summary:
+      "Encuentra en pocos segundos los vehículos que encajan con tu presupuesto, tu ciudad y el tipo de motor que prefieres.",
+    steps: [
+      "Entra en «Catálogo» desde el menú superior o usa el buscador rápido de la portada.",
+      "Elige si buscas Coches o Motos, selecciona una marca o escribe directamente un modelo o ciudad (por ejemplo: «Madrid» o «Híbrido»).",
+      "Ajusta el precio máximo, el año mínimo o el tipo de cambio (Automático o Manual) y pulsa «Aplicar filtros».",
+      "Ordena los resultados por menor precio, menor kilometraje o anuncios más recientes con el selector superior.",
+    ],
+    ctaLabel: "Ir al catálogo de vehículos",
+    ctaHref: "/catalogo",
+    icon: <Car size={20} aria-hidden="true" />,
+  },
+  {
+    id: "comparar-vehiculos",
+    category: "comprar",
+    categoryLabel: "Comprar",
+    title: "Cómo comparar hasta 3 vehículos lado a lado",
+    summary:
+      "Si dudas entre varias opciones, ponlas frente a frente y deja que la plataforma te señale cuál destaca en cada apartado.",
+    steps: [
+      "En cualquier tarjeta del catálogo o dentro de la ficha de un vehículo, pulsa el botón «Comparar».",
+      "Verás aparecer en la barra superior un contador con tus vehículos seleccionados (hasta un máximo de 3).",
+      "Pulsa «Comparar» arriba para abrir la tabla visual: el sistema marca automáticamente el mejor precio, el menor kilometraje, el más reciente y el más potente.",
+    ],
+    ctaLabel: "Abrir el comparador",
+    ctaHref: "/comparar",
+    icon: <Scale size={20} aria-hidden="true" />,
+  },
+  {
+    id: "reservar-cita",
+    category: "citas",
+    categoryLabel: "Citas y mensajes",
+    title: "Cómo reservar una visita o prueba en persona o por videollamada",
+    summary:
+      "Habla directamente con el anunciante o solicita día y hora para ver el vehículo sin llamadas invasivas.",
+    steps: [
+      "Abre la ficha del vehículo que te interese pulsando sobre su fotografía o título.",
+      "Para escribir una consulta, rellena tu nombre, correo y pregunta en el recuadro de contacto derecho y pulsa «Enviar consulta».",
+      "Si prefieres verlo, pulsa «Reservar cita o prueba», elige entre visita en exposición, prueba en carretera o videollamada en directo, selecciona fecha y hora y confirma.",
+      "Recibirás un aviso en tu cuenta en cuanto el vendedor confirme la cita.",
+    ],
+    ctaLabel: "Ver concesionarios verificados",
+    ctaHref: "/concesionarios",
+    icon: <Calendar size={20} aria-hidden="true" />,
+  },
+  {
+    id: "impuestos-cuotas",
+    category: "finanzas",
+    categoryLabel: "Gastos y cuotas",
+    title: "Cómo funcionan los gastos de cambio de nombre y la cuota mensual",
+    summary:
+      "Conoce el precio real llave en mano antes de desplazarte: todos los cálculos se realizan de forma exacta en nuestro servidor.",
+    steps: [
+      "Dentro de la ficha de cualquier vehículo encontrarás dos recuadros informativos debajo de la descripción.",
+      "En «Simulador orientativo de financiación», elige qué porcentaje de entrada quieres dar y en cuántos meses quieres pagarlo para ver al instante tu cuota mensual y la TAE real.",
+      "En «Gastos de cambio de nombre e impuestos», selecciona tu comunidad autónoma y si compras a particular o profesional para conocer el impuesto autonómico y la tasa de Tráfico (DGT).",
+    ],
+    ctaLabel: "Explorar vehículos disponibles",
+    ctaHref: "/catalogo",
+    icon: <Calculator size={20} aria-hidden="true" />,
+  },
+  {
+    id: "publicar-vender",
+    category: "vender",
+    categoryLabel: "Vender",
+    title: "Cómo publicar y vender tu vehículo paso a paso",
+    summary:
+      "Publica tu coche o motocicleta como particular o profesional con fotografías limpias y gestión sencilla de interesados.",
+    steps: [
+      "Pulsa «Acceder» arriba a la derecha, elige «Crear cuenta», selecciona el perfil «Quiero vender vehículos» y completa tus datos básicos.",
+      "Dentro de «Mi cuenta», pulsa «Nuevo anuncio», indica marca, modelo, año, kilómetros, precio y una descripción clara del estado y mantenimiento.",
+      "Sube las fotografías de tu vehículo (la plataforma limpia automáticamente datos ocultos de ubicación de tu cámara para proteger tu privacidad).",
+      "Pulsa «Enviar a revisión» para que el equipo verifique el anuncio y quede visible públicamente. Desde esa misma pantalla podrás pausarlo o marcarlo como vendido cuando cierres el trato.",
+    ],
+    ctaLabel: "Publicar o gestionar mis anuncios",
+    ctaHref: "/mi-cuenta?tab=listings",
+    icon: <Tag size={20} aria-hidden="true" />,
+  },
+  {
+    id: "favoritos-alertas",
+    category: "comprar",
+    categoryLabel: "Comprar",
+    title: "Cómo guardar favoritos y recibir avisos si baja el precio",
+    summary:
+      "No pierdas de vista ninguna oportunidad: guarda tus candidatos o pide que te avisemos cuando entre un modelo nuevo.",
+    steps: [
+      "Pulsa el icono del corazón en cualquier anuncio para guardarlo en tu lista privada de favoritos.",
+      "Si el vendedor rebaja el precio de un vehículo que tienes en favoritos, recibirás un aviso automático en la campana superior.",
+      "En el catálogo también puedes pulsar «Guardar búsqueda» para que te avisemos en cuanto se publique un vehículo que coincida con lo que buscas.",
+    ],
+    ctaLabel: "Ver mis favoritos y avisos",
+    ctaHref: "/mi-cuenta?tab=favorites",
+    icon: <Bell size={20} aria-hidden="true" />,
+  },
+  {
+    id: "privacidad-seguridad",
+    category: "seguridad",
+    categoryLabel: "Mi cuenta y seguridad",
+    title: "Cómo protegemos tu cuenta, tus mensajes y tus datos personales",
+    summary:
+      "Toda la comunicación viaja cifrada y tienes control total sobre tus dispositivos abiertos y tus datos personales.",
+    steps: [
+      "Tus mensajes, teléfonos y datos sensibles viajan protegidos mediante canal cifrado extremo a extremo y se guardan cifrados en base de datos.",
+      "En «Mi cuenta → Perfil y sesiones» puedes ver desde qué ordenadores o móviles tienes sesión abierta y cerrarlos con un solo clic.",
+      "Desde esa misma pestaña puedes descargar una copia completa de tus datos (derecho RGPD) o dar de baja tu cuenta cuando quieras.",
+      "Si detectas cualquier anuncio sospechoso, pulsa «Reportar incidencia en anuncio» dentro de su ficha para que moderación lo revise de inmediato.",
+    ],
+    ctaLabel: "Revisar seguridad de mi cuenta",
+    ctaHref: "/mi-cuenta?tab=security",
+    icon: <Lock size={20} aria-hidden="true" />,
+  },
+  {
+    id: "administracion-sin-codigo",
+    category: "gestion",
+    categoryLabel: "Gestión de tienda",
+    title: "Cómo personalizar la tienda desde Administración sin saber informática",
+    summary:
+      "Los responsables del negocio pueden cambiar textos, colores, logotipo, impuestos o secciones visuales mediante formularios guiados.",
+    steps: [
+      "Accede con tu cuenta de administrador y verificación en dos pasos al botón «Administración» de la cabecera.",
+      "Modifica cualquier texto, color, enlace o regla con selectores visuales en español claro y pulsa «Guardar borrador».",
+      "Pulsa «Previsualizar en tienda» para comprobar exactamente cómo lo verán los clientes antes de hacerlo público.",
+      "Cuando estés conforme, pulsa «Publicar versión». Si alguna vez deseas volver atrás, puedes restaurar cualquier versión anterior con un clic.",
+    ],
+    ctaLabel: "Ir al centro de administración",
+    ctaHref: "/panel-admin",
+    icon: <Settings size={20} aria-hidden="true" />,
+  },
+];
+
+const CATEGORY_FILTERS: { id: string; label: string }[] = [
+  { id: "todos", label: "Todas las guías" },
+  { id: "comprar", label: "Comprar" },
+  { id: "vender", label: "Vender" },
+  { id: "citas", label: "Citas y mensajes" },
+  { id: "finanzas", label: "Gastos y cuotas" },
+  { id: "seguridad", label: "Mi cuenta y seguridad" },
+  { id: "gestion", label: "Gestión de tienda" },
+];
+
+export const HelpManualPage: React.FC = () => {
+  const [query, setQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("todos");
+
+  const filteredTopics = useMemo(() => {
+    const cleanQ = query.trim().toLowerCase();
+    return MANUAL_TOPICS.filter((topic) => {
+      if (selectedCategory !== "todos" && topic.category !== selectedCategory) {
+        return false;
+      }
+      if (!cleanQ) return true;
+      const haystack = `${topic.title} ${topic.summary} ${topic.steps.join(" ")}`.toLowerCase();
+      return haystack.includes(cleanQ);
+    });
+  }, [query, selectedCategory]);
+
+  return (
+    <div className="vm-container" style={{ paddingBlock: "var(--vm-space-6) var(--vm-space-8)" }}>
+      <section
+        className="vm-panel"
+        style={{
+          padding: "var(--vm-space-6)",
+          marginBottom: "var(--vm-space-6)",
+          borderLeft: "4px solid var(--vm-brand-accent)",
+        }}
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "20px", alignItems: "center" }}>
+          <div>
+            <h1 style={{ marginBottom: "10px" }}>Guía práctica de uso paso a paso</h1>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "1.05rem", marginBottom: 0 }}>
+              Aprende en un minuto cómo buscar vehículos, calcular gastos reales, reservar una prueba o vender tu coche o moto sin tecnicismos.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+            <Link to="/catalogo" className="vm-btn vm-btn-primary">
+              Ver vehículos en venta
+            </Link>
+            <Link to="/acceso" className="vm-btn vm-btn-secondary">
+              Crear cuenta o entrar
+            </Link>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gap: "16px",
+            marginTop: "24px",
+            alignItems: "end",
+          }}
+        >
+          <div className="vm-field">
+            <label htmlFor="manual-search" className="vm-label">
+              Buscar una duda o función
+            </label>
+            <div style={{ position: "relative" }}>
+              <input
+                id="manual-search"
+                type="search"
+                className="vm-input"
+                placeholder="Ej. cita, impuestos, vender, comparar, contraseña..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Filtrar guía por tema"
+            style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
+          >
+            {CATEGORY_FILTERS.map((cat) => {
+              const active = selectedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  aria-pressed={active}
+                  className={`vm-btn vm-btn-sm ${active ? "vm-btn-primary" : "vm-btn-ghost"}`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {filteredTopics.length === 0 ? (
+        <div className="vm-panel" style={{ textAlign: "center", paddingBlock: "var(--vm-space-6)" }}>
+          <Search size={28} aria-hidden="true" style={{ marginBottom: "8px", opacity: 0.7 }} />
+          <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>No hemos encontrado ese término exacto</h2>
+          <p style={{ color: "var(--vm-text-secondary)", marginInline: "auto" }}>
+            Prueba con palabras sencillas como «comprar», «vender», «cita», «cuota» o muestra todas las guías disponibles.
+          </p>
+          <button
+            type="button"
+            className="vm-btn vm-btn-secondary"
+            onClick={() => {
+              setQuery("");
+              setSelectedCategory("todos");
+            }}
+          >
+            Ver todas las explicaciones
+          </button>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+            gap: "20px",
+          }}
+        >
+          {filteredTopics.map((topic) => (
+            <article
+              key={topic.id}
+              className="vm-panel"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: "16px",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                    marginBottom: "12px",
+                  }}
+                >
+                  <span className="vm-badge vm-badge-accent">{topic.categoryLabel}</span>
+                  <span style={{ color: "var(--vm-accent-ink)" }}>{topic.icon}</span>
+                </div>
+
+                <h2 style={{ marginTop: 0, fontSize: "1.25rem", marginBottom: "8px" }}>{topic.title}</h2>
+                <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>{topic.summary}</p>
+
+                <ol
+                  style={{
+                    margin: 0,
+                    paddingLeft: "20px",
+                    display: "grid",
+                    gap: "10px",
+                    color: "var(--vm-text-primary)",
+                    fontSize: "0.925rem",
+                  }}
+                >
+                  {topic.steps.map((step, idx) => (
+                    <li key={idx} style={{ paddingLeft: "4px" }}>
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div style={{ paddingTop: "12px", borderTop: "1px solid var(--vm-border-subtle)" }}>
+                <Link to={topic.ctaHref} className="vm-btn vm-btn-secondary vm-btn-sm" style={{ width: "100%" }}>
+                  {topic.ctaLabel}
+                </Link>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <section
+        className="vm-panel"
+        style={{
+          marginTop: "var(--vm-space-6)",
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+          gap: "16px",
+          alignItems: "center",
+        }}
+      >
+        <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+          <ShieldCheck size={24} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+          <div>
+            <h3 style={{ fontSize: "1.05rem", marginBottom: "4px" }}>Sin letra pequeña ni riesgos ocultos</h3>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.875rem", marginBottom: 0 }}>
+              Todos los cálculos de impuestos, cuotas y comparativas se ejecutan íntegramente en servidor verificado.
+            </p>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+          <CheckCircle2 size={24} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+          <div>
+            <h3 style={{ fontSize: "1.05rem", marginBottom: "4px" }}>¿Necesitas atención personalizada?</h3>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.875rem", marginBottom: 0 }}>
+              Consulta también nuestras páginas informativas en el pie de página o escribe directamente desde cualquier anuncio.
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

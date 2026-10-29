@@ -91,6 +91,7 @@ npx impeccable detect src
 ## 6. Índice de documentación entregable al cliente
 
 - [`AGENTS.md`](AGENTS.md) / [`CLAUDE.md`](CLAUDE.md) — Reglas operativas, enrutado de diseño (`Design routing`) e inspiración visual (`Inspiration`).
+- [`docs/manual-funcional-usuario.md`](docs/manual-funcional-usuario.md) — **Manual Funcional Completo de Usuario** en lenguaje llano y sin tecnicismos (complementado con la guía interactiva `/ayuda` dentro de la web).
 - [`PRODUCT.md`](PRODUCT.md) / [`DESIGN.md`](DESIGN.md) — Definición de producto y sistema de tokens de diseño verificados.
 - [`docs/auditoria-inicial.md`](docs/auditoria-inicial.md) — Auditoría inicial del repositorio, entorno y selección crítica de herramientas.
 - [`docs/arquitectura.md`](docs/arquitectura.md) — Arquitectura modular de dominio, extensibilidad del catálogo y motor de configurabilidad.

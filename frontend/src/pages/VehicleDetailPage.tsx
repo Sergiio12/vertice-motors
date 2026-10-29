@@ -329,8 +329,22 @@ export const VehicleDetailPage: React.FC = () => {
                 ["Año de matriculación", String(vehicle.year)],
                 ["Kilometraje", formatMileage(vehicle.mileage_km)],
                 ["Potencia", `${vehicle.power_cv} ${powerUnit}`],
-                ["Combustible", vehicle.fuel_type],
-                ["Transmisión", vehicle.transmission],
+                [
+                  "Combustible",
+                  ({
+                    gasolina: "Gasolina",
+                    diesel: "Diésel",
+                    hibrido: "Híbrido",
+                    electrico: "100 % Eléctrico",
+                  } as Record<string, string>)[vehicle.fuel_type] ?? vehicle.fuel_type,
+                ],
+                [
+                  "Cambio",
+                  ({
+                    automatico: "Automático",
+                    manual: "Manual",
+                  } as Record<string, string>)[vehicle.transmission] ?? vehicle.transmission,
+                ],
                 ["Color exterior", vehicle.color || "Consultar"],
                 ...categoryAttrs
                   .filter((a) => vehicle.dynamic_attributes?.[a.key] !== undefined)
@@ -394,9 +408,10 @@ export const VehicleDetailPage: React.FC = () => {
             </section>
           )}
 
-          <FinancingSimulator priceEur={vehicle.price_eur} />
+          <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
 
           <TransferCostCalculator
+            slug={vehicle.slug}
             priceEur={vehicle.price_eur}
             sellerType={vehicle.seller?.seller_type}
             defaultRegion={vehicle.province}

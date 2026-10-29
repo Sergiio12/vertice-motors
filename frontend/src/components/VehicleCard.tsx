@@ -17,6 +17,11 @@ const FUEL_LABELS: Record<string, string> = {
   electrico: "Eléctrico",
 };
 
+const TRANSMISSION_LABELS: Record<string, string> = {
+  automatico: "Automático",
+  manual: "Manual",
+};
+
 export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavorite }) => {
   const { formatPrice, formatMileage, isFeatureEnabled, config } = usePlatform();
   const { toggleCompare, isCompared } = useCompare();
@@ -24,17 +29,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
   const selectedForCompare = isCompared(vehicle.public_id);
 
   return (
-    <article
-      style={{
-        backgroundColor: "var(--vm-bg-surface)",
-        border: "1px solid var(--vm-border-subtle)",
-        borderRadius: "var(--vm-radius-lg)",
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-      }}
-    >
+    <article className="vm-card-commercial">
       <div>
         <div style={{ position: "relative", aspectRatio: "16 / 10", backgroundColor: "var(--vm-bg-elevated)" }}>
           <Link to={`/vehiculo/${vehicle.slug}`} aria-label={`Ver ficha de ${vehicle.title}`}>
@@ -91,7 +86,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
             className="vm-mono"
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
+              gridTemplateColumns: "repeat(2, 1fr)",
               gap: "8px",
               margin: "12px 0",
               padding: "10px 0",
@@ -114,6 +109,10 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
             <div>
               <dt style={{ position: "absolute", left: "-9999px" }}>Combustible</dt>
               <dd style={{ margin: 0 }}>{FUEL_LABELS[vehicle.fuel_type] ?? vehicle.fuel_type}</dd>
+            </div>
+            <div>
+              <dt style={{ position: "absolute", left: "-9999px" }}>Cambio</dt>
+              <dd style={{ margin: 0 }}>{TRANSMISSION_LABELS[vehicle.transmission] ?? vehicle.transmission}</dd>
             </div>
           </dl>
 

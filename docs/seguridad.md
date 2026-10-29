@@ -50,3 +50,16 @@ El panel administrativo ofrece control amplio sin permitir autoboicot de segurid
   - Los endpoints mutadores sensibles aceptan la cabecera `X-Idempotency-Key`, garantizando ejecución exacta una sola vez ante reintentos de red y rechazando con `HTTP 409 Conflict` cualquier intento de reutilizar una clave con un cuerpo distinto.
 - **Confianza y Seguridad (Trust & Safety)**:
   - El canal antifraude (`POST /api/v1/catalog/listings/<slug>/report/`) bloquea reportes duplicados del mismo usuario y retira automáticamente del catálogo público cualquier vehículo que alcance `auto_quarantine_reports_threshold` reportes abiertos, devolviéndolo a `pending_moderation` hasta revisión humana.
+
+## 6. Cifrado Criptográfico en Reposo, Canal E2E de API y Cero Lógica en Frontend
+
+- **Cifrado autenticado en base de datos (`AES-256-GCM` + `HKDF-SHA256`)**:
+  - `vertice_config/crypto.py` implementa `EncryptedTextField` con claves derivadas por contexto criptográfico (`HKDF-SHA256`) a partir de `DJANGO_FIELD_ENCRYPTION_KEY` y cifrado autenticado `AES-256-GCM` (`enc:v1:...` con IV aleatorio de 96 bits y AAD vinculada al campo).
+  - Secretos TOTP (`User.mfa_secret`), teléfonos (`User.phone`, `sender_phone`, `requester_phone`) y comunicaciones privadas (`SellerContactRequest.message`/`reply_message`, `ViewingAppointment.notes`/`seller_response`) jamás se almacenan en texto plano en SQLite o PostgreSQL.
+- **Canal cifrado extremo a extremo en capa de aplicación (`ECDH P-256 + HKDF-SHA256 + AES-256-GCM`)**:
+  - El cliente Web Crypto (`frontend/src/api/client.ts`) negocia claves efímeras con `/api/v1/security/channel/handshake/`, deriva en memoria volátil una clave simétrica `AES-256-GCM` y sella las cargas JSON salientes (`X-Vertice-Encrypted: 1`, `X-Vertice-Channel`) vinculando método HTTP, ruta, marca temporal y `nonce` criptográfico de un solo uso como `AAD`.
+  - El servidor verifica la ventana temporal (`<= 120 s`), bloquea cualquier repetición de paquete (`401 replay_detected`), cifra las respuestas JSON cuando el cliente envía `X-Vertice-Accept-Encrypted: 1` y firma la integridad con `X-Vertice-Content-SHA256`. Con `API_REQUIRE_ENCRYPTED_CHANNEL=True` (predeterminado en `.env.production.example`), toda petición sin canal negociado se rechaza con `HTTP 426 Upgrade Required`.
+- **Cortafuegos perimetral de API y 100 % de operaciones en Backend**:
+  - `ApiPerimeterAndCryptoMiddleware` inspecciona cada petición `/api/` bloqueando bytes nulos (`\x00` / `%00`), claves de contaminación de prototipos o introspección (`__proto__`, `constructor`, `__globals__`, `__subclasses__`), anidamiento JSON abusivo (`> 12` niveles) y cuerpos desmesurados (`> 512 KB`).
+  - Ningún cálculo financiero, tributario, comparativo ni de autorización se ejecuta en el navegador: el backend calcula con precisión `Decimal` y solver exacto Newton-Raphson el ITP autonómico, la tasa DGT, la cuota mensual y la TAE oficial (`POST /api/v1/catalog/listings/<slug>/quote/`), la matriz comparativa (`POST /api/v1/catalog/compare/`) y la máquina de estados `allowed_actions` por anuncio.
+

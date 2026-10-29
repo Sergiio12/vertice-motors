@@ -37,10 +37,47 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
   it("muestra calculadora regional de transferencia (ITP + tasa DGT) e historial de precios en la ficha de vehículo", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.includes("/api/v1/auth/me/")) {
           return new Response(JSON.stringify({ authenticated: false, csrfToken: "csrf-1" }), { status: 200 });
+        }
+        if (url.includes("/api/v1/catalog/listings/porsche-911-gts/quote/")) {
+          const parsedBody = JSON.parse(String(init?.body ?? "{}")) as { region?: string };
+          const reg = parsedBody.region ?? "Madrid";
+          const rate = reg === "Extremadura" ? 6 : 4;
+          const itp = reg === "Extremadura" ? 4800 : 3200;
+          return new Response(
+            JSON.stringify({
+              regions_available: ["Madrid", "Extremadura"],
+              terms_available_months: [36, 48, 60],
+              transfer: {
+                price_eur: 100000,
+                region: reg,
+                sale_mode: "private",
+                itp_rate_pct: rate,
+                estimated_tax_base_eur: 80000,
+                itp_tax_eur: itp,
+                dgt_fee_eur: 55,
+                total_acquisition_eur: 100000 + itp + 55,
+              },
+              financing: {
+                price_eur: 100000,
+                down_payment_pct: 20,
+                down_payment_eur: 20000,
+                principal_eur: 80000,
+                months: 60,
+                tin_pct: 6.45,
+                tae_pct: 7.21,
+                opening_fee_pct: 1.5,
+                opening_fee_eur: 1200,
+                monthly_installment_eur: 1564,
+                total_interest_eur: 13840,
+                total_owed_eur: 95040,
+              },
+            }),
+            { status: 200 }
+          );
         }
         if (url.includes("/api/v1/catalog/listings/porsche-911-gts/")) {
           return new Response(
@@ -94,10 +131,14 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
 
     expect(screen.getByText(/Evolución verificada de precio/i)).toBeInTheDocument();
 
-    expect(screen.getByText(/ITP estimado \(4%\)/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/ITP estimado \(4%\)/i)).toBeInTheDocument();
+    });
     const regionSelect = screen.getByLabelText(/Comunidad autónoma del comprador/i);
     fireEvent.change(regionSelect, { target: { value: "Extremadura" } });
-    expect(screen.getByText(/ITP estimado \(6%\)/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/ITP estimado \(6%\)/i)).toBeInTheDocument();
+    });
 
     await expectZeroAxeViolations(container);
   });

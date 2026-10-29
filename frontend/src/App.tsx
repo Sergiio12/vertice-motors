@@ -11,6 +11,7 @@ import { DealersPage } from "./pages/DealersPage";
 import { DealerShowroomPage } from "./pages/DealerShowroomPage";
 import { VehicleDetailPage } from "./pages/VehicleDetailPage";
 import { ComparePage } from "./pages/ComparePage";
+import { HelpManualPage } from "./pages/HelpManualPage";
 import { PublicContentPage } from "./pages/PublicContentPage";
 import { AuthPage } from "./pages/AuthPage";
 import { AccountPortalPage } from "./pages/AccountPortalPage";
@@ -28,6 +29,7 @@ export const AppShell: React.FC = () => {
           <Route path="/concesionario/:slug" element={<DealerShowroomPage />} />
           <Route path="/vehiculo/:slug" element={<VehicleDetailPage />} />
           <Route path="/comparar" element={<ComparePage />} />
+          <Route path="/ayuda" element={<HelpManualPage />} />
           <Route path="/p/:slug" element={<PublicContentPage />} />
           <Route path="/acceso" element={<AuthPage />} />
           <Route path="/mi-cuenta" element={<AccountPortalPage />} />

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Bell, Menu, Moon, Scale, ShieldCheck, Sun, User, X } from "lucide-react";
+import { Bell, CircleHelp, Menu, Moon, Scale, ShieldCheck, Sun, User, X } from "lucide-react";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
@@ -211,6 +211,20 @@ export const Header: React.FC = () => {
               </Link>
             );
           })}
+          <Link
+            to="/ayuda"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              fontSize: "0.9375rem",
+              fontWeight: location.pathname === "/ayuda" ? 700 : 500,
+              color: location.pathname === "/ayuda" ? "var(--vm-accent-ink)" : "var(--vm-text-secondary)",
+            }}
+          >
+            <CircleHelp size={16} aria-hidden="true" />
+            <span>Guía fácil</span>
+          </Link>
         </nav>
 
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
@@ -299,6 +313,13 @@ export const Header: React.FC = () => {
               {item.label}
             </Link>
           ))}
+          <Link
+            to="/ayuda"
+            onClick={() => setMobileMenuOpen(false)}
+            style={{ fontSize: "1rem", fontWeight: 600 }}
+          >
+            Guía fácil de uso
+          </Link>
         </nav>
       )}
 

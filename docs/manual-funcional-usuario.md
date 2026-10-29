@@ -1,0 +1,248 @@
+# Manual Funcional Completo de Usuario — VÉRTICE Motors
+
+> **¿A quién va dirigido este manual?**
+> Esta guía está pensada para **cualquier persona**, aunque nunca haya comprado o vendido un vehículo por internet ni tenga conocimientos de informática, programación o gestión web. Explica paso a paso, con palabras sencillas, cómo funciona cada pantalla y cada botón de **VÉRTICE Motors**.
+>
+> También puedes consultar la versión interactiva con buscador instantáneo dentro de la propia aplicación pulsando **«Guía fácil»** en el menú superior (`/ayuda`).
+
+---
+
+## Índice rápido
+
+1. [¿Qué es VÉRTICE Motors y qué puedes hacer aquí?](#1-qué-es-vértice-motors-y-qué-puedes-hacer-aquí)
+2. [Recorrido por la pantalla principal](#2-recorrido-por-la-pantalla-principal)
+3. [Cómo buscar el coche o la moto ideal](#3-cómo-buscar-el-coche-o-la-moto-ideal)
+4. [Cómo entender la ficha de un vehículo](#4-cómo-entender-la-ficha-de-un-vehículo)
+5. [Cómo saber cuánto cuesta realmente (impuestos y cuota mensual)](#5-cómo-saber-cuánto-cuesta-realmente-impuestos-y-cuota-mensual)
+6. [Cómo comparar hasta 3 vehículos lado a lado](#6-cómo-comparar-hasta-3-vehículos-lado-a-lado)
+7. [Cómo preguntar al vendedor o reservar una cita / prueba](#7-cómo-preguntar-al-vendedor-o-reservar-una-cita--prueba)
+8. [Cómo crear tu cuenta, guardar favoritos y recibir avisos de bajadas de precio](#8-cómo-crear-tu-cuenta-guardar-favoritos-y-recibir-avisos-de-bajadas-de-precio)
+9. [Guía para vendedores: cómo publicar y vender tu vehículo paso a paso](#9-guía-para-vendedores-cómo-publicar-y-vender-tu-vehículo-paso-a-paso)
+10. [Guía para concesionarios profesionales](#10-guía-para-concesionarios-profesionales)
+11. [Guía para moderadores: revisión de anuncios y avisos antifraude](#11-guía-para-moderadores-revisión-de-anuncios-y-avisos-antifraude)
+12. [Guía para administradores del negocio: personalizar toda la tienda sin programar](#12-guía-para-administradores-del-negocio-personalizar-toda-la-tienda-sin-programar)
+13. [Privacidad, seguridad automática y tus derechos sobre tus datos](#13-privacidad-seguridad-automática-y-tus-derechos-sobre-tus-datos)
+14. [Preguntas frecuentes y solución de dudas habituales](#14-preguntas-frecuentes-y-solución-de-dudas-habituales)
+
+---
+
+## 1. ¿Qué es VÉRTICE Motors y qué puedes hacer aquí?
+
+**VÉRTICE Motors** es un escaparate digital especializado en **coches y motocicletas**, donde tanto particulares como concesionarios oficiales pueden anunciar sus vehículos con total transparencia.
+
+Dependiendo de lo que necesites, puedes usar la aplicación de cinco maneras:
+
+- **Visitante (sin registrarte):** puedes ver todos los coches y motos disponibles, filtrar por precio o ciudad, comparar hasta 3 vehículos, calcular gastos de cambio de nombre o cuota mensual, enviar consultas a los vendedores y solicitar cita para ver el vehículo.
+- **Comprador registrado:** además de lo anterior, puedes guardar tus vehículos favoritos con un clic, crear avisos automáticos para que la web te notifique si entra el modelo que buscas o si baja de precio, y gestionar tus citas.
+- **Vendedor particular:** puedes subir el anuncio de tu coche o moto con fotografías, responder a las personas interesadas, confirmar citas de visita y marcarlo como vendido cuando cierres la operación.
+- **Concesionario / Profesional:** dispones de tu propia página pública de exposición (con horario, sello de verificación e inventario completo) y puedes cargar o descargar tu catálogo de vehículos en lote mediante hojas de cálculo (CSV).
+- **Equipo de Moderación y Administración:** revisa que los anuncios sean reales antes de publicarlos, atiende reportes ciudadanos y personaliza colores, textos, impuestos, menús y normas de la tienda mediante formularios sencillos en español.
+
+---
+
+## 2. Recorrido por la pantalla principal
+
+Nada más entrar en VÉRTICE Motors verás:
+
+1. **Barra superior fija (siempre a mano):**
+   - **Logotipo VÉRTICE Motors:** si pulsas sobre él desde cualquier lugar, vuelves siempre al inicio.
+   - **Catálogo / Coches / Motos:** acceso directo a los vehículos en venta.
+   - **Concesionarios:** listado de exposiciones profesionales verificadas.
+   - **Guía fácil:** abre la ayuda paso a paso dentro de la aplicación.
+   - **Icono de Sol / Luna:** cambia el fondo entre modo oscuro elegante y modo claro luminoso según prefieras leer.
+   - **Botón «Acceder» (o tu nombre si ya has entrado):** te lleva a tu área personal.
+2. **Buscador rápido de portada:** elige tipo de vehículo, marca o escribe directamente un modelo o ciudad y pulsa **«Buscar»**. Debajo tienes botones directos como *«Hasta 40.000 €»* o *«Cambio automático»*.
+3. **Unidades seleccionadas:** vehículos destacados listos para consultar.
+4. **Pie de página:** teléfono y horario de atención al cliente, páginas informativas y textos legales.
+
+---
+
+## 3. Cómo buscar el coche o la moto ideal
+
+1. Pulsa **«Catálogo»** en el menú superior.
+2. En el panel de búsqueda podrás acotar exactamente lo que buscas:
+   - **Tipo de vehículo:** Todos, Coches o Motos.
+   - **Marca:** selecciona de la lista (se adapta automáticamente según hayas elegido coches o motos).
+   - **Combustible / Energía:** Gasolina, Diésel, Híbrido o Eléctrico.
+   - **Cambio de marchas:** Automático o Manual.
+   - **Precio máximo y Año mínimo:** escribe tu tope de presupuesto o la antigüedad máxima que aceptas.
+   - **Provincia o búsqueda libre:** escribe, por ejemplo, *«Cáceres»*, *«Madrid»* o *«Touring»*.
+3. Pulsa **«Aplicar filtros»**. La pantalla te mostrará al instante cuántos vehículos coinciden.
+4. Arriba a la derecha del listado puedes cambiar el **orden**:
+   - *Más recientes primero*,
+   - *Precio: de menor a mayor*,
+   - *Precio: de mayor a menor*,
+   - *Menor kilometraje*.
+5. Si quieres volver a ver todo sin filtros, pulsa **«Limpiar»**.
+
+---
+
+## 4. Cómo entender la ficha de un vehículo
+
+Al pulsar sobre la foto o el botón **«Ver ficha»** de cualquier vehículo verás toda su información organizada en dos zonas claras:
+
+### Zona izquierda (fotografías y datos completos)
+- **Galería fotográfica:** pulsa sobre cualquiera de las miniaturas inferiores para ver cada ángulo en grande.
+- **Especificaciones técnicas:** marca, modelo, año de matriculación, kilómetros recorridos, potencia en CV, combustible, tipo de cambio, color y características propias de su categoría (carrocería, cilindrada, carnet compatible en motos, tracción, etc.).
+- **Memoria descriptiva:** explicación redactada por el vendedor sobre el estado, revisiones, extras e historial.
+- **Evolución verificada de precio:** si el vehículo ha bajado o cambiado de precio desde que se publicó, verás la fecha y el importe anterior con total transparencia.
+
+### Zona derecha (precio, anunciante y acciones rápidas)
+- **Precio al contado y etiquetas de confianza** (por ejemplo, *Nacional*, *Único propietario*, *Garantía oficial*).
+- **Identificación del vendedor:** indica claramente si vende un **Particular** o un **Profesional / Concesionario**. Si es un concesionario con sello **«Concesionario verificado»**, puedes pulsar sobre su nombre para visitar su exposición completa.
+- **Botones de acción:** guardar en favoritos, añadir al comparador, enviar consulta escrita o reservar cita previa.
+
+---
+
+## 5. Cómo saber cuánto cuesta realmente (impuestos y cuota mensual)
+
+Para que nunca te lleves sorpresas y no tengas que hacer cuentas con calculadora, nuestro servidor central calcula todos los importes oficiales por ti debajo de cada ficha:
+
+### A. Simulador orientativo de financiación
+1. Selecciona qué **porcentaje de entrada inicial** te gustaría aportar (10 %, 20 %, 30 %, 40 % o 50 %).
+2. Elige en cuántos **meses** prefieres pagarlo (por ejemplo, 48, 60 o 72 meses).
+3. Verás actualizados al instante cuatro datos claros:
+   - **Importe financiado:** el dinero que pedirías prestado tras descontar tu entrada.
+   - **TIN y TAE oficial:** el tipo de interés y el coste anual real incluyendo la comisión de apertura.
+   - **Total a devolver:** suma total de cuotas más apertura.
+   - **Tu cuota mensual:** lo que pagarías cada mes.
+
+### B. Calculadora orientativa de transferencia y cambio de nombre
+En España, al comprar un vehículo usado a un particular se abona el Impuesto de Transmisiones Patrimoniales (**ITP**, cuyo porcentaje depende de la Comunidad Autónoma donde resida el comprador) más la tasa oficial de Tráfico (**DGT**). Si compras a un concesionario con factura profesional, no pagas ITP adicional.
+1. Elige tu **Comunidad Autónoma** en el desplegable.
+2. Elige si la compra es **entre particulares** o a **profesional / concesionario**.
+3. El sistema te muestra de inmediato el **Precio final llave en mano** con todos los trámites sumados.
+
+---
+
+## 6. Cómo comparar hasta 3 vehículos lado a lado
+
+1. Cuando veas dos o tres anuncios que te gusten, pulsa el icono de la balanza (**«Comparar»**) en cada tarjeta.
+2. En la parte superior de la pantalla aparecerá el botón **«Comparar (2)»** o **«Comparar (3)»**.
+3. Púlsalo para abrir la tabla comparativa:
+   - Verás las fotos y datos uno al lado del otro.
+   - El servidor resalta automáticamente con una insignia verde cuál tiene **Mejor precio**, **Menos kilómetros**, **Mayor potencia** y cuál es **Más reciente**, además de calcular cuántos euros cuesta cada caballo de potencia.
+
+---
+
+## 7. Cómo preguntar al vendedor o reservar una cita / prueba
+
+### Opción 1: Escribir un mensaje al vendedor
+1. En la columna derecha de la ficha del vehículo, escribe tu nombre, tu correo electrónico, tu teléfono (opcional salvo que la tienda lo marque obligatorio), elige el motivo de tu consulta y escribe tu pregunta.
+2. Pulsa **«Enviar consulta»**. Tu mensaje viaja cifrado hasta la bandeja privada del vendedor.
+
+### Opción 2: Reservar día y hora para verlo o probarlo
+1. Debajo del formulario de contacto, pulsa **«Reservar cita o prueba»**.
+2. Elige cómo prefieres conocer el vehículo:
+   - **Visita presencial en exposición**,
+   - **Prueba dinámica en carretera**, o
+   - **Inspección guiada por videollamada** (ideal si vives en otra ciudad y quieres verlo encendido en directo antes de viajar).
+3. Elige **fecha y hora**, indica tus datos de contacto y pulsa **«Confirmar solicitud de cita»**.
+4. Si esa hora exacta ya estaba reservada por otro interesado, el sistema te lo avisará al momento para que elijas otra franja libre.
+
+### ¿Ves algo extraño en un anuncio?
+Al final de la columna derecha encontrarás el botón **«Reportar incidencia en anuncio»**. Si observas un precio sospechoso o datos incorrectos, envíanos un aviso en dos clics: si un anuncio acumula reportes pendientes, el sistema lo retira preventivamente de la vista pública hasta que un moderador humano lo verifique.
+
+---
+
+## 8. Cómo crear tu cuenta, guardar favoritos y recibir avisos de bajadas de precio
+
+### Crear cuenta o iniciar sesión
+1. Pulsa **«Acceder»** arriba a la derecha.
+2. Si ya tienes cuenta, introduce tu correo y contraseña. Si es tu primera vez, pulsa la pestaña **«Crear cuenta»**:
+   - Escribe tu nombre completo y tu correo electrónico.
+   - Crea una contraseña segura (mínimo 10 caracteres).
+   - Elige si usarás la cuenta para **Comprar / Guardar favoritos** o para **Vender vehículos** (indicando si eres particular o profesional/concesionario).
+   - Marca la casilla de aceptación de condiciones y pulsa **«Crear cuenta»**.
+
+### Tus herramientas como comprador en «Mi cuenta»
+- **Favoritos:** todos los vehículos donde pulsaste el corazón quedan guardados aquí. Si el vendedor baja el precio de cualquiera de ellos, recibirás automáticamente una notificación.
+- **Centro de notificaciones (icono de campana):** te avisa cuando un vendedor responde a tu mensaje, confirma tu cita o cuando aparece un vehículo nuevo que coincide con tus búsquedas guardadas.
+- **Guardar una búsqueda:** en la pantalla de Catálogo, tras elegir tus filtros (por ejemplo: *Coches · Porsche · hasta 120.000 €*), pulsa **«Guardar búsqueda»** y ponle un nombre. El sistema vigilará el catálogo por ti.
+
+---
+
+## 9. Guía para vendedores: cómo publicar y vender tu vehículo paso a paso
+
+1. Entra en **«Mi cuenta»** y abre la pestaña **«Mis anuncios»**.
+2. Pulsa **«Nuevo anuncio»** y completa los datos sencillos:
+   - Categoría (Coche o Moto), Marca y Modelo.
+   - Año, kilómetros actuales, potencia (CV), combustible, cambio, color, provincia y localidad.
+   - Precio de venta en euros.
+   - Título claro (por ejemplo: *«BMW Serie 3 320d Automático Único Propietario»*) y una descripción sincera del estado, mantenimiento y equipamiento.
+   - Marca las etiquetas comerciales que correspondan (por ejemplo: *Libro de mantenimiento*, *IVA deducible*).
+3. Pulsa **«Guardar borrador de anuncio»**. Tu vehículo se guarda inicialmente como **Borrador** (todavía nadie externo lo ve, para que puedas revisarlo sin prisa).
+4. En la tarjeta de tu anuncio, pulsa **«Subir foto»** para añadir las imágenes desde tu móvil u ordenador. *(Por tu seguridad, el sistema borra automáticamente las coordenadas GPS ocultas de las fotos de tu móvil).*
+5. Cuando todo esté listo, pulsa **«Enviar a publicación»**:
+   - Tu anuncio pasará al estado **En revisión** hasta que un moderador compruebe que todo es correcto y pase a **Publicado**.
+6. **Gestión diaria de la venta:**
+   - En la pestaña **«Consultas y citas»** podrás leer los mensajes de los interesados, responderles directamente desde la web y **Confirmar** o **Cancelar** las citas solicitadas.
+   - Si necesitas ocultar el coche unos días (por ejemplo, si te vas de viaje o tienes una señal reservada), pulsa **«Pausar»**. Podrás reactivarlo después con **«Reactivar anuncio»**.
+   - Cuando cierres la venta, pulsa **«Marcar vendido»** o **«Retirar»**.
+
+---
+
+## 10. Guía para concesionarios profesionales
+
+Si al registrarte elegiste perfil **Profesional / Concesionario**:
+- En **«Mi cuenta → Perfil y sesiones»** puedes rellenar el nombre comercial de tu concesionario, descripción de tu exposición y horario de atención.
+- Cuando la administración verifique tu negocio, lucirás el sello oficial **«Concesionario verificado»** en todos tus vehículos y aparecerás en la sección pública **«Concesionarios»** con tu propia página de exposición y tu porcentaje real de respuesta a clientes.
+- En **«Mis anuncios»** dispones además de dos botones profesionales:
+  - **«Importar CSV»:** sube decenas de vehículos de golpe desde una tabla de Excel / CSV.
+  - **«Exportar CSV»:** descarga todo tu inventario actual en un archivo compatible con hojas de cálculo.
+
+---
+
+## 11. Guía para moderadores: revisión de anuncios y avisos antifraude
+
+Los usuarios con rol de **Moderador** ven el botón **«Administración»** en la barra superior:
+1. **Pestaña «Moderación»:** muestra los anuncios pendientes de revisión. El moderador revisa título, precio, descripción y fotografías:
+   - Si es correcto, pulsa **«Aprobar»** (el vehículo sale publicado al instante y se avisa automáticamente al vendedor y a los compradores interesados).
+   - Si falta algún dato o foto, escribe una nota clara explicando qué corregir y pulsa **«Rechazar»** (el vendedor recibe el motivo para subsanarlo).
+   - También puede marcar unidades ejemplares como **«Destacar»** para que aparezcan en la portada.
+2. **Pestaña «Antifraude»:** muestra los avisos enviados por usuarios sobre posibles irregularidades, permitiendo investigar el anuncio y cerrar el expediente como confirmado o desestimado dejando constancia escrita.
+
+---
+
+## 12. Guía para administradores del negocio: personalizar toda la tienda sin programar
+
+Los responsables con rol de **Administrador** o **Superadministrador** cuentan con verificación en dos pasos (código de 6 dígitos en el móvil) para proteger el negocio y acceden al **Centro de Configuración** dentro de **«Administración»**.
+
+### Cómo cambiar cualquier aspecto de la tienda en 3 pasos seguros
+1. **Paso 1 — Edita con formularios en español:** elige a la izquierda cualquiera de las 14 áreas (*Identidad visual, Portada, Textos y menús, Catálogo, Formularios, Módulos activos, Usuarios, Moderación, Notificaciones, Regional e impuestos, SEO, Integraciones, Operativa o Auditoría*). Cambia colores con el selector visual, activa o desactiva funciones con interruptores o modifica importes e impuestos por comunidad autónoma.
+   - *Protección automática:* si eliges por error una combinación de colores que dificulte leer el texto, el servidor te avisará y no permitirá guardarla para que la tienda nunca se vea mal.
+2. **Paso 2 — Guarda borrador y previsualiza:** pulsa **«Guardar sección en borrador»** y después **«Previsualizar en tienda»**. Podrás navegar por toda la web viendo cómo quedan tus cambios mientras los clientes reales siguen viendo la versión anterior sin interrupciones.
+3. **Paso 3 — Publica (o deshaz cuando quieras):** cuando estés satisfecho, escribe un breve resumen y pulsa **«Publicar versión»**. Si días después prefieres volver a cómo estaba antes, en el historial inferior puedes pulsar **«Restaurar»** sobre cualquier versión pasada.
+
+Además, desde Administración puedes:
+- Consultar **Analítica ejecutiva** (cuántos vehículos hay publicados, valor total en exposición, citas y estado de envíos).
+- Añadir nuevas **marcas**, **categorías** o **campos técnicos personalizados** (por ejemplo, *Autonomía homologada km*) sin tocar código.
+- Editar **páginas informativas** y **preguntas frecuentes**.
+
+---
+
+## 13. Privacidad, seguridad automática y tus derechos sobre tus datos
+
+No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors** aplica todas estas defensas por ti en segundo plano:
+
+- **Comunicaciones blindadas de extremo a extremo:** cada vez que inicias sesión, envías un mensaje o rellenas un formulario, tu navegador y nuestro servidor acuerdan automáticamente una llave secreta temporal que cifra la información antes de salir de tu dispositivo.
+- **Datos sensibles cifrados en base de datos:** los teléfonos de contacto, mensajes privados entre compradores y vendedores, notas de citas y códigos de doble verificación se guardan cifrados en reposo.
+- **Cero cálculos manipulables en el navegador:** todos los precios, impuestos autonómicos, cuotas financieras, comparativas y permisos de botones se calculan exclusivamente en el servidor central.
+- **Limpieza automática de fotos:** al subir fotos de tu coche o moto, eliminamos los metadatos ocultos de cámara y localización GPS.
+- **Control total en «Mi cuenta → Perfil y sesiones»:**
+  - **Cerrar otros dispositivos:** comprueba dónde tienes sesión iniciada y cierra cualquier móvil u ordenador antiguo con un clic.
+  - **Descargar todos tus datos (RGPD):** pulsa **«Exportar mis datos personales (RGPD)»** para obtener al instante copia completa de toda la información vinculada a tu cuenta.
+  - **Eliminar tu cuenta:** puedes solicitar la baja definitiva de tu perfil confirmando tu contraseña.
+
+---
+
+## 14. Preguntas frecuentes y solución de dudas habituales
+
+- **«He publicado mi vehículo pero aún no aparece al buscarlo en el catálogo»**
+  Comprueba en *Mi cuenta → Mis anuncios* qué etiqueta tiene. Si dice **Borrador**, pulsa *«Enviar a publicación»*. Si dice **En revisión**, significa que nuestro equipo de moderación lo está verificando antes de abrirlo al público.
+- **«Quiero cambiar el color o la vista de la web porque hay mucha o poca luz»**
+  Pulsa el icono del **Sol / Luna** en la esquina superior derecha para cambiar al instante entre fondo oscuro y fondo claro.
+- **«El sistema me pide confirmar mi contraseña otra vez al descargar mis datos o cambiar ajustes importantes»**
+  Es una medida de protección llamada *confirmación de identidad reciente*: evita que alguien que pase cerca de tu ordenador abierto pueda descargar tus datos privados o cambiar configuraciones delicadas sin saber tu contraseña.
+- **«¿Los gastos de transferencia y la cuota mensual me obligan a contratar financiación?»**
+  No. Son herramientas informativas gratuitas calculadas con precisión por nuestro servidor para que conozcas el coste real orientativo antes de hablar con el vendedor.

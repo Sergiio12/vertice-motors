@@ -1463,3 +1463,106 @@ class AdminAbuseReportDetailView(APIView):
         )
         return Response(ListingAbuseReportReadSerializer(report).data)
 
+
+class PublicListingQuoteView(APIView):
+    """Calcula en servidor ITP autonómico, tasa DGT y cuota/TAE exacta de financiación (cero cálculo en frontend)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_vehicle_quote
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        default_sale_mode = "dealer" if listing.owner.seller_type == "dealer" else "private"
+        region = str(data.get("region") or listing.province or "Madrid").strip()
+        sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
+        try:
+            down_payment_pct = int(data.get("down_payment_pct", 20))
+            months = int(data.get("months", 60))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_quote_params", "message": "Los parámetros numéricos de simulación no son válidos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        quote = calculate_vehicle_quote(
+            price_eur=listing.price_eur,
+            region=region,
+            sale_mode=sale_mode,
+            down_payment_pct=down_payment_pct,
+            months=months,
+        )
+        return Response(quote, status=status.HTTP_200_OK)
+
+
+class PublicVehicleCompareView(APIView):
+    """Genera matriz comparativa en servidor con destacados objetivos (mejor precio, menor km, mayor potencia)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from apps.catalog.calculators import compute_comparison_highlights
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_slugs = data.get("slugs")
+        raw_public_ids = data.get("public_ids")
+
+        if raw_public_ids is not None:
+            if not isinstance(raw_public_ids, list):
+                return Response(
+                    {"error": {"code": "invalid_public_ids", "message": "Envíe una lista válida de identificadores."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            clean_ids = [str(i).strip() for i in raw_public_ids if str(i).strip()][:4]
+            if not clean_ids:
+                return Response({"vehicles": [], "highlights": compute_comparison_highlights([])})
+            qs = (
+                VehicleListing.objects.filter(public_id__in=clean_ids, status="published")
+                .select_related("category", "brand", "owner")
+                .prefetch_related("images")
+            )
+            by_pid = {str(v.public_id): v for v in qs}
+            ordered = [by_pid[pid] for pid in clean_ids if pid in by_pid]
+        else:
+            raw_slugs = raw_slugs or []
+            if not isinstance(raw_slugs, list):
+                return Response(
+                    {"error": {"code": "invalid_slugs", "message": "Envíe una lista de identificadores de vehículos."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            clean_slugs = [str(s).strip() for s in raw_slugs if str(s).strip()][:4]
+            if not clean_slugs:
+                return Response({"vehicles": [], "highlights": compute_comparison_highlights([])})
+            qs = (
+                VehicleListing.objects.filter(slug__in=clean_slugs, status="published")
+                .select_related("category", "brand", "owner")
+                .prefetch_related("images")
+            )
+            by_slug = {v.slug: v for v in qs}
+            ordered = [by_slug[s] for s in clean_slugs if s in by_slug]
+
+        serialized = VehicleListingDetailSerializer(
+            ordered,
+            many=True,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        ).data
+        return Response(
+            {
+                "vehicles": serialized,
+                "highlights": compute_comparison_highlights(ordered),
+            }
+        )
+
+

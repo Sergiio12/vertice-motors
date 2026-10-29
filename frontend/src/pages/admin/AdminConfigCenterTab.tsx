@@ -4,6 +4,7 @@ import { Eye, History, RotateCcw, Save, UploadCloud } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
 import { ReauthModal } from "../../components/ReauthModal";
+import { humanizeAdminKey } from "./adminFieldLabels";
 
 interface SectionMeta {
   key: string;
@@ -207,7 +208,7 @@ export const AdminConfigCenterTab: React.FC = () => {
             cursor: "pointer",
           }}
         >
-          <span style={{ fontWeight: 500 }}>{key.replace(/_/g, " ")}</span>
+          <span style={{ fontWeight: 500 }}>{humanizeAdminKey(key)}</span>
           <input
             id={id}
             type="checkbox"
@@ -222,7 +223,7 @@ export const AdminConfigCenterTab: React.FC = () => {
       return (
         <div key={key} className="vm-field">
           <label htmlFor={id} className="vm-label">
-            {key.replace(/_/g, " ")}
+            {humanizeAdminKey(key)}
           </label>
           <input
             id={id}
@@ -241,7 +242,7 @@ export const AdminConfigCenterTab: React.FC = () => {
         return (
           <div key={key} className="vm-field">
             <label htmlFor={id} className="vm-label">
-              {key.replace(/_/g, " ")}
+              {humanizeAdminKey(key)}
             </label>
             <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
               <input
@@ -336,7 +337,7 @@ export const AdminConfigCenterTab: React.FC = () => {
       return (
         <div key={key} className="vm-field">
           <label htmlFor={id} className="vm-label">
-            {key.replace(/_/g, " ")}
+            {humanizeAdminKey(key)}
           </label>
           <input
             id={id}
@@ -349,11 +350,126 @@ export const AdminConfigCenterTab: React.FC = () => {
       );
     }
 
-    // Estructuras anidadas (listas de enlaces, etiquetas, diccionarios de textos/plantillas)
+    // Listas simples de textos (ej. etiquetas comerciales, asuntos de contacto, idiomas)
+    if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+      const strItems = value as string[];
+      return (
+        <div key={key} className="vm-field" style={{ gridColumn: "1 / -1" }}>
+          <span className="vm-label">{humanizeAdminKey(key)}</span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+            {strItems.map((item, idx) => (
+              <span key={`${item}-${idx}`} className="vm-badge" style={{ gap: "8px", padding: "6px 12px" }}>
+                <span>{item}</span>
+                <button
+                  type="button"
+                  aria-label={`Quitar ${item}`}
+                  onClick={() => handleFieldChange(key, strItems.filter((_, i) => i !== idx))}
+                  style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", fontWeight: 700 }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: "8px", maxWidth: "460px" }}>
+            <input
+              id={id}
+              type="text"
+              className="vm-input"
+              placeholder="Escriba un nuevo elemento y pulse Enter..."
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const nextVal = e.currentTarget.value.trim();
+                  if (nextVal && !strItems.includes(nextVal)) {
+                    handleFieldChange(key, [...strItems, nextVal]);
+                    e.currentTarget.value = "";
+                  }
+                }
+              }}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    // Diccionarios de valores simples (ej. impuestos por comunidad, visibilidad de bloques, datos de empresa)
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.values(value as Record<string, unknown>).every((v) => ["string", "number", "boolean"].includes(typeof v))
+    ) {
+      const objMap = value as Record<string, string | number | boolean>;
+      return (
+        <fieldset
+          key={key}
+          style={{
+            gridColumn: "1 / -1",
+            border: "1px solid var(--vm-border-subtle)",
+            borderRadius: "var(--vm-radius-md)",
+            padding: "16px",
+            margin: 0,
+          }}
+        >
+          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            {Object.entries(objMap).map(([subKey, subVal]) => {
+              const subId = `${id}-${subKey}`;
+              if (typeof subVal === "boolean") {
+                return (
+                  <label
+                    key={subKey}
+                    htmlFor={subId}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}
+                  >
+                    <span>{humanizeAdminKey(subKey)}</span>
+                    <input
+                      id={subId}
+                      type="checkbox"
+                      checked={subVal}
+                      onChange={(e) => handleFieldChange(key, { ...objMap, [subKey]: e.target.checked })}
+                    />
+                  </label>
+                );
+              }
+              return (
+                <div key={subKey} className="vm-field">
+                  <label htmlFor={subId} className="vm-label">
+                    {humanizeAdminKey(subKey)}
+                  </label>
+                  <input
+                    id={subId}
+                    type={typeof subVal === "number" ? "number" : "text"}
+                    step={typeof subVal === "number" ? "0.1" : undefined}
+                    className="vm-input"
+                    value={subVal}
+                    onChange={(e) =>
+                      handleFieldChange(key, {
+                        ...objMap,
+                        [subKey]: typeof subVal === "number" ? Number(e.target.value) : e.target.value,
+                      })
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      );
+    }
+
+    // Listas avanzadas (enlaces de menú o plantillas multiparte)
     return (
       <div key={key} className="vm-field" style={{ gridColumn: "1 / -1" }}>
         <label htmlFor={id} className="vm-label">
-          {key.replace(/_/g, " ")} (esquema estructurado JSON)
+          {humanizeAdminKey(key)}
         </label>
         <textarea
           id={id}
@@ -365,7 +481,7 @@ export const AdminConfigCenterTab: React.FC = () => {
               const parsed = JSON.parse(e.target.value) as unknown;
               handleFieldChange(key, parsed);
             } catch {
-              setFeedback({ ok: false, text: `Formato JSON inválido en el campo '${key}'.` });
+              setFeedback({ ok: false, text: `Formato inválido en el bloque '${humanizeAdminKey(key)}'.` });
             }
           }}
         />
