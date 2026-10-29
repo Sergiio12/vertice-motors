@@ -71,6 +71,7 @@ interface AppointmentItem {
 interface SessionItem {
   session_token: string;
   user_agent: string;
+  device_summary_es?: string;
   mfa_verified: boolean;
   created_at: string;
   last_seen_at: string;
@@ -1771,7 +1772,19 @@ export const AccountPortalPage: React.FC = () => {
         <section>
           <h2 style={{ marginTop: 0 }}>Vehículos guardados en favoritos</h2>
           {favorites.length === 0 ? (
-            <div className="vm-panel">Todavía no ha guardado vehículos en su lista de seguimiento.</div>
+            <div className="vm-panel" style={{ display: "grid", gap: "12px", maxWidth: "680px" }}>
+              <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+                Todavía no has guardado ningún coche o motocicleta en tu lista de seguimiento. Pulsa el icono del corazón en cualquier anuncio para compararlo con calma y recibir avisos si baja de precio.
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
+                  Explorar catálogo de vehículos
+                </Link>
+                <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
+                  Ver concesionarios verificados
+                </Link>
+              </div>
+            </div>
           ) : (
             <div className="vm-vehicle-grid">
               {favorites.map((v) => (
@@ -1793,178 +1806,185 @@ export const AccountPortalPage: React.FC = () => {
       )}
 
       {activeTab === "security" && (
-        <div style={{ display: "grid", gap: "var(--vm-space-6)", maxWidth: "760px" }}>
-          <form onSubmit={handleSaveProfile} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
-            <h2 style={{ marginTop: 0 }}>Datos personales y de contacto</h2>
-            <div className="vm-field">
-              <label htmlFor="pf-name" className="vm-label">Nombre completo</label>
-              <input
-                id="pf-name"
-                type="text"
-                required
-                className="vm-input"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+        <div className="vm-security-grid">
+          <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+            <form onSubmit={handleSaveProfile} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+              <h2 style={{ marginTop: 0 }}>Datos personales y de contacto</h2>
               <div className="vm-field">
-                <label htmlFor="pf-phone" className="vm-label">Teléfono</label>
+                <label htmlFor="pf-name" className="vm-label">Nombre completo</label>
                 <input
-                  id="pf-phone"
-                  type="tel"
-                  className="vm-input"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-              <div className="vm-field">
-                <label htmlFor="pf-city" className="vm-label">Ciudad</label>
-                <input
-                  id="pf-city"
+                  id="pf-name"
                   type="text"
+                  required
                   className="vm-input"
-                  value={userCity}
-                  onChange={(e) => setUserCity(e.target.value)}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
                 />
               </div>
-            </div>
-            <div>
-              <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
-                Guardar cambios
-              </button>
-            </div>
-          </form>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div className="vm-field">
+                  <label htmlFor="pf-phone" className="vm-label">Teléfono</label>
+                  <input
+                    id="pf-phone"
+                    type="tel"
+                    className="vm-input"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+                <div className="vm-field">
+                  <label htmlFor="pf-city" className="vm-label">Ciudad</label>
+                  <input
+                    id="pf-city"
+                    type="text"
+                    className="vm-input"
+                    value={userCity}
+                    onChange={(e) => setUserCity(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
+                  Guardar cambios
+                </button>
+              </div>
+            </form>
 
-          <section className="vm-panel">
-            <h2 style={{ marginTop: 0 }}>Sesiones activas</h2>
-            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-              Revise y revoque cualquier sesión abierta en otros navegadores o dispositivos.
-            </p>
-            <div style={{ display: "grid", gap: "10px" }}>
-              {sessions.map((s) => (
-                <div
-                  key={s.session_token}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "12px",
-                    paddingBottom: "10px",
-                    borderBottom: "1px solid var(--vm-border-subtle)",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: "0.9375rem", fontWeight: 600 }}>
-                      {s.is_current ? "Sesión actual en este navegador" : "Sesión adicional"}
-                    </div>
-                    <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-                      {s.user_agent || "Navegador web"} · MFA: {s.mfa_verified ? "Sí" : "Estándar"}
-                    </div>
-                  </div>
+            {(user.requires_mfa || user.mfa_enabled) && (
+              <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+                <h2 style={{ margin: 0 }}>Códigos MFA de respaldo de un solo uso</h2>
+                <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", margin: 0 }}>
+                  Genere 8 códigos de emergencia cifrados con Argon2id en servidor para acceder si pierde su dispositivo autenticador.
+                </p>
+                <div>
                   <button
                     type="button"
-                    onClick={() => void handleRevokeSession(s.session_token)}
-                    className="vm-btn vm-btn-ghost vm-btn-sm"
+                    onClick={() => void handleRegenerateBackupCodes()}
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
                   >
-                    Revocar sesión
+                    Generar nuevos códigos de respaldo
                   </button>
                 </div>
-              ))}
-            </div>
-          </section>
+                {backupCodes.length > 0 && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                      gap: "8px",
+                      padding: "12px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                    }}
+                  >
+                    {backupCodes.map((c) => (
+                      <code key={c} className="vm-mono" style={{ fontWeight: 700 }}>
+                        {c}
+                      </code>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
 
-          {(user.requires_mfa || user.mfa_enabled) && (
+          <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+            <section className="vm-panel">
+              <h2 style={{ marginTop: 0 }}>Dispositivos con sesión abierta</h2>
+              <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
+                Comprueba dónde tienes abierta tu cuenta y cierra en un clic cualquier dispositivo que ya no utilices.
+              </p>
+              <div style={{ display: "grid", gap: "10px" }}>
+                {sessions.map((s) => (
+                  <div
+                    key={s.session_token}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      paddingBottom: "10px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <span style={{ fontSize: "0.9375rem", fontWeight: 600 }}>
+                          {s.is_current ? "Este dispositivo actual" : "Otro dispositivo conectado"}
+                        </span>
+                        {s.is_current && <span className="vm-badge vm-badge-accent">Activa ahora</span>}
+                      </div>
+                      <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                        {s.device_summary_es || `${s.user_agent || "Navegador web"} · MFA: ${s.mfa_verified ? "Sí" : "Estándar"}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeSession(s.session_token)}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Cerrar dispositivo
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
             <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
-              <h2 style={{ margin: 0 }}>Códigos MFA de respaldo de un solo uso</h2>
+              <h2 style={{ margin: 0 }}>Portabilidad y acceso a datos personales (RGPD)</h2>
               <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", margin: 0 }}>
-                Genere 8 códigos de emergencia cifrados con Argon2id en servidor para acceder si pierde su dispositivo autenticador.
+                Conforme a los artículos 15 y 20 del RGPD (UE) 2016/679 y la LOPDGDD, puedes obtener al instante una copia completa de tus datos, sesiones, favoritos, citas y actividad. Exige reautenticación reciente.
               </p>
               <div>
                 <button
                   type="button"
-                  onClick={() => void handleRegenerateBackupCodes()}
+                  onClick={() => void handleExportGdprData()}
                   className="vm-btn vm-btn-secondary vm-btn-sm"
                 >
-                  Generar nuevos códigos de respaldo
+                  Exportar mis datos personales (RGPD)
                 </button>
               </div>
-              {backupCodes.length > 0 && (
-                <div
+              {gdprJsonPreview && (
+                <pre
+                  className="vm-mono"
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                    gap: "8px",
+                    maxHeight: "220px",
+                    overflow: "auto",
                     padding: "12px",
                     borderRadius: "var(--vm-radius-md)",
                     backgroundColor: "var(--vm-bg-elevated)",
+                    fontSize: "0.8rem",
+                    margin: 0,
                   }}
                 >
-                  {backupCodes.map((c) => (
-                    <code key={c} className="vm-mono" style={{ fontWeight: 700 }}>
-                      {c}
-                    </code>
-                  ))}
-                </div>
+                  {gdprJsonPreview}
+                </pre>
               )}
             </section>
-          )}
 
-          <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
-            <h2 style={{ margin: 0 }}>Portabilidad y acceso a datos personales (RGPD)</h2>
-            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", margin: 0 }}>
-              Conforme a los artículos 15 y 20 del RGPD (UE) 2016/679 y la LOPDGDD, puede obtener una copia estructurada en formato JSON legible por máquina de sus datos, sesiones, favoritos, citas y actividad. Exige reautenticación reciente.
-            </p>
-            <div>
-              <button
-                type="button"
-                onClick={() => void handleExportGdprData()}
-                className="vm-btn vm-btn-secondary vm-btn-sm"
-              >
-                Exportar mis datos personales (RGPD)
-              </button>
-            </div>
-            {gdprJsonPreview && (
-              <pre
-                className="vm-mono"
-                style={{
-                  maxHeight: "220px",
-                  overflow: "auto",
-                  padding: "12px",
-                  borderRadius: "var(--vm-radius-md)",
-                  backgroundColor: "var(--vm-bg-elevated)",
-                  fontSize: "0.8rem",
-                  margin: 0,
-                }}
-              >
-                {gdprJsonPreview}
-              </pre>
-            )}
-          </section>
-
-          <form onSubmit={handleDeleteAccount} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
-            <h2 style={{ marginTop: 0, color: "var(--vm-status-danger)" }}>Eliminación de cuenta</h2>
-            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", marginBottom: 0 }}>
-              Esta acción retira sus anuncios activos, revoca todas las sesiones y anonimiza sus datos personales conforme al RGPD.
-            </p>
-            <div className="vm-field">
-              <label htmlFor="del-pw" className="vm-label">Confirme su contraseña actual</label>
-              <input
-                id="del-pw"
-                type="password"
-                required
-                className="vm-input"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-              />
-            </div>
-            <div>
-              <button type="submit" className="vm-btn vm-btn-danger vm-btn-sm">
-                Eliminar y anonimizar mi cuenta
-              </button>
-            </div>
-          </form>
+            <form onSubmit={handleDeleteAccount} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+              <h2 style={{ marginTop: 0, color: "var(--vm-status-danger)" }}>Eliminación de cuenta</h2>
+              <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", marginBottom: 0 }}>
+                Esta acción retira tus anuncios activos, cierra todas tus sesiones y anonimiza tus datos personales conforme al RGPD.
+              </p>
+              <div className="vm-field">
+                <label htmlFor="del-pw" className="vm-label">Confirma tu contraseña actual</label>
+                <input
+                  id="del-pw"
+                  type="password"
+                  required
+                  className="vm-input"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                />
+              </div>
+              <div>
+                <button type="submit" className="vm-btn vm-btn-danger vm-btn-sm">
+                  Eliminar y anonimizar mi cuenta
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

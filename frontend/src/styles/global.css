@@ -419,9 +419,26 @@ a {
 
 .vm-detail-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(350px, 0.85fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.88fr);
   gap: var(--vm-space-6);
   align-items: start;
+}
+
+.vm-detail-grid > * {
+  min-width: 0;
+}
+
+.vm-security-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--vm-space-5);
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .vm-security-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .vm-sticky-aside {

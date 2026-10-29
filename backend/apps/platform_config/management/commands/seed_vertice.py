@@ -1,6 +1,8 @@
 """Inicialización idempotente de roles, configuración base, aviso interno y datos sintéticos opcionales."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
@@ -10,11 +12,14 @@ from apps.accounts.permissions_catalog import DEFAULT_ROLE_DEFINITIONS
 from apps.catalog.models import (
     Brand,
     DynamicAttributeDefinition,
+    Favorite,
     ListingImage,
     ListingPriceHistory,
+    SellerContactRequest,
     VehicleCategory,
     VehicleListing,
     VehicleModel,
+    ViewingAppointment,
 )
 from apps.cms.models import FaqItem, PublicPage
 from apps.legal_internal.models import DeveloperLiabilityNotice
@@ -752,5 +757,45 @@ class Command(BaseCommand):
                     width=1600,
                     height=1000,
                     display_order=1,
+                )
+
+        # Actividad comercial de demostración para comprador.demo (favoritos, consulta respondida y cita confirmada)
+        buyer = users_by_role.get("buyer")
+        taycan = VehicleListing.objects.filter(slug="porsche-taycan-4s-performance-plus-2025").first()
+        gs_moto = VehicleListing.objects.filter(slug="bmw-r-1300-gs-adventure-pack-2025").first()
+        if buyer and taycan:
+            Favorite.objects.get_or_create(user=buyer, listing=taycan)
+            if gs_moto:
+                Favorite.objects.get_or_create(user=buyer, listing=gs_moto)
+
+            if not SellerContactRequest.objects.filter(sender_user=buyer, listing=taycan).exists():
+                SellerContactRequest.objects.create(
+                    listing=taycan,
+                    sender_user=buyer,
+                    sender_name=buyer.full_name,
+                    sender_email=buyer.email,
+                    sender_phone="+34 611 240 890",
+                    topic="Estado mecánico e historial",
+                    message="Buenas tardes, ¿podrían confirmarme la salud certificada de la batería Performance Plus y si incluye cargador doméstico?",
+                    reply_message="Hola Marta: dispone de certificado oficial Porsche con 98 % de salud de batería (SoH) e incluye cargador Mobile Charger Connect.",
+                    replied_at=now,
+                    status="replied",
+                )
+
+            if not ViewingAppointment.objects.filter(requester_user=buyer, listing=taycan).exists():
+                slot_dt = (now + timedelta(days=3)).replace(hour=11, minute=0, second=0, microsecond=0)
+                if slot_dt.weekday() == 6:
+                    slot_dt += timedelta(days=1)
+                ViewingAppointment.objects.create(
+                    listing=taycan,
+                    requester_user=buyer,
+                    appointment_kind="prueba_dinamica",
+                    scheduled_for=slot_dt,
+                    requester_name=buyer.full_name,
+                    requester_email=buyer.email,
+                    requester_phone="+34 611 240 890",
+                    notes="Interesada en revisar autonomía real y opciones de entrega de vehículo actual.",
+                    seller_response="Cita confirmada en exposición de Madrid Norte. Tendremos la unidad cargada al 100 % para la prueba.",
+                    status="confirmed",
                 )
 

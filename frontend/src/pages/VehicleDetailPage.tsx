@@ -1,6 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Calendar, FileCheck2, Flag, Heart, MapPin, Scale, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Expand,
+  FileCheck2,
+  Flag,
+  Heart,
+  MapPin,
+  Scale,
+  ShieldCheck,
+  Wallet,
+  X,
+} from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
@@ -12,6 +27,7 @@ import type {
   AnnualOwnershipCostResponse,
   AvailableAppointmentSlot,
   ListingSummarySheet,
+  PersonalEconomyCheckResponse,
   SafePurchaseDossierResponse,
   TradeInUpgradeQuoteResponse,
   VehicleInspectionGuideResponse,
@@ -89,6 +105,33 @@ export const VehicleDetailPage: React.FC = () => {
   const [inspectionGuide, setInspectionGuide] = useState<VehicleInspectionGuideResponse | null>(null);
   const [showInspectionGuide, setShowInspectionGuide] = useState(false);
   const [availableSlots, setAvailableSlots] = useState<AvailableAppointmentSlot[]>([]);
+
+  // Visor modal accesible de fotografías ampliadas (Lightbox)
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  // Comprobador 100 % Backend de Economía Mensual Real
+  const [netIncomeEur, setNetIncomeEur] = useState(2800);
+  const [econDownPaymentEur, setEconDownPaymentEur] = useState(4500);
+  const [economyCheck, setEconomyCheck] = useState<PersonalEconomyCheckResponse | null>(null);
+  const [loadingEconomy, setLoadingEconomy] = useState(false);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setLightboxOpen(false);
+      } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        const imgs = vehicle?.images ?? [];
+        if (imgs.length <= 1) return;
+        const idx = imgs.findIndex((i) => i.image_url === activeImage);
+        const cur = idx >= 0 ? idx : 0;
+        const next = ev.key === "ArrowRight" ? (cur + 1) % imgs.length : (cur - 1 + imgs.length) % imgs.length;
+        setActiveImage(imgs[next].image_url);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxOpen, vehicle, activeImage]);
 
   useEffect(() => {
     if (user) {
@@ -317,6 +360,7 @@ export const VehicleDetailPage: React.FC = () => {
         <div>
           <div
             style={{
+              position: "relative",
               borderRadius: "var(--vm-radius-lg)",
               overflow: "hidden",
               border: "1px solid var(--vm-border-subtle)",
@@ -326,11 +370,30 @@ export const VehicleDetailPage: React.FC = () => {
             }}
           >
             {(activeImage || vehicle.primary_image) ? (
-              <img
-                src={activeImage || vehicle.primary_image}
-                alt={vehicle.title}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
+              <>
+                <img
+                  src={activeImage || vehicle.primary_image}
+                  alt={vehicle.title}
+                  onClick={() => setLightboxOpen(true)}
+                  style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  aria-label="Ampliar fotografías del vehículo"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  style={{
+                    position: "absolute",
+                    right: "12px",
+                    bottom: "12px",
+                    backgroundColor: "var(--vm-bg-primary)",
+                    borderColor: "var(--vm-border-strong)",
+                  }}
+                >
+                  <Expand size={15} aria-hidden="true" />
+                  <span>Ampliar fotos{gallery.length > 1 ? ` (${gallery.length})` : ""}</span>
+                </button>
+              </>
             ) : (
               <div
                 style={{
@@ -484,33 +547,179 @@ export const VehicleDetailPage: React.FC = () => {
             <section className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
               <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>Evolución verificada de precio</h2>
               <div style={{ display: "grid", gap: "10px", marginTop: "12px" }}>
-                {vehicle.price_history.map((entry, idx) => (
-                  <div
-                    key={`${entry.created_at}-${idx}`}
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "10px",
-                      paddingBottom: "8px",
-                      borderBottom: "1px solid var(--vm-border-subtle)",
-                    }}
-                  >
-                    <span className="vm-mono">
-                      {formatPrice(entry.previous_price_eur)} →{" "}
-                      <strong style={{ color: "var(--vm-accent-ink)" }}>
-                        {formatPrice(entry.new_price_eur)}
-                      </strong>
-                    </span>
-                    <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      {new Date(entry.created_at).toLocaleDateString("es-ES")}
-                    </span>
-                  </div>
-                ))}
+                {vehicle.price_history.map((entry, idx) => {
+                  const diffEur = entry.previous_price_eur - entry.new_price_eur;
+                  return (
+                    <div
+                      key={`${entry.created_at}-${idx}`}
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        paddingBottom: "8px",
+                        borderBottom: "1px solid var(--vm-border-subtle)",
+                      }}
+                    >
+                      <span
+                        className="vm-mono"
+                        style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}
+                      >
+                        <span style={{ textDecoration: "line-through", color: "var(--vm-text-secondary)" }}>
+                          {formatPrice(entry.previous_price_eur)}
+                        </span>
+                        <ArrowRight size={15} aria-hidden="true" style={{ color: "var(--vm-accent-ink)" }} />
+                        <strong style={{ color: "var(--vm-accent-ink)" }}>
+                          {formatPrice(entry.new_price_eur)}
+                        </strong>
+                        {diffEur > 0 && (
+                          <span className="vm-badge vm-badge-accent">Ahorro -{formatPrice(diffEur)}</span>
+                        )}
+                      </span>
+                      <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                        {new Date(entry.created_at).toLocaleDateString("es-ES")}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
+
+          {/* Barra de salto rápido a herramientas de cálculo 100 % servidor */}
+          <nav
+            aria-label="Accesos directos a calculadoras del vehículo"
+            style={{
+              marginTop: "var(--vm-space-6)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "8px",
+            }}
+          >
+            <span style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)", fontWeight: 600 }}>
+              Ir directo a:
+            </span>
+            <a href="#economia-mensual" className="vm-quick-chip">
+              ¿Encaja en mi sueldo?
+            </a>
+            <a href="#calculadora-impuestos" className="vm-quick-chip">
+              Impuestos ITP / DGT
+            </a>
+            <a href="#mantenimiento-anual" className="vm-quick-chip">
+              Gasto anual de uso
+            </a>
+            <a href="#entregar-vehiculo" className="vm-quick-chip">
+              Entregar mi vehículo
+            </a>
+          </nav>
+
+          {/* Comprobador 100 % Backend de Economía Mensual Real */}
+          <section id="economia-mensual" className="vm-panel" style={{ marginTop: "var(--vm-space-4)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+              <Wallet size={18} aria-hidden="true" style={{ color: "var(--vm-accent-ink)" }} />
+              <h2 style={{ margin: 0, fontSize: "1.2rem" }}>
+                ¿Encaja este vehículo en tu economía mensual?
+              </h2>
+            </div>
+            <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9rem", marginBottom: "14px" }}>
+              Indica tus ingresos netos al mes y cuánta entrada podrías aportar: nuestro servidor suma la cuota y los gastos mensuales reales (combustible/energía, seguro municipal, revisiones e ITV) para darte una orientación honesta.
+            </p>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: "12px",
+                alignItems: "end",
+              }}
+            >
+              <div className="vm-field">
+                <label htmlFor="econ-income" className="vm-label">
+                  Ingresos netos al mes (€)
+                </label>
+                <input
+                  id="econ-income"
+                  type="number"
+                  min={600}
+                  step={100}
+                  className="vm-input"
+                  value={netIncomeEur}
+                  onChange={(e) => setNetIncomeEur(Number(e.target.value) || 0)}
+                />
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="econ-dp" className="vm-label">
+                  Entrada disponible (€)
+                </label>
+                <input
+                  id="econ-dp"
+                  type="number"
+                  min={0}
+                  step={500}
+                  className="vm-input"
+                  value={econDownPaymentEur}
+                  onChange={(e) => setEconDownPaymentEur(Number(e.target.value) || 0)}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: "12px" }}>
+              <button
+                type="button"
+                disabled={loadingEconomy}
+                onClick={async () => {
+                  setLoadingEconomy(true);
+                  try {
+                    const res = await apiRequest<PersonalEconomyCheckResponse>(
+                      `/api/v1/catalog/listings/${vehicle.slug}/economy-check/`,
+                      {
+                        method: "POST",
+                        body: {
+                          monthly_net_income_eur: netIncomeEur,
+                          down_payment_eur: econDownPaymentEur,
+                          months: 60,
+                          region: vehicle.province || "Madrid",
+                          annual_km: annualKm,
+                        },
+                      }
+                    );
+                    setEconomyCheck(res);
+                  } catch {
+                    setEconomyCheck(null);
+                  } finally {
+                    setLoadingEconomy(false);
+                  }
+                }}
+                className="vm-btn vm-btn-primary vm-btn-sm"
+              >
+                {loadingEconomy ? "Calculando en servidor..." : "Comprobar si encaja en mi economía"}
+              </button>
+            </div>
+
+            {economyCheck && (
+              <div
+                className={`vm-alert ${economyCheck.tier === "comfortable" ? "vm-alert-success" : ""}`}
+                style={{ marginTop: "14px", display: "grid", gap: "8px" }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+                  <span className="vm-badge vm-badge-accent">{economyCheck.label_es}</span>
+                  <span className="vm-mono" style={{ fontSize: "0.875rem", fontWeight: 700 }}>
+                    Impacto total estimado: {formatPrice(economyCheck.total_monthly_impact_eur)}/mes (
+                    {String(economyCheck.income_effort_pct).replace(".", ",")} % de tus ingresos)
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: "0.9rem" }}>{economyCheck.plain_verdict_es}</p>
+                <div className="vm-mono" style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                  Desglose servidor: Cuota {formatPrice(economyCheck.monthly_installment_eur)}/mes + Uso y mantenimiento{" "}
+                  {formatPrice(economyCheck.monthly_running_cost_eur)}/mes · Trámites compra:{" "}
+                  {formatPrice(economyCheck.transfer_taxes_eur)}
+                </div>
+              </div>
+            )}
+          </section>
 
           <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
 
@@ -522,7 +731,7 @@ export const VehicleDetailPage: React.FC = () => {
           />
 
           {/* Coste Anual de Mantenimiento y Uso (TCO 100 % Backend) */}
-          <section className="vm-panel" style={{ marginTop: "var(--vm-space-5)", display: "grid", gap: "12px" }}>
+          <section id="mantenimiento-anual" className="vm-panel" style={{ marginTop: "var(--vm-space-5)", display: "grid", gap: "12px" }}>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
               <div>
                 <h2 style={{ fontSize: "1.15rem", margin: "0 0 4px" }}>
@@ -610,7 +819,7 @@ export const VehicleDetailPage: React.FC = () => {
           </section>
 
           {/* Entrega de vehículo actual como parte de pago (100 % Backend) */}
-          <section className="vm-panel" style={{ marginTop: "var(--vm-space-5)", display: "grid", gap: "12px" }}>
+          <section id="entregar-vehiculo" className="vm-panel" style={{ marginTop: "var(--vm-space-5)", display: "grid", gap: "12px" }}>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
               <div>
                 <h2 style={{ fontSize: "1.15rem", margin: "0 0 4px" }}>
@@ -1278,13 +1487,21 @@ export const VehicleDetailPage: React.FC = () => {
                       <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
                         Preguntas rápidas sugeridas (pulsa una para escribirla automáticamente):
                       </span>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      <div style={{ display: "grid", gap: "6px" }}>
                         {inspectionGuide.suggested_questions_es.map((q) => (
                           <button
                             key={q}
                             type="button"
                             className="vm-btn vm-btn-secondary vm-btn-sm"
-                            style={{ fontSize: "0.78rem", textAlign: "left" }}
+                            style={{
+                              fontSize: "0.8rem",
+                              textAlign: "left",
+                              whiteSpace: "normal",
+                              justifyContent: "flex-start",
+                              lineHeight: 1.35,
+                              paddingBlock: "8px",
+                              width: "100%",
+                            }}
                             onClick={() =>
                               setMessage((prev) => (prev.trim() ? `${prev.trim()}\n${q}` : q))
                             }
@@ -1560,6 +1777,99 @@ export const VehicleDetailPage: React.FC = () => {
             ))}
           </div>
         </section>
+      )}
+
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Galería ampliada del vehículo"
+          onClick={() => setLightboxOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1200,
+            backgroundColor: "rgba(6, 9, 7, 0.92)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "1040px",
+              display: "grid",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+              <div style={{ fontWeight: 700, color: "#F3F6F4" }}>{vehicle.title}</div>
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(false)}
+                aria-label="Cerrar galería ampliada"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                <X size={16} aria-hidden="true" />
+                <span>Cerrar (Esc)</span>
+              </button>
+            </div>
+
+            <div
+              style={{
+                position: "relative",
+                borderRadius: "var(--vm-radius-lg)",
+                overflow: "hidden",
+                border: "1px solid var(--vm-border-strong)",
+                backgroundColor: "#0A0D0B",
+                maxHeight: "76vh",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <img
+                src={activeImage || vehicle.primary_image}
+                alt={vehicle.title}
+                style={{ maxHeight: "76vh", width: "100%", objectFit: "contain" }}
+              />
+              {gallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Fotografía anterior"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)" }}
+                    onClick={() => {
+                      const idx = gallery.findIndex((i) => i.image_url === activeImage);
+                      const prevIdx = ((idx >= 0 ? idx : 0) - 1 + gallery.length) % gallery.length;
+                      setActiveImage(gallery[prevIdx].image_url);
+                    }}
+                  >
+                    <ChevronLeft size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Fotografía siguiente"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)" }}
+                    onClick={() => {
+                      const idx = gallery.findIndex((i) => i.image_url === activeImage);
+                      const nextIdx = ((idx >= 0 ? idx : 0) + 1) % gallery.length;
+                      setActiveImage(gallery[nextIdx].image_url);
+                    }}
+                  >
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

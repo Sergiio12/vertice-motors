@@ -144,12 +144,14 @@ class RegisterSerializer(serializers.Serializer):
 
 class UserSessionSerializer(serializers.ModelSerializer):
     is_current = serializers.SerializerMethodField()
+    device_summary_es = serializers.SerializerMethodField()
 
     class Meta:
         model = UserSession
         fields = [
             "session_token",
             "user_agent",
+            "device_summary_es",
             "mfa_verified",
             "created_at",
             "last_seen_at",
@@ -163,6 +165,37 @@ class UserSessionSerializer(serializers.ModelSerializer):
         if not request:
             return False
         return request.session.get("vm_tracked_session_id") == obj.session_token
+
+    def get_device_summary_es(self, obj: UserSession) -> str:
+        ua = (obj.user_agent or "").lower()
+        if "edg/" in ua or "edge/" in ua:
+            browser = "Navegador Edge"
+        elif "firefox/" in ua:
+            browser = "Navegador Firefox"
+        elif "chrome/" in ua or "chromium" in ua or "crios" in ua:
+            browser = "Navegador Chrome"
+        elif "safari/" in ua:
+            browser = "Navegador Safari"
+        else:
+            browser = "Navegador web"
+
+        if "iphone" in ua:
+            platform = "iPhone"
+        elif "ipad" in ua:
+            platform = "iPad"
+        elif "android" in ua:
+            platform = "Teléfono Android"
+        elif "macintosh" in ua or "mac os" in ua:
+            platform = "Ordenador Mac"
+        elif "windows" in ua:
+            platform = "Ordenador Windows"
+        elif "linux" in ua:
+            platform = "Ordenador Linux"
+        else:
+            platform = "Dispositivo verificado"
+
+        mfa_txt = "Doble verificación MFA activa" if obj.mfa_verified else "Acceso estándar protegido"
+        return f"{browser} en {platform} · {mfa_txt}"
 
 
 class RoleDefinitionSerializer(serializers.ModelSerializer):

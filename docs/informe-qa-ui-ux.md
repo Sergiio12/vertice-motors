@@ -10,13 +10,13 @@
 
 | Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
 | :--- | :--- | :--- |
-| **Suite Backend (TDD, Criptografía, Negocio, Permisos)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **67 / 67 pruebas superadas** (`0` fallos) |
-| **Suite Frontend (TDD, Flujos Comerciales, Accesibilidad)** | `vitest` + Testing Library + `axe-core` | **40 / 40 pruebas superadas** (`14/14` suites) |
+| **Suite Backend (TDD, Criptografía, Negocio, Permisos)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **69 / 69 pruebas superadas** (`0` fallos) |
+| **Suite Frontend (TDD, Flujos Comerciales, Accesibilidad)** | `vitest` + Testing Library + `axe-core` | **42 / 42 pruebas superadas** (`15/15` suites · **111/111 total**) |
 | **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia** (`0` errores TypeScript) |
-| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo y `frontend/src` | **`0` anti-patrones · `0` avisos de contraste** |
-| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre las 13 vistas (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en las 13 pantallas y ambos temas |
-| ** Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
-| **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en las 13 pantallas |
+| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo y `frontend/src` (47 archivos) | **`0` anti-patrones · `0` avisos de contraste** |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre las 18 vistas y subflujos (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en las 18 vistas y ambos temas |
+| **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
+| **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en todas las vistas auditadas |
 | **Seguridad E2E, Cookies y Aislamiento Legal** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`93/93` peticiones firmadas (`X-Vertice-Request-MAC`), `vm_sessionid` `HttpOnly`, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
 | **Análisis Estático y Auditoría de Dependencias** | `ruff`, `bandit -ll`, `pip-audit`, `npm audit --omit=dev` | **`0` hallazgos SAST · `0` vulnerabilidades conocidas** |
 
@@ -130,9 +130,49 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
+### 2.14. Ruta No Encontrada `404` con Recuperación Comercial Directa (`/ruta-inexistente` · `1440×920`)
+- **Diagnóstico Antes:** Cualquier dirección URL inexistente o anuncio retirado renderizaba un rectángulo negro vacío entre la cabecera y el pie de página, dejando al comprador sin explicación ni camino de salida.
+- **Mejora Después:** Página `404` comercial en español llano (*«No hemos encontrado esta página»*) con **buscador directo integrado al catálogo**, botón primario al inventario de vehículos, retorno a portada y enlace a la guía paso a paso.
+
+![Comparativa Antes y Después — Ruta 404 con Recuperación Directa](capturas-qa/comparativas/14-ruta-404-antes-despues.png)
+
+---
+
+### 2.15. Ficha del Vehículo (Sección Media) — Evolución de Precio, Acceso Rápido y Comprobador de Economía Mensual 100 % Backend (`/vehiculo/:slug` · `1440×920`)
+- **Diagnóstico Antes:** En *«Evolución verificada de precio»* la fuente numérica `IBM Plex Mono` no incluía el carácter Unicode `→`, dibujando un cuadrado roto (`174.500 € □ 168.900 €`); además, las cuatro calculadoras inferiores requerían mucho desplazamiento vertical y faltaba una orientación directa sobre si el coche encajaba en el sueldo mensual del comprador.
+- **Mejora Después:** Icono vectorial `<ArrowRight />` nítido con precio anterior tachado y píldora **«Ahorro -5.600 €»**, barra de salto rápido (*¿Encaja en mi sueldo?*, *Impuestos ITP / DGT*, *Gasto anual de uso*, *Entregar mi vehículo*), **visor fotográfico ampliado (Lightbox modal accesible con teclado)** y nuevo **Comprobador de economía mensual 100 % en servidor** (`POST /api/v1/catalog/listings/<slug>/economy-check/`) que suma cuota financiera + mantenimiento mensual real (combustible/energía, seguro, revisiones e ITV) frente a los ingresos netos del usuario.
+
+![Comparativa Antes y Después — Evolución de Precio y Comprobador de Economía Mensual](capturas-qa/comparativas/15-ficha-calculadoras-y-contacto-antes-despues.png)
+
+---
+
+### 2.16. Ficha del Vehículo (Sección Inferior) — Contención Simétrica del Panel de Contacto y Calculadoras (`/vehiculo/:slug` · `1440×920`)
+- **Diagnóstico Antes:** Las sugerencias largas de preguntas rápidas ensanchaban la columna derecha de `.vm-detail-grid`, provocando que los campos *Nombre y apellidos*, *Correo electrónico*, *Teléfono* y el botón *Enviar consulta al vendedor* quedaran **recortados contra el borde derecho** de la pantalla; además, el selector *«Compra a particular (paga impuest...»* se cortaba.
+- **Mejora Después:** Rejilla blindada con `minmax(0, 1.35fr) minmax(0, 0.95fr)` y `min-width: 0` en ambas columnas, chips de preguntas rápidas multilínea y texto claro *«Compra a particular (paga ITP)»*. Todos los campos y botones quedan 100 % contenidos dentro de su tarjeta con márgenes simétricos.
+
+![Comparativa Antes y Después — Contención del Panel de Contacto e Impuestos](capturas-qa/comparativas/16-ficha-similares-y-confianza-antes-despues.png)
+
+---
+
+### 2.17. Mi Cuenta — Perfil, Dispositivos Abiertos en Lenguaje Llano y Privacidad RGPD (`/mi-cuenta` · `1440×920`)
+- **Diagnóstico Antes:** Tres bloques estrechos apilados a la izquierda dejando vacía la mitad derecha de la pantalla, y cadenas técnicas crudas de navegador (`Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36...`) incomprensibles para un usuario sin conocimientos informáticos.
+- **Mejora Después:** Disposición equilibrada en **dos columnas** y resumen de dispositivo traducido en el servidor (`device_summary_es` en `UserSessionSerializer`, por ejemplo: *«Navegador Chrome en Ordenador Linux · Acceso estándar protegido»* con etiqueta *«Activa ahora»* y botón claro *«Cerrar dispositivo»*).
+
+![Comparativa Antes y Después — Perfil, Sesiones en Lenguaje Llano y RGPD](capturas-qa/comparativas/19-perfil-sesiones-rgpd-antes-despues.png)
+
+---
+
+### 2.18. Portal del Comprador — Seguimiento de Favoritos, Consultas y Citas (`/mi-cuenta` · `1440×920`)
+- **Diagnóstico Antes:** Vista inicial vacía sin actividad de demostración y sin atajo directo al comparador cuando el comprador guardaba dos o más vehículos favoritos.
+- **Mejora Después:** Tarjetas completas de vehículos guardados con distintivo ambiental DGT, termómetro de precio, cuota mensual calculada en servidor, acceso directo al **Comparador lado a lado** y bandeja activa de consultas respondidas y citas confirmadas.
+
+![Comparativa Antes y Después — Portal del Comprador](capturas-qa/comparativas/20-portal-comprador-antes-despues.png)
+
+---
+
 ## 3. Invariantes de Seguridad y Arquitectura Verificados en QA
 
-1. **100 % Cálculos y Reglas en Backend:** Todas las cuotas financieras (TIN/TAE), comparativas Contado vs. Financiado, impuestos autonómicos ITP/IVA + tasa DGT, presupuesto máximo mensual inverso, coste anual TCO, valoración de vehículo a cambio, termómetro de precio y puntuación de calidad de anuncios se calculan exclusivamente en Django (`backend/apps/catalog/`). El frontend solo formatea y presenta los resultados firmados.
+1. **100 % Cálculos y Reglas en Backend:** Todas las cuotas financieras (TIN/TAE), comprobación de encaje en la economía mensual (`/economy-check/`), comparativas Contado vs. Financiado, impuestos autonómicos ITP/IVA + tasa DGT, presupuesto máximo mensual inverso, coste anual TCO, valoración de vehículo a cambio, termómetro de precio, traducción de dispositivos activos (`device_summary_es`) y puntuación de calidad de anuncios se calculan exclusivamente en Django (`backend/apps/`). El frontend solo formatea y presenta los resultados firmados.
 2. **Canal Cifrado de Extremo a Extremo y Prueba de Posesión:** En la prueba E2E sobre Chromium real se verificaron `93/93` peticiones API protegidas con `ECDH P-256 + HKDF-SHA256 + AES-256-GCM`, firma por petición `X-Vertice-Request-MAC` (HMAC-SHA256), identificador de correlación `X-Vertice-Request-Id` y verificación de integridad `X-Vertice-Content-SHA256`.
 3. **Cifrado en Reposo Verificado:** `38` campos sensibles cifrados en base de datos con `AES-256-GCM` y rotación HKDF verificada (`0` registros pendientes de recifrado).
 4. **Cero Tokens en `localStorage`:** Sesiones gestionadas mediante cookie `vm_sessionid` con atributo `HttpOnly` activo y `SameSite=Lax`.

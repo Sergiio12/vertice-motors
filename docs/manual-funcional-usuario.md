@@ -301,5 +301,14 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   En ordenador tienes siempre a la izquierda la columna **«Refinar criterios»** junto a las fotos de los vehículos para que veas cómo cambia el listado al instante sin perder de vista los coches y motos. En el teléfono móvil, los filtros quedan recogidos para que veas primero los vehículos; pulsa **«Mostrar filtros»** cuando quieras afinar por precio, kilómetros, año o etiqueta ambiental DGT.
 - **«No recuerdo bien qué contraseña estoy escribiendo al entrar: ¿puedo verla antes de pulsar Entrar?»**
   Sí. Junto al recuadro de contraseña en la pantalla de **Acceso** tienes el botón con el icono del ojo (**Mostrar / Ocultar contraseña**) para revisar lo que has escrito con total comodidad.
+- **«¿Cómo sé de verdad si un coche o moto encaja en mi sueldo mensual contando también la gasolina, el seguro y las revisiones?»**
+  Dentro de la ficha de cualquier vehículo publicado verás la tarjeta **«¿Encaja este vehículo en tu economía mensual?»** (también puedes saltar directamente a ella pulsando el botón superior *«¿Encaja en mi sueldo?»*). Solo tienes que indicar tus **ingresos netos al mes** y cuánta **entrada disponible** podrías aportar, y pulsar **«Comprobar si encaja en mi economía»**. Nuestro servidor suma automáticamente la cuota mensual más el gasto mensual real de uso y mantenimiento y te responde en palabras claras (*Compra muy desahogada*, *Encaja bien en tu presupuesto*, *Ajustado: conviene valorar más entrada* o *Exigente para tus ingresos actuales*), indicándote además qué precio máximo de vehículo te resultaría cómodo.
+- **«¿Puedo ver las fotografías del coche o de la moto en grande para apreciar mejor los detalles?»**
+  Sí. En la ficha de cualquier vehículo pulsa sobre la fotografía principal o el botón **«Ampliar foto»**: se abrirá una pantalla ampliada a gran tamaño donde puedes pasar de una imagen a otra con las flechas o cerrar con la tecla `Esc`.
+- **«En Mi cuenta veo los dispositivos con sesión abierta: ¿cómo sé cuál es mi ordenador o mi móvil?»**
+  En **Mi cuenta → Perfil y sesiones**, el servidor traduce automáticamente la información técnica de cada conexión a español sencillo (por ejemplo: *«Navegador Chrome en Ordenador Windows»* o *«Teléfono iPhone»*), marca con **«Activa ahora»** el dispositivo que estás usando en este momento y te permite cerrar cualquier otro con el botón **«Cerrar dispositivo»**.
+- **«He entrado en un enlace antiguo que ya no existe: ¿cómo vuelvo a encontrar el coche que buscaba?»**
+  Si abres una dirección que haya cambiado o un anuncio finalizado, verás un aviso claro con un **buscador directo integrado** para escribir al instante la marca, el modelo o la ciudad que te interese sin tener que retroceder.
+
 
 

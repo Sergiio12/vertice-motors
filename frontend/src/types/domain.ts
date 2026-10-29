@@ -624,6 +624,18 @@ export interface SellerPriceImpactSimulation {
   plain_explanation_es: string;
 }
 
+export interface PersonalEconomyCheckResponse {
+  tier: "comfortable" | "reasonable" | "demanding";
+  label_es: string;
+  monthly_installment_eur: number;
+  monthly_running_cost_eur: number;
+  total_monthly_impact_eur: number;
+  income_effort_pct: number;
+  transfer_taxes_eur: number;
+  recommended_down_payment_eur: number;
+  plain_verdict_es: string;
+}
+
 
 
 

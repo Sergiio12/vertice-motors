@@ -76,7 +76,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   const transfer = quote?.transfer;
 
   return (
-    <section className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
+    <section id="calculadora-impuestos" className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
       <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>
         Calculadora orientativa de transferencia y cambio de nombre
       </h2>
@@ -88,7 +88,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
           gap: "14px",
           marginTop: "14px",
         }}
@@ -121,8 +121,8 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
             value={saleMode}
             onChange={(e) => setSaleMode(e.target.value as "private" | "dealer")}
           >
-            <option value="private">Compra a particular (paga impuesto autonómico ITP)</option>
-            <option value="dealer">Compra a profesional con factura (sin impuesto ITP)</option>
+            <option value="private">Particular (con impuesto ITP)</option>
+            <option value="dealer">Concesionario con factura (sin ITP)</option>
           </select>
         </div>
       </div>

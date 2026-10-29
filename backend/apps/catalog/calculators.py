@@ -1761,6 +1761,110 @@ def compute_seller_price_impact_simulation(
     }
 
 
+def compute_personal_economy_check(
+    listing: VehicleListing,
+    *,
+    monthly_net_income_eur: int,
+    down_payment_eur: int = 0,
+    months: int = 60,
+    region: str = "Madrid",
+    annual_km: int = 15000,
+) -> dict[str, Any]:
+    """
+    Comprobador 100 % Backend de economía doméstica prudente:
+    suma cuota exacta sobre saldo neto + gasto mensual real de uso/mantenimiento (TCO/12),
+    calcula qué porcentaje de los ingresos netos mensuales absorbe el vehículo y sugiere
+    la entrada recomendada para situarse por debajo del umbral prudente del 20 %.
+    """
+    regional_cfg = get_published_section("regional")
+    clean_income = max(600, min(100_000, int(monthly_net_income_eur)))
+    price_eur = max(0, int(listing.price_eur))
+    clean_dp = max(0, min(price_eur, int(down_payment_eur)))
+    max_months = int(regional_cfg.get("max_financing_months", 96))
+    clean_months = max(12, min(max_months, int(months)))
+    clean_km = max(3000, min(80_000, int(annual_km)))
+
+    sale_mode = "dealer" if getattr(listing.owner, "seller_type", "private") == "dealer" else "private"
+    base_quote = calculate_vehicle_quote(
+        price_eur=price_eur,
+        region=region,
+        sale_mode=sale_mode,
+        down_payment_pct=0,
+        months=clean_months,
+    )
+    transfer_taxes_eur = int(base_quote["transfer"]["total_acquisition_eur"]) - price_eur
+
+    principal_eur = max(0, price_eur - clean_dp)
+    tin_pct = float(regional_cfg.get("reference_tin_pct", 6.45))
+    monthly_rate = (tin_pct / 100.0) / 12.0
+
+    if principal_eur == 0:
+        monthly_installment_eur = 0
+        factor = 0.0
+    elif monthly_rate <= 0:
+        monthly_installment_eur = _round_int(Decimal(str(principal_eur)) / Decimal(str(clean_months)))
+        factor = 1.0 / clean_months
+    else:
+        factor = (monthly_rate * ((1.0 + monthly_rate) ** clean_months)) / (
+            ((1.0 + monthly_rate) ** clean_months) - 1.0
+        )
+        monthly_installment_eur = _round_int(Decimal(str(principal_eur * factor)))
+
+    tco = calculate_annual_ownership_cost(listing=listing, annual_km=clean_km)
+    monthly_running_cost_eur = int(tco["total_monthly_eur"])
+    total_monthly_impact_eur = monthly_installment_eur + monthly_running_cost_eur
+
+    effort_dec = (Decimal(str(total_monthly_impact_eur)) / Decimal(str(clean_income))) * Decimal("100")
+    income_effort_pct = float(effort_dec.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+    target_max_monthly = int(Decimal(str(clean_income)) * Decimal("0.20"))
+    max_affordable_installment = max(0, target_max_monthly - monthly_running_cost_eur)
+    if factor > 0 and monthly_installment_eur > max_affordable_installment:
+        max_principal = int(max_affordable_installment / factor)
+        recommended_down_payment_eur = min(price_eur, max(clean_dp, price_eur - max_principal))
+    else:
+        recommended_down_payment_eur = 0
+
+    effort_str = str(income_effort_pct).replace(".", ",")
+    total_fmt = f"{total_monthly_impact_eur:,} €/mes".replace(",", ".")
+
+    if income_effort_pct <= 20.0:
+        tier = "comfortable"
+        label_es = "Holgado para tu bolsillo"
+        verdict = (
+            f"Supone unos {total_fmt} sumando cuota y uso ({effort_str} % de tus ingresos mensuales), "
+            "dentro del margen doméstico más holgado y recomendable."
+        )
+    elif income_effort_pct <= 30.0:
+        tier = "reasonable"
+        label_es = "Ajustado pero asumible"
+        verdict = (
+            f"Supone unos {total_fmt} al mes con gastos de uso incluidos ({effort_str} % de tus ingresos). "
+            "Es viable si no acumulas otros préstamos importantes."
+        )
+    else:
+        tier = "demanding"
+        label_es = "Exigente para tus ingresos actuales"
+        rec_fmt = f"{recommended_down_payment_eur:,} €".replace(",", ".")
+        verdict = (
+            f"Absorbería unos {total_fmt} mensuales ({effort_str} % de tus ingresos). "
+            f"Para llevarlo con holgura convendría aportar alrededor de {rec_fmt} de entrada o elegir una unidad más económica."
+        )
+
+    return {
+        "tier": tier,
+        "label_es": label_es,
+        "monthly_installment_eur": monthly_installment_eur,
+        "monthly_running_cost_eur": monthly_running_cost_eur,
+        "total_monthly_impact_eur": total_monthly_impact_eur,
+        "income_effort_pct": income_effort_pct,
+        "transfer_taxes_eur": max(55, transfer_taxes_eur),
+        "recommended_down_payment_eur": recommended_down_payment_eur,
+        "plain_verdict_es": verdict,
+    }
+
+
+
 
 
 

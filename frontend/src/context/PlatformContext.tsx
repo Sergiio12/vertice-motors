@@ -292,9 +292,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       root.style.setProperty("--vm-bg-primary", vis.bg_primary);
       root.style.setProperty("--vm-bg-surface", vis.bg_surface);
       root.style.setProperty("--vm-bg-elevated", vis.bg_elevated);
-      root.style.setProperty("--vm-brand-forest", vis.brand_forest);
+      root.style.setProperty(
+        "--vm-brand-forest",
+        effectiveTheme === "light" ? "#DFEDE4" : vis.brand_forest
+      );
       root.style.setProperty("--vm-brand-accent", vis.brand_accent);
-      root.style.setProperty("--vm-accent-ink", effectiveTheme === "light" ? "#165B36" : vis.brand_accent);
+      root.style.setProperty(
+        "--vm-accent-ink",
+        effectiveTheme === "light" ? "#145331" : vis.brand_accent
+      );
       root.style.setProperty("--vm-text-on-accent", vis.text_on_accent);
       root.style.setProperty("--vm-text-primary", vis.text_primary);
       root.style.setProperty("--vm-text-secondary", vis.text_secondary);

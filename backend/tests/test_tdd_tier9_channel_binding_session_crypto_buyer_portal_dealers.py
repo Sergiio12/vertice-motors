@@ -153,6 +153,8 @@ def test_buyer_own_inquiries_with_seller_replies_and_self_service_appointment_ca
     listing = VehicleListing.objects.filter(status="published").first()
     assert buyer is not None and listing is not None
 
+    pre_buyer_inquiries = SellerContactRequest.objects.filter(sender_user=buyer).count()
+
     SellerContactRequest.objects.create(
         listing=listing,
         sender_user=buyer,
@@ -189,7 +191,8 @@ def test_buyer_own_inquiries_with_seller_replies_and_self_service_appointment_ca
     inq_resp = client.get("/api/v1/inquiries/mine/")
     assert inq_resp.status_code == 200
     results = inq_resp.json()["results"]
-    assert len(results) == 1
+    assert len(results) == pre_buyer_inquiries + 1
+    assert all(r["topic"] != "Consulta ajena confidencial" for r in results)
     assert results[0]["reply_message"] == "Sí, dispone de todas las revisiones selladas en servicio oficial."
     assert results[0]["status_label"] == "Respondida por el vendedor"
 

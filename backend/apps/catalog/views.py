@@ -2281,6 +2281,48 @@ class SellerListingPriceImpactView(APIView):
         )
 
 
+class PublicListingEconomyCheckView(APIView):
+    """Comprobador 100 % Backend de encaje real en la economía mensual del comprador."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import compute_personal_economy_check
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+            status="published",
+        )
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            income = int(body.get("monthly_net_income_eur", 2400))
+            dp = int(body.get("down_payment_eur", 4000))
+            months = int(body.get("months", 60))
+            annual_km = int(body.get("annual_km", 15000))
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "error": {
+                        "code": "validation_error",
+                        "message": "Revisa que los importes de ingresos y entrada sean números válidos.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        region = str(body.get("region") or listing.province or "Madrid")[:64]
+        result = compute_personal_economy_check(
+            listing,
+            monthly_net_income_eur=income,
+            down_payment_eur=dp,
+            months=months,
+            region=region,
+            annual_km=annual_km,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+
 
 
 

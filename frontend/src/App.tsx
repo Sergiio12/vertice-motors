@@ -16,6 +16,7 @@ import { PublicContentPage } from "./pages/PublicContentPage";
 import { AuthPage } from "./pages/AuthPage";
 import { AccountPortalPage } from "./pages/AccountPortalPage";
 import { AdminWorkspacePage } from "./pages/admin/AdminWorkspacePage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 export const AppShell: React.FC = () => {
   return (
@@ -34,6 +35,7 @@ export const AppShell: React.FC = () => {
           <Route path="/acceso" element={<AuthPage />} />
           <Route path="/mi-cuenta" element={<AccountPortalPage />} />
           <Route path="/panel-admin" element={<AdminWorkspacePage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
       <Footer />
