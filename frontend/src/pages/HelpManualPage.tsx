@@ -102,7 +102,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Publica tu coche o motocicleta como particular o profesional con fotografías limpias y gestión sencilla de interesados.",
     steps: [
       "Pulsa «Acceder» arriba a la derecha, elige «Crear cuenta», selecciona el perfil «Quiero vender vehículos» y completa tus datos básicos.",
-      "Dentro de «Mi cuenta», pulsa «Nuevo anuncio», indica marca, modelo, año, kilómetros, precio y una descripción clara del estado y mantenimiento.",
+      "Dentro de «Mi cuenta», pulsa «Nuevo anuncio», indica marca, modelo, año, kilómetros y potencia; si dudas sobre el valor, pulsa «Calcular precio recomendado y título» para que nuestro servidor te sugiera el precio ideal y el titular.",
       "Sube las fotografías de tu vehículo (la plataforma limpia automáticamente datos ocultos de ubicación de tu cámara para proteger tu privacidad).",
       "Pulsa «Enviar a revisión» para que el equipo verifique el anuncio y quede visible públicamente. Desde esa misma pantalla podrás pausarlo o marcarlo como vendido cuando cierres el trato.",
     ],

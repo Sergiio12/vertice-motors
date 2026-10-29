@@ -1566,3 +1566,89 @@ class PublicVehicleCompareView(APIView):
         )
 
 
+class PublicValuationEstimateView(APIView):
+    """Tasación orientativa y sugerencia de titular en servidor para vendedores sin conocimientos comerciales."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from apps.catalog.calculators import estimate_seller_vehicle_valuation
+
+        data = request.data if isinstance(request.data, dict) else {}
+        cat_slug = str(data.get("category_slug") or "coches").strip()
+        brand_slug = str(data.get("brand_slug") or "").strip()
+        model_name = str(data.get("model_name") or "").strip()
+        fuel_type = str(data.get("fuel_type") or "gasolina").strip()
+        transmission = str(data.get("transmission") or "automatico").strip()
+
+        brand_obj = Brand.objects.filter(slug=brand_slug).first() if brand_slug else None
+        brand_name = brand_obj.name if brand_obj is not None else (brand_slug.capitalize() or "Vehículo")
+
+        try:
+            year = max(1960, min(2028, int(data.get("year", 2023))))
+            mileage_km = max(0, min(1_500_000, int(data.get("mileage_km", 25000))))
+            power_cv = max(5, min(2500, int(data.get("power_cv", 150))))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_valuation_input", "message": "Revise año, kilómetros y potencia."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = estimate_seller_vehicle_valuation(
+            category_slug=cat_slug,
+            brand_name=brand_name,
+            brand_slug=brand_slug,
+            model_name=model_name,
+            year=year,
+            mileage_km=mileage_km,
+            power_cv=power_cv,
+            fuel_type=fuel_type,
+            transmission=transmission,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class PublicListingSafeDossierView(APIView):
+    """Genera en servidor la Hoja Informativa de Compra Segura con desglose llave en mano y pasos legales."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import build_safe_purchase_dossier
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category", "brand"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        default_sale_mode = "dealer" if listing.owner.seller_type == "dealer" else "private"
+        region = str(data.get("region") or listing.province or "Madrid").strip()
+        sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
+        try:
+            down_payment_pct = int(data.get("down_payment_pct", 20))
+            months = int(data.get("months", 60))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_dossier_params", "message": "Parámetros de simulación no válidos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        dossier = build_safe_purchase_dossier(
+            listing=listing,
+            region=region,
+            sale_mode=sale_mode,
+            down_payment_pct=down_payment_pct,
+            months=months,
+        )
+        return Response(dossier, status=status.HTTP_200_OK)
+
+
+

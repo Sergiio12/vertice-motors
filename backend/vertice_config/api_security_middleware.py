@@ -180,6 +180,11 @@ class ApiPerimeterAndCryptoMiddleware:
         if getattr(response, "content", b"") and "application/json" in resp_ct:
             response["X-Vertice-Content-SHA256"] = hashlib.sha256(response.content).hexdigest()
 
+        user_obj = getattr(request, "user", None)
+        if response.get("X-Vertice-Encrypted") == "1" or getattr(user_obj, "is_authenticated", False):
+            if "no-store" not in str(response.get("Cache-Control", "")).lower():
+                response["Cache-Control"] = "no-store, private"
+
         return response
 
 

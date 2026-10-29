@@ -220,6 +220,7 @@ export interface VehicleListing {
   model_name: string;
   year: number;
   price_eur: number;
+  monthly_from_eur?: number;
   mileage_km: number;
   power_cv: number;
   fuel_type: string;
@@ -230,6 +231,11 @@ export interface VehicleListing {
   description?: string;
   commercial_tags: string[];
   dynamic_attributes: Record<string, string | number | boolean>;
+  environmental_badge?: {
+    code: string;
+    label: string;
+    zbe_summary: string;
+  };
   primary_image: string;
   images?: ListingImage[];
   price_history?: ListingPriceHistoryItem[];
@@ -340,4 +346,45 @@ export interface ServerComparisonResponse {
     price_per_cv_eur: Record<string, number>;
   };
 }
+
+export interface ValuationEstimateResponse {
+  min_recommended_eur: number;
+  ideal_recommended_eur: number;
+  max_recommended_eur: number;
+  suggested_title: string;
+  environmental_badge: {
+    code: string;
+    label: string;
+    zbe_summary: string;
+  };
+  comparable_count: number;
+  explanation_es: string;
+}
+
+export interface SafePurchaseDossierResponse {
+  vehicle: {
+    slug: string;
+    title: string;
+    brand_name: string;
+    model_name: string;
+    year: number;
+    mileage_km: number;
+    power_cv: number;
+    city: string;
+    province: string;
+    price_eur: number;
+  };
+  environmental_badge: {
+    code: string;
+    label: string;
+    zbe_summary: string;
+  };
+  quote: ServerVehicleQuoteResponse;
+  buyer_checklist: {
+    step: number;
+    title: string;
+    detail: string;
+  }[];
+}
+
 

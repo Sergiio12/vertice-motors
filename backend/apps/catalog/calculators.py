@@ -4,6 +4,7 @@ El frontend jamás realiza operaciones financieras, tributarias ni de ranking co
 """
 from __future__ import annotations
 
+import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -163,3 +164,237 @@ def compute_comparison_highlights(listings: list[VehicleListing]) -> dict[str, A
         "newest_year_public_id": str(newest_yr.public_id),
         "price_per_cv_eur": price_per_cv,
     }
+
+
+def _norm_token(value: str | None) -> str:
+    raw = unicodedata.normalize("NFKD", (value or "").strip().lower())
+    return "".join(ch for ch in raw if not unicodedata.combining(ch))
+
+
+def compute_dgt_environmental_badge(*, category_slug: str, fuel_type: str, year: int) -> dict[str, str]:
+    """
+    Determina el distintivo ambiental oficial de la DGT (España) en servidor:
+    - CERO ('0'): 100 % eléctricos o híbridos enchufables de gran autonomía.
+    - ECO: híbridos, microhíbridos y GLP/GNC homologados.
+    - C (Verde): gasolina desde 2006 (motos Euro 3/4 desde 2007) y diésel desde 2015.
+    - B (Amarilla): gasolina 2001-2005 (motos 2003-2006) y diésel 2006-2014.
+    - SIN_DISTINTIVO: anteriores o clásicos.
+    """
+    fuel = _norm_token(fuel_type)
+    cat = _norm_token(category_slug or "coches")
+    yr = int(year or 2020)
+
+    if "electric" in fuel or "enchufable" in fuel or fuel == "phev":
+        return {
+            "code": "0",
+            "label": "Etiqueta CERO Emisiones",
+            "zbe_summary": "Acceso y estacionamiento libre sin restricciones en Zonas de Bajas Emisiones (ZBE).",
+        }
+    if "hibrid" in fuel or fuel in ("glp", "gnc"):
+        return {
+            "code": "ECO",
+            "label": "Etiqueta ECO",
+            "zbe_summary": "Acceso permitido a Zonas de Bajas Emisiones y bonificaciones habituales en estacionamiento regulado.",
+        }
+    if cat == "motos":
+        if yr >= 2007:
+            return {
+                "code": "C",
+                "label": "Etiqueta C (Verde)",
+                "zbe_summary": "Circulación permitida en Zonas de Bajas Emisiones según ordenanza municipal vigente.",
+            }
+        if yr >= 2003:
+            return {
+                "code": "B",
+                "label": "Etiqueta B (Amarilla)",
+                "zbe_summary": "Circulación general permitida; en ZBE céntricas puede requerir estacionamiento en parking público.",
+            }
+    else:
+        if ("gasolina" in fuel and yr >= 2006) or ("diesel" in fuel and yr >= 2015):
+            return {
+                "code": "C",
+                "label": "Etiqueta C (Verde)",
+                "zbe_summary": "Circulación permitida en Zonas de Bajas Emisiones según ordenanza municipal vigente.",
+            }
+        if ("gasolina" in fuel and yr >= 2001) or ("diesel" in fuel and yr >= 2006):
+            return {
+                "code": "B",
+                "label": "Etiqueta B (Amarilla)",
+                "zbe_summary": "Circulación general permitida; en ZBE de especial protección puede requerir acceso a parking.",
+            }
+
+    return {
+        "code": "SIN_DISTINTIVO",
+        "label": "Clásico / Sin etiqueta ambiental",
+        "zbe_summary": "Consulte las exenciones para vehículos históricos o residentes en su municipio.",
+    }
+
+
+def compute_quick_monthly_from_eur(price_eur: int, regional_cfg: dict[str, Any] | None = None) -> int:
+    """Cuota mensual mínima orientativa en servidor (entrada 20 % al plazo máximo configurado), O(1) en memoria."""
+    cfg = regional_cfg if regional_cfg is not None else get_published_section("regional")
+    months = max(12, int(cfg.get("max_financing_months", 96)))
+    tin_pct = float(cfg.get("reference_tin_pct", 6.45))
+    principal = max(0, int(round(price_eur * 0.80)))
+    if principal == 0:
+        return 0
+    monthly_rate = (tin_pct / 100.0) / 12.0
+    if monthly_rate <= 0:
+        return max(1, int(round(principal / months)))
+    factor = (monthly_rate * ((1.0 + monthly_rate) ** months)) / (((1.0 + monthly_rate) ** months) - 1.0)
+    return _round_int(Decimal(str(principal * factor)))
+
+
+def estimate_seller_vehicle_valuation(
+    *,
+    category_slug: str,
+    brand_name: str,
+    brand_slug: str,
+    model_name: str,
+    year: int,
+    mileage_km: int,
+    power_cv: int,
+    fuel_type: str,
+    transmission: str,
+) -> dict[str, Any]:
+    """
+    Asistente de tasación orientativa 100 % en servidor para vendedores sin experiencia comercial:
+    combina referencias reales publicadas de la misma marca/categoría con curva determinista Decimal.
+    """
+    current_year = 2026
+    age = max(0, current_year - int(year))
+    clean_cv = max(15, int(power_cv))
+    clean_km = max(0, int(mileage_km))
+
+    norm_fuel = _norm_token(fuel_type)
+    norm_trans = _norm_token(transmission)
+    norm_cat = _norm_token(category_slug)
+
+    # Base algorítmica por potencia, segmento y propulsión
+    unit_per_cv = Decimal("145") if norm_cat == "motos" else Decimal("235")
+    if "electric" in norm_fuel or "hibrid" in norm_fuel:
+        unit_per_cv *= Decimal("1.08")
+    if "automat" in norm_trans and norm_cat != "motos":
+        unit_per_cv *= Decimal("1.05")
+
+    base_new = Decimal(str(clean_cv)) * unit_per_cv
+    age_factor = max(Decimal("0.22"), Decimal("1.00") - (Decimal(str(age)) * Decimal("0.075")))
+    km_penalty_units = Decimal(str(clean_km)) / Decimal("15000")
+    km_factor = max(Decimal("0.35"), Decimal("1.00") - (km_penalty_units * Decimal("0.035")))
+    formula_estimate = base_new * age_factor * km_factor
+
+    # Ponderación con inventario comparable real publicado en base de datos
+    comparables = list(
+        VehicleListing.objects.filter(
+            status="published",
+            category__slug=category_slug,
+            brand__slug=brand_slug,
+        ).values_list("price_eur", flat=True)[:20]
+    )
+    if comparables:
+        avg_market = Decimal(str(sum(comparables))) / Decimal(str(len(comparables)))
+        ideal_dec = (formula_estimate * Decimal("0.55")) + (avg_market * Decimal("0.45"))
+        basis_note = f"combinando {len(comparables)} anuncios comparables publicados de {brand_name} con los años, potencia y kilometraje indicados"
+    else:
+        ideal_dec = formula_estimate
+        basis_note = "según potencia declarada, antigüedad, kilometraje y tipo de motorización en el mercado español"
+
+    ideal_eur = max(1200, _round_int(ideal_dec / Decimal("100")) * 100)
+    min_eur = max(1000, _round_int((Decimal(str(ideal_eur)) * Decimal("0.91")) / Decimal("100")) * 100)
+    max_eur = max(ideal_eur + 300, _round_int((Decimal(str(ideal_eur)) * Decimal("1.09")) / Decimal("100")) * 100)
+
+    trans_txt = "Automático" if "automat" in norm_trans else "Manual"
+    fuel_map = {"gasolina": "Gasolina", "diesel": "Diésel", "hibrido": "Híbrido", "electrico": "Eléctrico"}
+    clean_model = (model_name or " Edición Selección").strip()
+    suggested_title = f"{brand_name} {clean_model} {clean_cv} CV {trans_txt} ({year})".strip()
+
+    badge = compute_dgt_environmental_badge(category_slug=category_slug, fuel_type=fuel_type, year=year)
+    return {
+        "min_recommended_eur": min_eur,
+        "ideal_recommended_eur": ideal_eur,
+        "max_recommended_eur": max_eur,
+        "suggested_title": suggested_title[:155],
+        "environmental_badge": badge,
+        "comparable_count": len(comparables),
+        "explanation_es": (
+            f"Rango orientativo calculado por nuestro servidor {basis_note}. "
+            f"Corresponde a motor {fuel_map.get(norm_fuel, fuel_type)} con {badge['label']}."
+        ),
+    }
+
+
+def build_safe_purchase_dossier(
+    *,
+    listing: VehicleListing,
+    region: str,
+    sale_mode: str,
+    down_payment_pct: int,
+    months: int,
+) -> dict[str, Any]:
+    """Construye en servidor la Hoja Informativa de Compra Segura lista para revisar o imprimir."""
+    quote = calculate_vehicle_quote(
+        price_eur=listing.price_eur,
+        region=region,
+        sale_mode=sale_mode,
+        down_payment_pct=down_payment_pct,
+        months=months,
+    )
+    badge = compute_dgt_environmental_badge(
+        category_slug=listing.category.slug,
+        fuel_type=listing.fuel_type,
+        year=listing.year,
+    )
+    checklist = [
+        {
+            "step": 1,
+            "title": "Solicitar informe oficial de la DGT",
+            "detail": "Confirma que la matrícula está libre de cargas, embargos o reserva de dominio antes de entregar señal.",
+        },
+        {
+            "step": 2,
+            "title": "Comprobar ficha técnica, ITV y libro de mantenimiento",
+            "detail": "Verifica que el kilometraje anotado en las inspecciones ITV coincide con el marcador actual.",
+        },
+        {
+            "step": 3,
+            "title": "Realizar visita presencial, prueba en carretera o videollamada",
+            "detail": "Usa el botón «Reservar cita o prueba» de esta misma ficha para acordar día y hora con constancia registrada.",
+        },
+        {
+            "step": 4,
+            "title": "Firmar contrato de compraventa o exigir factura profesional",
+            "detail": (
+                "Al tratarse de venta profesional, exige factura con IVA desglosado y cobertura de garantía legal."
+                if sale_mode == "dealer"
+                else "Entre particulares, firma contrato por duplicado indicando fecha y hora exacta de entrega."
+            ),
+        },
+        {
+            "step": 5,
+            "title": "Liquidar impuesto autonómico (si procede) y cambio de nombre en DGT",
+            "detail": f"Desembolso total llave en mano estimado para {quote['transfer']['region']}: {quote['transfer']['total_acquisition_eur']:,} €.".replace(",", "."),
+        },
+        {
+            "step": 6,
+            "title": "Activar seguro obligatorio antes de retirar el vehículo",
+            "detail": "Contrata póliza activa desde el minuto de la entrega y conserva el justificante provisional.",
+        },
+    ]
+    return {
+        "vehicle": {
+            "slug": listing.slug,
+            "title": listing.title,
+            "brand_name": listing.brand.name,
+            "model_name": listing.model_name,
+            "year": listing.year,
+            "mileage_km": listing.mileage_km,
+            "power_cv": listing.power_cv,
+            "city": listing.city,
+            "province": listing.province,
+            "price_eur": listing.price_eur,
+        },
+        "environmental_badge": badge,
+        "quote": quote,
+        "buyer_checklist": checklist,
+    }
+

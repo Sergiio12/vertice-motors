@@ -465,7 +465,259 @@ export const AdminConfigCenterTab: React.FC = () => {
       );
     }
 
-    // Listas avanzadas (enlaces de menú o plantillas multiparte)
+    // Listas visuales de enlaces de navegación ({ label, href })
+    if (
+      Array.isArray(value) &&
+      value.every(
+        (item) => typeof item === "object" && item !== null && "label" in item && "href" in item
+      )
+    ) {
+      const linkItems = value as { label: string; href: string; external?: boolean }[];
+      return (
+        <fieldset
+          key={key}
+          style={{
+            gridColumn: "1 / -1",
+            border: "1px solid var(--vm-border-subtle)",
+            borderRadius: "var(--vm-radius-md)",
+            padding: "16px",
+            margin: 0,
+            display: "grid",
+            gap: "10px",
+          }}
+        >
+          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
+          {linkItems.map((lnk, idx) => (
+            <div
+              key={`${idx}-${lnk.href}`}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr auto",
+                gap: "10px",
+                alignItems: "end",
+              }}
+            >
+              <div className="vm-field">
+                <label htmlFor={`${id}-lbl-${idx}`} className="vm-label">
+                  Texto del enlace #{idx + 1}
+                </label>
+                <input
+                  id={`${id}-lbl-${idx}`}
+                  type="text"
+                  className="vm-input"
+                  value={lnk.label}
+                  onChange={(e) => {
+                    const copy = [...linkItems];
+                    copy[idx] = { ...copy[idx], label: e.target.value };
+                    handleFieldChange(key, copy);
+                  }}
+                />
+              </div>
+              <div className="vm-field">
+                <label htmlFor={`${id}-href-${idx}`} className="vm-label">
+                  Dirección o ruta #{idx + 1}
+                </label>
+                <input
+                  id={`${id}-href-${idx}`}
+                  type="text"
+                  className="vm-input"
+                  value={lnk.href}
+                  onChange={(e) => {
+                    const copy = [...linkItems];
+                    copy[idx] = { ...copy[idx], href: e.target.value };
+                    handleFieldChange(key, copy);
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                aria-label={`Eliminar enlace ${lnk.label || idx + 1}`}
+                onClick={() => handleFieldChange(key, linkItems.filter((_, i) => i !== idx))}
+              >
+                Quitar
+              </button>
+            </div>
+          ))}
+          <div>
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              onClick={() =>
+                handleFieldChange(key, [...linkItems, { label: "Nuevo enlace", href: "/catalogo" }])
+              }
+            >
+              Añadir enlace al menú
+            </button>
+          </div>
+        </fieldset>
+      );
+    }
+
+    // Listas visuales de opciones seleccionables ({ value, label })
+    if (
+      Array.isArray(value) &&
+      value.every(
+        (item) => typeof item === "object" && item !== null && "value" in item && "label" in item
+      )
+    ) {
+      const optItems = value as { value: string; label: string }[];
+      return (
+        <fieldset
+          key={key}
+          style={{
+            gridColumn: "1 / -1",
+            border: "1px solid var(--vm-border-subtle)",
+            borderRadius: "var(--vm-radius-md)",
+            padding: "16px",
+            margin: 0,
+            display: "grid",
+            gap: "10px",
+          }}
+        >
+          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
+          {optItems.map((opt, idx) => (
+            <div
+              key={`${idx}-${opt.value}`}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr auto",
+                gap: "10px",
+                alignItems: "end",
+              }}
+            >
+              <div className="vm-field">
+                <label htmlFor={`${id}-olbl-${idx}`} className="vm-label">
+                  Nombre visible #{idx + 1}
+                </label>
+                <input
+                  id={`${id}-olbl-${idx}`}
+                  type="text"
+                  className="vm-input"
+                  value={opt.label}
+                  onChange={(e) => {
+                    const copy = [...optItems];
+                    copy[idx] = { ...copy[idx], label: e.target.value };
+                    handleFieldChange(key, copy);
+                  }}
+                />
+              </div>
+              <div className="vm-field">
+                <label htmlFor={`${id}-oval-${idx}`} className="vm-label">
+                  Identificador interno #{idx + 1}
+                </label>
+                <input
+                  id={`${id}-oval-${idx}`}
+                  type="text"
+                  className="vm-input vm-mono"
+                  value={opt.value}
+                  onChange={(e) => {
+                    const copy = [...optItems];
+                    copy[idx] = { ...copy[idx], value: e.target.value };
+                    handleFieldChange(key, copy);
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                aria-label={`Quitar opción ${opt.label || idx + 1}`}
+                onClick={() => handleFieldChange(key, optItems.filter((_, i) => i !== idx))}
+              >
+                Quitar
+              </button>
+            </div>
+          ))}
+          <div>
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              onClick={() =>
+                handleFieldChange(key, [...optItems, { value: "nueva_opcion", label: "Nueva opción" }])
+              }
+            >
+              Añadir opción
+            </button>
+          </div>
+        </fieldset>
+      );
+    }
+
+    // Plantillas visuales de correo ({ clave: { subject, body } })
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.values(value as Record<string, unknown>).every(
+        (v) => typeof v === "object" && v !== null && "subject" in v && "body" in v
+      )
+    ) {
+      const tplMap = value as Record<string, { subject: string; body: string }>;
+      return (
+        <fieldset
+          key={key}
+          style={{
+            gridColumn: "1 / -1",
+            border: "1px solid var(--vm-border-subtle)",
+            borderRadius: "var(--vm-radius-md)",
+            padding: "16px",
+            margin: 0,
+            display: "grid",
+            gap: "14px",
+          }}
+        >
+          <legend style={{ fontWeight: 600, paddingInline: "6px" }}>{humanizeAdminKey(key)}</legend>
+          {Object.entries(tplMap).map(([tplKey, tplVal]) => (
+            <div
+              key={tplKey}
+              style={{
+                borderBottom: "1px solid var(--vm-border-subtle)",
+                paddingBottom: "12px",
+                display: "grid",
+                gap: "8px",
+              }}
+            >
+              <div style={{ fontWeight: 600 }}>{humanizeAdminKey(tplKey)}</div>
+              <div className="vm-field">
+                <label htmlFor={`${id}-${tplKey}-subj`} className="vm-label">
+                  Asunto del mensaje
+                </label>
+                <input
+                  id={`${id}-${tplKey}-subj`}
+                  type="text"
+                  className="vm-input"
+                  value={tplVal.subject}
+                  onChange={(e) =>
+                    handleFieldChange(key, {
+                      ...tplMap,
+                      [tplKey]: { ...tplVal, subject: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div className="vm-field">
+                <label htmlFor={`${id}-${tplKey}-body`} className="vm-label">
+                  Contenido del mensaje
+                </label>
+                <textarea
+                  id={`${id}-${tplKey}-body`}
+                  className="vm-textarea"
+                  value={tplVal.body}
+                  onChange={(e) =>
+                    handleFieldChange(key, {
+                      ...tplMap,
+                      [tplKey]: { ...tplVal, body: e.target.value },
+                    })
+                  }
+                />
+              </div>
+            </div>
+          ))}
+        </fieldset>
+      );
+    }
+
+    // Listas avanzadas (respaldo excepcional)
     return (
       <div key={key} className="vm-field" style={{ gridColumn: "1 / -1" }}>
         <label htmlFor={id} className="vm-label">

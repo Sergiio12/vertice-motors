@@ -195,6 +195,60 @@ export const CatalogPage: React.FC = () => {
         ))}
       </div>
 
+      {/* Chips visuales de filtros activos para compra intuitiva */}
+      {(category || brand || q || province || fuelType || transmission || minPrice || maxPrice || minYear || maxMileage) && (
+        <div
+          aria-label="Filtros aplicados actualmente"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "8px",
+            marginBottom: "var(--vm-space-4)",
+          }}
+        >
+          <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>Filtros activos:</span>
+          {[
+            category
+              ? {
+                  key: "category",
+                  label: `Tipo: ${(metadata.categories ?? []).find((c) => c.slug === category)?.name ?? category}`,
+                }
+              : null,
+            brand
+              ? {
+                  key: "brand",
+                  label: `Marca: ${(metadata.brands ?? []).find((b) => b.slug === brand)?.name ?? brand}`,
+                }
+              : null,
+            q ? { key: "q", label: `Búsqueda: ${q}` } : null,
+            province ? { key: "province", label: `Provincia: ${province}` } : null,
+            fuelType ? { key: "fuel_type", label: `Combustible: ${fuelType}` } : null,
+            transmission ? { key: "transmission", label: `Cambio: ${transmission}` } : null,
+            maxPrice ? { key: "max_price", label: `Hasta ${maxPrice} €` } : null,
+            minYear ? { key: "min_year", label: `Desde ${minYear}` } : null,
+          ]
+            .filter((item): item is { key: string; label: string } => item !== null)
+            .map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => updateFilter(chip.key, "")}
+                aria-label={`Quitar filtro ${chip.label}`}
+                className="vm-quick-chip"
+                style={{ cursor: "pointer" }}
+              >
+                <span>{chip.label}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+          <button type="button" onClick={resetAllFilters} className="vm-btn vm-btn-ghost vm-btn-sm">
+            <RotateCcw size={14} aria-hidden="true" />
+            <span>Limpiar todo</span>
+          </button>
+        </div>
+      )}
+
       {isFeatureEnabled("advanced_search") && showAdvanced && (
         <section
           aria-label="Filtros combinables del catálogo"
@@ -478,6 +532,9 @@ export const CatalogPage: React.FC = () => {
         </div>
       ) : data && data.results.length > 0 ? (
         <>
+          <h2 style={{ fontSize: "1.125rem", marginTop: 0, marginBottom: "var(--vm-space-4)" }}>
+            Vehículos encontrados
+          </h2>
           <div className="vm-vehicle-grid">
             {data.results.map((vehicle) => (
               <VehicleCard

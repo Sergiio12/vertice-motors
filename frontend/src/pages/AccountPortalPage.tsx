@@ -4,7 +4,7 @@ import { Download, LogOut, Plus, Upload } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
-import type { VehicleListing } from "../types/domain";
+import type { ValuationEstimateResponse, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 import { ReauthModal } from "../components/ReauthModal";
 
@@ -122,6 +122,8 @@ export const AccountPortalPage: React.FC = () => {
   const [description, setDescription] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [dynValues, setDynValues] = useState<Record<string, string | number | boolean>>({});
+  const [valuationHint, setValuationHint] = useState<ValuationEstimateResponse | null>(null);
+  const [valuating, setValuating] = useState(false);
 
   // Perfil & borrado
   const [fullName, setFullName] = useState(user?.full_name ?? "");
@@ -734,6 +736,98 @@ export const AccountPortalPage: React.FC = () => {
                     )}
                   </div>
                 ))}
+              </div>
+
+              <div
+                style={{
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  borderRadius: "var(--vm-radius-md)",
+                  padding: "14px",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                      ¿No sabe qué precio poner ni cómo redactar el título?
+                    </div>
+                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                      Nuestro servidor calcula al instante el rango recomendado de mercado y un título atractivo.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={valuating}
+                    onClick={async () => {
+                      setValuating(true);
+                      try {
+                        const est = await apiRequest<ValuationEstimateResponse>(
+                          "/api/v1/catalog/valuation-estimate/",
+                          {
+                            method: "POST",
+                            body: {
+                              category_slug: catSlug,
+                              brand_slug: brandSlug,
+                              model_name: modelName,
+                              year,
+                              mileage_km: mileageKm,
+                              power_cv: powerCv,
+                              fuel_type: fuelType,
+                              transmission,
+                            },
+                          }
+                        );
+                        setValuationHint(est);
+                      } catch {
+                        // Ignorado si no disponible
+                      } finally {
+                        setValuating(false);
+                      }
+                    }}
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                  >
+                    Calcular precio recomendado y título
+                  </button>
+                </div>
+
+                {valuationHint && (
+                  <div
+                    style={{
+                      borderTop: "1px solid var(--vm-border-subtle)",
+                      paddingTop: "10px",
+                      display: "grid",
+                      gap: "8px",
+                    }}
+                  >
+                    <div className="vm-mono" style={{ fontSize: "0.9rem" }}>
+                      Rango sugerido: {formatPrice(valuationHint.min_recommended_eur)} –{" "}
+                      <strong style={{ color: "var(--vm-accent-ink)" }}>
+                        {formatPrice(valuationHint.ideal_recommended_eur)}
+                      </strong>{" "}
+                      – {formatPrice(valuationHint.max_recommended_eur)} · {valuationHint.environmental_badge.label}
+                    </div>
+                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                      Título sugerido: <strong>{valuationHint.suggested_title}</strong>
+                    </div>
+                    <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
+                      {valuationHint.explanation_es}
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPriceEur(valuationHint.ideal_recommended_eur);
+                          setTitle(valuationHint.suggested_title);
+                        }}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                      >
+                        Aplicar precio y título recomendados
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="vm-field">

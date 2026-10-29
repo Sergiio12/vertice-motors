@@ -57,6 +57,14 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
               <span className="vm-badge vm-badge-accent">Selección</span>
             ) : null}
             <span className="vm-badge">{vehicle.category_name}</span>
+            {vehicle.environmental_badge && vehicle.environmental_badge.code !== "SIN_DISTINTIVO" && (
+              <span
+                className="vm-badge vm-badge-accent"
+                title={vehicle.environmental_badge.label}
+              >
+                DGT {vehicle.environmental_badge.code}
+              </span>
+            )}
           </div>
         </div>
 
@@ -70,9 +78,16 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
               marginBottom: "6px",
             }}
           >
-            <span className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
-              {formatPrice(vehicle.price_eur)}
-            </span>
+            <div>
+              <span className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                {formatPrice(vehicle.price_eur)}
+              </span>
+              {vehicle.monthly_from_eur && vehicle.monthly_from_eur > 0 ? (
+                <div className="vm-mono" style={{ fontSize: "0.775rem", color: "var(--vm-text-secondary)" }}>
+                  Desde {formatPrice(vehicle.monthly_from_eur)}/mes
+                </div>
+              ) : null}
+            </div>
             <span className="vm-mono" style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
               {vehicle.year}
             </span>

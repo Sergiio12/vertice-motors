@@ -117,6 +117,8 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
     is_favorited = serializers.SerializerMethodField()
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     allowed_actions = serializers.SerializerMethodField()
+    environmental_badge = serializers.SerializerMethodField()
+    monthly_from_eur = serializers.SerializerMethodField()
 
     class Meta:
         model = VehicleListing
@@ -131,6 +133,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "model_name",
             "year",
             "price_eur",
+            "monthly_from_eur",
             "mileage_km",
             "power_cv",
             "fuel_type",
@@ -139,6 +142,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "city",
             "commercial_tags",
             "dynamic_attributes",
+            "environmental_badge",
             "primary_image",
             "is_featured",
             "status",
@@ -162,6 +166,24 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
         req = self.context.get("request")
         actor = req.user if req is not None else None
         return get_allowed_listing_actions(obj, actor)
+
+    def get_environmental_badge(self, obj: VehicleListing) -> dict[str, str]:
+        from apps.catalog.calculators import compute_dgt_environmental_badge
+
+        return compute_dgt_environmental_badge(
+            category_slug=obj.category.slug,
+            fuel_type=obj.fuel_type,
+            year=obj.year,
+        )
+
+    def get_monthly_from_eur(self, obj: VehicleListing) -> int:
+        from apps.catalog.calculators import compute_quick_monthly_from_eur
+
+        regional_cfg = self.context.get("_regional_cfg")
+        if regional_cfg is None:
+            regional_cfg = get_published_section("regional")
+            self.context["_regional_cfg"] = regional_cfg
+        return compute_quick_monthly_from_eur(obj.price_eur, regional_cfg)
 
 
 class VehicleListingDetailSerializer(VehicleListingListSerializer):

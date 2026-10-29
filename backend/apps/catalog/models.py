@@ -290,9 +290,9 @@ class ListingAbuseReport(models.Model):
         related_name="submitted_abuse_reports",
     )
     reason = models.CharField(max_length=40, choices=REASON_CHOICES)
-    details = models.CharField(max_length=1200)
+    details = EncryptedTextField(crypto_context="report_details")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open", db_index=True)
-    resolution_notes = models.CharField(max_length=1000, blank=True, default="")
+    resolution_notes = EncryptedTextField(blank=True, default="", crypto_context="report_resolution")
     resolved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

@@ -88,7 +88,8 @@ Al pulsar sobre la foto o el botón **«Ver ficha»** de cualquier vehículo ver
 - **Evolución verificada de precio:** si el vehículo ha bajado o cambiado de precio desde que se publicó, verás la fecha y el importe anterior con total transparencia.
 
 ### Zona derecha (precio, anunciante y acciones rápidas)
-- **Precio al contado y etiquetas de confianza** (por ejemplo, *Nacional*, *Único propietario*, *Garantía oficial*).
+- **Precio al contado, etiqueta ambiental oficial de la DGT y sellos de confianza** (por ejemplo, *Etiqueta CERO Emisiones*, *Etiqueta ECO*, *Etiqueta C*, *Nacional*, *Único propietario*). Justo debajo verás explicado en lenguaje sencillo si ese vehículo puede entrar y aparcar sin restricciones en las Zonas de Bajas Emisiones (ZBE) de las ciudades españolas.
+- **Hoja Informativa de Compra Segura («Ver hoja de compra segura»):** al pulsar este botón, nuestro servidor genera al instante una guía personalizada para ese vehículo con su precio final llave en mano, su cuota mensual orientativa y los **6 pasos legales y mecánicos** que debes comprobar antes de pagar (informe oficial DGT, ITV, contrato o factura y seguro).
 - **Identificación del vendedor:** indica claramente si vende un **Particular** o un **Profesional / Concesionario**. Si es un concesionario con sello **«Concesionario verificado»**, puedes pulsar sobre su nombre para visitar su exposición completa.
 - **Botones de acción:** guardar en favoritos, añadir al comparador, enviar consulta escrita o reservar cita previa.
 
@@ -169,6 +170,7 @@ Al final de la columna derecha encontrarás el botón **«Reportar incidencia en
    - Categoría (Coche o Moto), Marca y Modelo.
    - Año, kilómetros actuales, potencia (CV), combustible, cambio, color, provincia y localidad.
    - Precio de venta en euros.
+   - **¿No sabes qué precio ponerle ni cómo redactar el título?** Pulsa el botón **«Calcular precio recomendado y título»**: nuestro servidor analiza al instante anuncios comparables, años, kilómetros, potencia y etiqueta ambiental DGT, te muestra una horquilla justa de mercado (mínimo, ideal y máximo) y te permite rellenar el precio y el título con un solo clic pulsando **«Aplicar precio y título recomendados»**.
    - Título claro (por ejemplo: *«BMW Serie 3 320d Automático Único Propietario»*) y una descripción sincera del estado, mantenimiento y equipamiento.
    - Marca las etiquetas comerciales que correspondan (por ejemplo: *Libro de mantenimiento*, *IVA deducible*).
 3. Pulsa **«Guardar borrador de anuncio»**. Tu vehículo se guarda inicialmente como **Borrador** (todavía nadie externo lo ve, para que puedas revisarlo sin prisa).

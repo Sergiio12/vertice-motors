@@ -31,13 +31,25 @@ def _master_key_material() -> bytes:
     return raw.encode("utf-8")
 
 
-def _derive_aead_key(context: str) -> bytes:
+def _candidate_key_materials() -> list[bytes]:
+    keys = [_master_key_material()]
+    prev_raw = os.environ.get("DJANGO_FIELD_ENCRYPTION_PREVIOUS_KEYS", "")
+    for item in prev_raw.split(","):
+        cleaned = item.strip()
+        if cleaned:
+            encoded = cleaned.encode("utf-8")
+            if encoded not in keys:
+                keys.append(encoded)
+    return keys
+
+
+def _derive_aead_key(context: str, key_material: bytes | None = None) -> bytes:
     return HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=b"vertice-motors-aead-field-salt-v1",
         info=f"vertice:field:{context}".encode(),
-    ).derive(_master_key_material())
+    ).derive(key_material if key_material is not None else _master_key_material())
 
 
 def encrypt_field_value(plaintext: str, *, context: str = "default") -> str:
@@ -60,9 +72,17 @@ def decrypt_field_value(stored: str, *, context: str = "default") -> str:
         return stored
     raw = base64.urlsafe_b64decode(stored[len(ENC_PREFIX) :].encode("ascii"))
     nonce, ct = raw[:12], raw[12:]
-    aesgcm = AESGCM(_derive_aead_key(context))
     aad = f"field:{context}:v1".encode()
-    return aesgcm.decrypt(nonce, ct, aad).decode("utf-8")
+    last_exc: Exception | None = None
+    for material in _candidate_key_materials():
+        try:
+            return AESGCM(_derive_aead_key(context, material)).decrypt(nonce, ct, aad).decode("utf-8")
+        except InvalidTag as exc:
+            last_exc = exc
+            continue
+    if last_exc is not None:
+        raise last_exc
+    return ""
 
 
 class EncryptedTextField(models.TextField):

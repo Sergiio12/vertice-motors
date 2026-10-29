@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Calendar, Flag, Heart, MapPin, Scale, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Calendar, FileCheck2, Flag, Heart, MapPin, Scale, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { TransferCostCalculator } from "../components/TransferCostCalculator";
 import { FinancingSimulator } from "../components/FinancingSimulator";
-import type { VehicleListing } from "../types/domain";
+import type { SafePurchaseDossierResponse, VehicleListing } from "../types/domain";
 
 export const VehicleDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -46,6 +46,10 @@ export const VehicleDetailPage: React.FC = () => {
   const [reportReason, setReportReason] = useState("kilometraje_manipulado");
   const [reportDetails, setReportDetails] = useState("");
   const [reportStatus, setReportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Hoja Informativa de Compra Segura (100 % Backend)
+  const [dossier, setDossier] = useState<SafePurchaseDossierResponse | null>(null);
+  const [loadingDossier, setLoadingDossier] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -426,6 +430,9 @@ export const VehicleDetailPage: React.FC = () => {
             {vehicle.status === "pending_moderation" && (
               <span className="vm-badge">Pendiente de revisión</span>
             )}
+            {vehicle.environmental_badge && (
+              <span className="vm-badge vm-badge-accent">{vehicle.environmental_badge.label}</span>
+            )}
             {vehicle.commercial_tags.map((tag) => (
               <span key={tag} className="vm-badge vm-badge-accent">
                 {tag}
@@ -509,6 +516,82 @@ export const VehicleDetailPage: React.FC = () => {
                 <Scale size={16} aria-hidden="true" />
                 <span>{isCompared(vehicle.public_id) ? "En comparador" : "Comparar"}</span>
               </button>
+            )}
+          </div>
+
+          {vehicle.environmental_badge?.zbe_summary && (
+            <p
+              style={{
+                fontSize: "0.85rem",
+                color: "var(--vm-text-secondary)",
+                backgroundColor: "var(--vm-bg-elevated)",
+                padding: "10px 12px",
+                borderRadius: "var(--vm-radius-md)",
+                marginBottom: "14px",
+              }}
+            >
+              <strong>Movilidad urbana:</strong> {vehicle.environmental_badge.zbe_summary}
+            </p>
+          )}
+
+          <div style={{ marginBottom: "16px" }}>
+            <button
+              type="button"
+              disabled={loadingDossier}
+              onClick={async () => {
+                if (dossier) {
+                  setDossier(null);
+                  return;
+                }
+                setLoadingDossier(true);
+                try {
+                  const res = await apiRequest<SafePurchaseDossierResponse>(
+                    `/api/v1/catalog/listings/${vehicle.slug}/dossier/`,
+                    {
+                      method: "POST",
+                      body: {
+                        region: vehicle.province || "Madrid",
+                        sale_mode: vehicle.seller?.seller_type === "dealer" ? "dealer" : "private",
+                        down_payment_pct: 20,
+                        months: 60,
+                      },
+                    }
+                  );
+                  setDossier(res);
+                } catch {
+                  // Ignorar si la ficha no está disponible
+                } finally {
+                  setLoadingDossier(false);
+                }
+              }}
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              style={{ width: "100%" }}
+            >
+              <FileCheck2 size={16} aria-hidden="true" />
+              <span>{dossier ? "Ocultar hoja de compra segura" : "Ver hoja de compra segura"}</span>
+            </button>
+
+            {dossier && (
+              <div
+                className="vm-alert"
+                style={{ marginTop: "12px", display: "grid", gap: "10px" }}
+              >
+                <div style={{ fontWeight: 700 }}>
+                  Guía paso a paso para comprar este vehículo sin riesgos
+                </div>
+                <div className="vm-mono" style={{ fontSize: "0.85rem", color: "var(--vm-accent-ink)" }}>
+                  Total llave en mano ({dossier.quote.transfer.region}):{" "}
+                  {formatPrice(dossier.quote.transfer.total_acquisition_eur)} · Cuota orientativa:{" "}
+                  {formatPrice(dossier.quote.financing.monthly_installment_eur)}/mes
+                </div>
+                <ol style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "8px", fontSize: "0.85rem" }}>
+                  {dossier.buyer_checklist.map((item) => (
+                    <li key={item.step}>
+                      <strong>{item.title}:</strong> {item.detail}
+                    </li>
+                  ))}
+                </ol>
+              </div>
             )}
           </div>
 
