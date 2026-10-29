@@ -5,6 +5,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from vertice_config.crypto import EncryptedJSONField
+
 
 class AuditLog(models.Model):
     OUTCOME_CHOICES = [
@@ -55,7 +57,7 @@ class IdempotencyRecord(models.Model):
     idempotency_key = models.CharField(max_length=128)
     payload_hash = models.CharField(max_length=64)
     status_code = models.PositiveSmallIntegerField()
-    response_body = models.JSONField(default=dict)
+    response_body = EncryptedJSONField(default=dict, crypto_context="idempotency_response")
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:

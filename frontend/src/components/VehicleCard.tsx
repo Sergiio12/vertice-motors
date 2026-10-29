@@ -33,12 +33,28 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
       <div>
         <div style={{ position: "relative", aspectRatio: "16 / 10", backgroundColor: "var(--vm-bg-elevated)" }}>
           <Link to={`/vehiculo/${vehicle.slug}`} aria-label={`Ver ficha de ${vehicle.title}`}>
-            <img
-              src={vehicle.primary_image}
-              alt={`${vehicle.brand_name} ${vehicle.model_name} (${vehicle.year})`}
-              loading="lazy"
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
+            {vehicle.primary_image ? (
+              <img
+                src={vehicle.primary_image}
+                alt={`${vehicle.brand_name} ${vehicle.model_name} (${vehicle.year})`}
+                loading="lazy"
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--vm-text-secondary)",
+                  fontSize: "0.875rem",
+                }}
+              >
+                {vehicle.brand_name} {vehicle.model_name}
+              </div>
+            )}
           </Link>
 
           <div

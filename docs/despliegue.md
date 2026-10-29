@@ -59,3 +59,15 @@ Antes de dar por cerrada la puesta en producción definitiva por parte del clien
 - [ ] Sustituir en `/panel-admin -> Páginas públicas` los datos identificativos definitivos del operador mercantil (denominación social, NIF, domicilio registral, correo DPO) validados por la asesoría jurídica del cliente.
 - [ ] Revisar en `/panel-admin -> Aviso interno exclusivo` la versión inicial de la nota interna con asesoría legal antes de operar comercialmente.
 - [ ] Programar ejecución diaria de `scripts/backup_vertice.sh` hacia almacenamiento externo aislado y ejecutar un simulacro real con `scripts/restore_vertice.sh`.
+
+## 4. Procedimiento operativo de rotación periódica de claves AEAD (`AES-256-GCM`)
+
+1. Generar una nueva clave primaria criptográfica independiente (`64` bytes CSPRNG).
+2. En `.env`, mover el valor anterior de `DJANGO_FIELD_ENCRYPTION_KEY` a `DJANGO_FIELD_ENCRYPTION_PREVIOUS_KEYS` y asignar la nueva clave en `DJANGO_FIELD_ENCRYPTION_KEY`.
+3. Auditar en seco cuántos registros permanecen bajo la clave anterior y ejecutar el re-cifrado transaccional:
+   ```bash
+   docker compose exec api python manage.py rotate_encrypted_fields --dry-run
+   docker compose exec api python manage.py rotate_encrypted_fields
+   ```
+4. Una vez completado el comando (que registra evento firmado en la cadena `AuditLog`), vaciar `DJANGO_FIELD_ENCRYPTION_PREVIOUS_KEYS=` y reiniciar los contenedores `api` y `worker`.
+

@@ -7,6 +7,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from vertice_config.crypto import EncryptedJSONField, EncryptedTextField
+
 
 class SavedSearchAlert(models.Model):
     FREQUENCY_CHOICES = [
@@ -73,7 +75,7 @@ class InAppNotification(models.Model):
     )
     category = models.CharField(max_length=32, choices=CATEGORY_CHOICES, default="system", db_index=True)
     title = models.CharField(max_length=180)
-    body = models.CharField(max_length=600)
+    body = EncryptedTextField(crypto_context="notification_body")
     action_url = models.CharField(max_length=240, blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
 
@@ -99,7 +101,7 @@ class OutboxEvent(models.Model):
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
     event_type = models.CharField(max_length=64, db_index=True)
     recipient = models.CharField(max_length=260)
-    payload = models.JSONField(default=dict)
+    payload = EncryptedJSONField(default=dict, crypto_context="outbox_payload")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     max_attempts = models.PositiveSmallIntegerField(default=5)

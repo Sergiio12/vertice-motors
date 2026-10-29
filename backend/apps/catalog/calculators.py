@@ -8,6 +8,8 @@ import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from django.db.models import Q
+
 from apps.catalog.models import VehicleListing
 from apps.platform_config.services import get_published_section
 
@@ -397,4 +399,359 @@ def build_safe_purchase_dossier(
         "quote": quote,
         "buyer_checklist": checklist,
     }
+
+
+def compute_max_price_for_quick_monthly_eur(max_monthly_eur: int, regional_cfg: dict[str, Any] | None = None) -> int:
+    """Invierte exactamente `compute_quick_monthly_from_eur` en servidor para filtrar SQL por cuota máxima."""
+    if max_monthly_eur <= 0:
+        return 0
+    cfg = regional_cfg if regional_cfg is not None else get_published_section("regional")
+    lo, hi = 0, 2_000_000
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if compute_quick_monthly_from_eur(mid, cfg) <= max_monthly_eur:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
+def build_dgt_badge_q(badge_code: str) -> Q | None:
+    """Construye el predicado ORM exacto en servidor para filtrar por Distintivo Ambiental DGT."""
+    code = (badge_code or "").strip().upper()
+    q_ev = (
+        Q(fuel_type__icontains="electric")
+        | Q(fuel_type__icontains="eléctric")
+        | Q(fuel_type__icontains="enchufable")
+        | Q(fuel_type__iexact="phev")
+    )
+    q_eco = (
+        Q(fuel_type__icontains="hibrid")
+        | Q(fuel_type__icontains="híbrid")
+        | Q(fuel_type__iexact="glp")
+        | Q(fuel_type__iexact="gnc")
+    ) & ~q_ev
+    q_gas = Q(fuel_type__icontains="gasolina") & ~q_ev & ~q_eco
+    q_diesel = (Q(fuel_type__icontains="diesel") | Q(fuel_type__icontains="diésel")) & ~q_ev & ~q_eco
+
+    q_c = (
+        (Q(category__slug="motos") & ~q_ev & ~q_eco & Q(year__gte=2007))
+        | (~Q(category__slug="motos") & ((q_gas & Q(year__gte=2006)) | (q_diesel & Q(year__gte=2015))))
+    )
+    q_b = (
+        (Q(category__slug="motos") & ~q_ev & ~q_eco & Q(year__gte=2003, year__lt=2007))
+        | (
+            ~Q(category__slug="motos")
+            & ((q_gas & Q(year__gte=2001, year__lt=2006)) | (q_diesel & Q(year__gte=2006, year__lt=2015)))
+        )
+    )
+
+    if code in ("0", "CERO"):
+        return q_ev
+    if code == "ECO":
+        return q_eco
+    if code == "C":
+        return q_c
+    if code == "B":
+        return q_b
+    if code == "SIN_DISTINTIVO":
+        return ~(q_ev | q_eco | q_c | q_b)
+    return None
+
+
+def calculate_affordability_budget(
+    *,
+    max_monthly_eur: int,
+    down_payment_eur: int = 3000,
+    months: int = 60,
+    region: str = "Madrid",
+    sale_mode: str = "private",
+    category_slug: str = "",
+) -> dict[str, Any]:
+    """
+    Motor inverso 100 % Backend de presupuesto familiar:
+    Dado cuánto puede pagar el comprador al mes y su ahorro inicial, calcula el precio máximo
+    del vehículo reservando ya cambio de nombre e ITP autonómico para evitar sorpresas.
+    """
+    regional_cfg = get_published_section("regional")
+    rates_map: dict[str, float] = regional_cfg.get("transfer_tax_rates_by_region") or {
+        "Madrid": 4.0,
+        "Andalucía": 4.0,
+        "Cataluña": 5.0,
+        "Comunidad Valenciana": 6.0,
+        "Extremadura": 6.0,
+        "Galicia": 8.0,
+        "País Vasco": 4.0,
+        "Castilla y León": 5.0,
+        "Canarias": 5.5,
+        "Otras comunidades": 5.0,
+    }
+    clean_region = region if region in rates_map else ("Madrid" if "Madrid" in rates_map else next(iter(rates_map)))
+    clean_mode = "dealer" if sale_mode == "dealer" else "private"
+    max_months = int(regional_cfg.get("max_financing_months", 96))
+    clean_months = max(12, min(max_months, int(months)))
+    clean_monthly = max(50, min(20000, int(max_monthly_eur)))
+    clean_dp = max(0, min(500000, int(down_payment_eur)))
+
+    tin_pct = float(regional_cfg.get("reference_tin_pct", 6.45))
+    opening_fee_pct = float(regional_cfg.get("opening_fee_pct", 1.5))
+    dgt_fee = int(regional_cfg.get("dgt_transfer_fee_eur", 55))
+
+    monthly_rate = (tin_pct / 100.0) / 12.0
+    if monthly_rate <= 0:
+        max_principal_eur = clean_monthly * clean_months
+    else:
+        factor = (monthly_rate * ((1.0 + monthly_rate) ** clean_months)) / (
+            ((1.0 + monthly_rate) ** clean_months) - 1.0
+        )
+        max_principal_eur = int(Decimal(str(clean_monthly / factor)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    opening_fee_eur = _round_int((Decimal(str(max_principal_eur)) * Decimal(str(opening_fee_pct))) / Decimal("100"))
+    net_effective = max(1.0, float(max_principal_eur - opening_fee_eur))
+    effective_tae_pct = _solve_exact_annual_tae(net_effective, float(clean_monthly), clean_months)
+
+    max_total_budget_eur = max_principal_eur + clean_dp
+    itp_rate_dec = Decimal(str(rates_map.get(clean_region, 5.0))) if clean_mode == "private" else Decimal("0")
+    effective_itp_multiplier = Decimal("1") + ((Decimal("0.80") * itp_rate_dec) / Decimal("100"))
+    raw_max_vehicle = (Decimal(str(max(0, max_total_budget_eur - dgt_fee)))) / effective_itp_multiplier
+    max_vehicle_price_eur = max(0, int(raw_max_vehicle))
+
+    estimated_itp_eur = (
+        _round_int(((Decimal(str(max_vehicle_price_eur)) * Decimal("0.80")) * itp_rate_dec) / Decimal("100"))
+        if clean_mode == "private"
+        else 0
+    )
+    estimated_transfer_eur = estimated_itp_eur + dgt_fee
+
+    qs = (
+        VehicleListing.objects.filter(
+            status="published",
+            category__is_active=True,
+            price_eur__lte=max_vehicle_price_eur,
+        )
+        .select_related("category", "brand", "owner")
+        .prefetch_related("images")
+        .order_by("-is_featured", "-price_eur")
+    )
+    if category_slug:
+        qs = qs.filter(category__slug=category_slug)
+
+    matching_count = qs.count()
+    top_items = list(qs[:3])
+
+    return {
+        "max_monthly_eur": clean_monthly,
+        "down_payment_eur": clean_dp,
+        "months": clean_months,
+        "region": clean_region,
+        "sale_mode": clean_mode,
+        "max_financed_principal_eur": max_principal_eur,
+        "max_total_budget_eur": max_total_budget_eur,
+        "max_vehicle_price_eur": max_vehicle_price_eur,
+        "estimated_transfer_eur": estimated_transfer_eur,
+        "reference_tin_pct": round(tin_pct, 2),
+        "effective_tae_pct": effective_tae_pct,
+        "matching_vehicles_count": matching_count,
+        "top_listings_objs": top_items,
+        "summary_es": (
+            f"Con hasta {clean_monthly:,} €/mes durante {clean_months} meses y {clean_dp:,} € de entrada "
+            f"en {clean_region}, puedes adquirir un vehículo de hasta {max_vehicle_price_eur:,} € "
+            f"(dejando ya cubiertos {estimated_transfer_eur:,} € de cambio de nombre e impuestos)."
+        ).replace(",", "."),
+    }
+
+
+def calculate_annual_ownership_cost(*, listing: VehicleListing, annual_km: int = 15000) -> dict[str, Any]:
+    """
+    Calcula 100 % en el servidor el coste orientativo anual y mensual de mantener el vehículo en España:
+    energía/combustible, impuesto municipal IVTM (con bonificaciones DGT 0/ECO), mantenimiento y calendario ITV (RD 920/2017).
+    """
+    clean_km = max(2000, min(80000, int(annual_km)))
+    km_hundreds = Decimal(str(clean_km)) / Decimal("100")
+    norm_fuel = _norm_token(listing.fuel_type)
+    is_moto = _norm_token(listing.category.slug) == "motos"
+    cv = max(10, int(listing.power_cv))
+    age = max(0, 2026 - int(listing.year))
+
+    badge = compute_dgt_environmental_badge(
+        category_slug=listing.category.slug,
+        fuel_type=listing.fuel_type,
+        year=listing.year,
+    )
+
+    # 1. Energía / Combustible anual
+    if "electric" in norm_fuel:
+        kwh_per_100 = Decimal("7.5") if is_moto else (Decimal("15.5") + (Decimal(str(cv)) * Decimal("0.012")))
+        energy_annual_eur = _round_int(km_hundreds * kwh_per_100 * Decimal("0.21"))
+        energy_label = "Recarga eléctrica estimada"
+    elif "hibrid" in norm_fuel:
+        liters_per_100 = Decimal("3.8") if is_moto else (Decimal("4.9") + (Decimal(str(cv)) * Decimal("0.008")))
+        energy_annual_eur = _round_int(km_hundreds * liters_per_100 * Decimal("1.58"))
+        energy_label = "Consumo mixto híbrido estimado"
+    elif "diesel" in norm_fuel:
+        liters_per_100 = Decimal("4.4") + (Decimal(str(cv)) * Decimal("0.009"))
+        energy_annual_eur = _round_int(km_hundreds * liters_per_100 * Decimal("1.52"))
+        energy_label = "Gasóleo anual estimado"
+    else:
+        liters_per_100 = Decimal("4.1") if is_moto else (Decimal("6.1") + (Decimal(str(cv)) * Decimal("0.012")))
+        energy_annual_eur = _round_int(km_hundreds * liters_per_100 * Decimal("1.61"))
+        energy_label = "Gasolina anual estimada"
+
+    # 2. Impuesto municipal de circulación (IVTM orientativo con bonificaciones DGT habituales)
+    if is_moto:
+        base_ivtm = Decimal("32") if cv < 75 else Decimal("68")
+    elif cv < 120:
+        base_ivtm = Decimal("68")
+    elif cv < 190:
+        base_ivtm = Decimal("142")
+    else:
+        base_ivtm = Decimal("224")
+
+    if badge["code"] == "0":
+        ivtm_eur = _round_int(base_ivtm * Decimal("0.25"))
+        ivtm_note = "Incluye bonificación municipal habitual del 75 % por Etiqueta CERO."
+    elif badge["code"] == "ECO":
+        ivtm_eur = _round_int(base_ivtm * Decimal("0.50"))
+        ivtm_note = "Incluye bonificación municipal habitual del 50 % por Etiqueta ECO."
+    else:
+        ivtm_eur = _round_int(base_ivtm)
+        ivtm_note = "Tramo municipal estándar según potencia fiscal aproximada."
+
+    # 3. Revisión preventiva y desgaste de neumáticos
+    maint_base = Decimal("210") if is_moto else Decimal("340")
+    if "electric" in norm_fuel:
+        maint_base *= Decimal("0.72")  # Menor desgaste mecánico (sin aceite de motor ni embrague)
+    km_wear = (Decimal(str(clean_km)) / Decimal("10000")) * (Decimal("95") if is_moto else Decimal("145"))
+    age_surcharge = Decimal(str(min(age, 12))) * Decimal("18")
+    maintenance_eur = _round_int(maint_base + km_wear + age_surcharge)
+
+    # 4. Calendario oficial ITV en España (RD 920/2017)
+    tariff_itv = Decimal("28") if is_moto else (Decimal("42") if "diesel" not in norm_fuel else Decimal("52"))
+    if age < 4:
+        itv_annual_eur = 0
+        itv_schedule_es = f"Exento de ITV hasta cumplir 4 años ({int(listing.year) + 4})."
+    elif is_moto or age <= 10:
+        itv_annual_eur = _round_int(tariff_itv / Decimal("2"))
+        itv_schedule_es = "Inspección ITV cada 2 años (importe prorrateado anualmente)."
+    else:
+        itv_annual_eur = _round_int(tariff_itv)
+        itv_schedule_es = "Inspección ITV anual obligatoria (más de 10 años)."
+
+    total_annual_eur = energy_annual_eur + ivtm_eur + maintenance_eur + itv_annual_eur
+    total_monthly_eur = _round_int(Decimal(str(total_annual_eur)) / Decimal("12"))
+
+    return {
+        "annual_km": clean_km,
+        "environmental_badge": badge,
+        "energy_annual_eur": energy_annual_eur,
+        "municipal_tax_ivtm_eur": ivtm_eur,
+        "maintenance_and_tires_eur": maintenance_eur,
+        "itv_annual_eur": itv_annual_eur,
+        "itv_schedule_es": itv_schedule_es,
+        "total_annual_eur": total_annual_eur,
+        "total_monthly_eur": total_monthly_eur,
+        "breakdown": [
+            {"concept": energy_label, "annual_eur": energy_annual_eur, "detail": f"Calculado para {clean_km:,} km al año.".replace(",", ".")},
+            {"concept": "Impuesto municipal (IVTM)", "annual_eur": ivtm_eur, "detail": ivtm_note},
+            {"concept": "Mantenimiento y neumáticos", "annual_eur": maintenance_eur, "detail": "Revisión periódica y desgaste proporcional al uso."},
+            {"concept": "Inspección técnica (ITV)", "annual_eur": itv_annual_eur, "detail": itv_schedule_es},
+        ],
+    }
+
+
+def calculate_trade_in_upgrade_quote(
+    *,
+    listing: VehicleListing,
+    region: str,
+    sale_mode: str,
+    months: int,
+    trade_category_slug: str,
+    trade_brand_name: str,
+    trade_brand_slug: str,
+    trade_model_name: str,
+    trade_year: int,
+    trade_mileage_km: int,
+    trade_power_cv: int,
+    trade_fuel_type: str,
+    trade_transmission: str,
+) -> dict[str, Any]:
+    """
+    Calcula 100 % en el servidor la operación combinada de compra entregando el vehículo actual
+    como parte de pago: valoración de entrega + impuestos del nuevo vehículo + cuota sobre la diferencia.
+    """
+    retail_val = estimate_seller_vehicle_valuation(
+        category_slug=trade_category_slug,
+        brand_name=trade_brand_name,
+        brand_slug=trade_brand_slug,
+        model_name=trade_model_name,
+        year=trade_year,
+        mileage_km=trade_mileage_km,
+        power_cv=trade_power_cv,
+        fuel_type=trade_fuel_type,
+        transmission=trade_transmission,
+    )
+    # Margen profesional de reacondicionamiento y garantía en entrega inmediata (86 % del valor de venta particular)
+    rec_allow = max(800, _round_int((Decimal(str(retail_val["ideal_recommended_eur"])) * Decimal("0.86")) / Decimal("100")) * 100)
+    min_allow = max(600, _round_int((Decimal(str(rec_allow)) * Decimal("0.92")) / Decimal("100")) * 100)
+    max_allow = max(rec_allow + 200, _round_int((Decimal(str(rec_allow)) * Decimal("1.08")) / Decimal("100")) * 100)
+
+    base_quote = calculate_vehicle_quote(
+        price_eur=listing.price_eur,
+        region=region,
+        sale_mode=sale_mode,
+        down_payment_pct=0,
+        months=months,
+    )
+    target_total = int(base_quote["transfer"]["total_acquisition_eur"])
+    net_diff = max(0, target_total - rec_allow)
+
+    regional_cfg = get_published_section("regional")
+    max_months = int(regional_cfg.get("max_financing_months", 96))
+    clean_months = max(12, min(max_months, int(months)))
+    tin_pct = float(regional_cfg.get("reference_tin_pct", 6.45))
+    opening_fee_pct = float(regional_cfg.get("opening_fee_pct", 1.5))
+
+    opening_fee_eur = _round_int((Decimal(str(net_diff)) * Decimal(str(opening_fee_pct))) / Decimal("100"))
+    monthly_rate = (tin_pct / 100.0) / 12.0
+    if net_diff == 0:
+        monthly_eur = 0
+        tae_pct = 0.0
+    elif monthly_rate <= 0:
+        monthly_eur = _round_int(Decimal(str(net_diff)) / Decimal(str(clean_months)))
+        tae_pct = 0.0
+    else:
+        factor = (monthly_rate * ((1.0 + monthly_rate) ** clean_months)) / (
+            ((1.0 + monthly_rate) ** clean_months) - 1.0
+        )
+        monthly_eur = _round_int(Decimal(str(net_diff * factor)))
+        net_eff = max(1.0, float(net_diff - opening_fee_eur))
+        tae_pct = _solve_exact_annual_tae(net_eff, float(monthly_eur), clean_months)
+
+    return {
+        "target_vehicle_title": listing.title,
+        "target_total_acquisition_eur": target_total,
+        "trade_in": {
+            "suggested_description": retail_val["suggested_title"],
+            "environmental_badge": retail_val["environmental_badge"],
+            "min_allowance_eur": min_allow,
+            "recommended_allowance_eur": rec_allow,
+            "max_allowance_eur": max_allow,
+        },
+        "net_difference_eur": net_diff,
+        "financing_on_balance": {
+            "months": clean_months,
+            "monthly_installment_eur": monthly_eur,
+            "opening_fee_eur": opening_fee_eur,
+            "tin_pct": round(tin_pct, 2),
+            "tae_pct": tae_pct,
+        },
+        "summary_es": (
+            f"Entregando tu {retail_val['suggested_title']} (valorado en {rec_allow:,} €), "
+            f"el importe pendiente llave en mano se reduce a {net_diff:,} € "
+            f"({monthly_eur:,} €/mes en {clean_months} cuotas)."
+        ).replace(",", "."),
+    }
+
 

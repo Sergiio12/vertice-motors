@@ -4,6 +4,8 @@ from __future__ import annotations
 from django.conf import settings
 from django.db import models
 
+from vertice_config.crypto import EncryptedTextField
+
 INITIAL_DEVELOPER_NOTICE_TITLE = "AVISO INTERNO PARA ADMINISTRADORES — USO Y RESPONSABILIDAD"
 
 INITIAL_DEVELOPER_NOTICE_BODY = (
@@ -25,9 +27,12 @@ INITIAL_LEGAL_REVIEW_ADVISORY = (
 
 class DeveloperLiabilityNotice(models.Model):
     singleton_key = models.CharField(max_length=32, unique=True, default="primary")
-    title = models.CharField(max_length=220, default=INITIAL_DEVELOPER_NOTICE_TITLE)
-    body = models.TextField(default=INITIAL_DEVELOPER_NOTICE_BODY)
-    legal_review_advisory = models.TextField(default=INITIAL_LEGAL_REVIEW_ADVISORY)
+    title = EncryptedTextField(default=INITIAL_DEVELOPER_NOTICE_TITLE, crypto_context="internal_notice_title")
+    body = EncryptedTextField(default=INITIAL_DEVELOPER_NOTICE_BODY, crypto_context="internal_notice_body")
+    legal_review_advisory = EncryptedTextField(
+        default=INITIAL_LEGAL_REVIEW_ADVISORY,
+        crypto_context="internal_notice_advisory",
+    )
     current_version = models.PositiveIntegerField(default=1)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -70,9 +75,9 @@ class DeveloperLiabilityNoticeVersion(models.Model):
         related_name="versions",
     )
     version_number = models.PositiveIntegerField()
-    title = models.CharField(max_length=220)
-    body = models.TextField()
-    legal_review_advisory = models.TextField()
+    title = EncryptedTextField(crypto_context="internal_notice_ver_title")
+    body = EncryptedTextField(crypto_context="internal_notice_ver_body")
+    legal_review_advisory = EncryptedTextField(crypto_context="internal_notice_ver_advisory")
     change_reason = models.CharField(max_length=280)
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

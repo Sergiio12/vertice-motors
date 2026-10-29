@@ -85,6 +85,32 @@ def decrypt_field_value(stored: str, *, context: str = "default") -> str:
     return ""
 
 
+def needs_primary_key_reencryption(stored: str, *, context: str = "default") -> bool:
+    """Indica si un valor crudo almacenado en BD está en texto plano heredado o cifrado con una clave anterior."""
+    if not stored:
+        return False
+    if not stored.startswith(ENC_PREFIX):
+        return True
+    raw = base64.urlsafe_b64decode(stored[len(ENC_PREFIX) :].encode("ascii"))
+    nonce, ct = raw[:12], raw[12:]
+    aad = f"field:{context}:v1".encode()
+    try:
+        AESGCM(_derive_aead_key(context, _master_key_material())).decrypt(nonce, ct, aad)
+        return False
+    except InvalidTag:
+        # Solo es candidato válido si descifra con alguna clave del keyring anterior
+        decrypt_field_value(stored, context=context)
+        return True
+
+
+def reencrypt_with_primary_key(stored: str, *, context: str = "default") -> str:
+    """Descifra con el keyring disponible y vuelve a cifrar con la clave maestra primaria activa."""
+    if not stored:
+        return ""
+    plaintext = decrypt_field_value(stored, context=context)
+    return encrypt_field_value(plaintext, context=context)
+
+
 class EncryptedTextField(models.TextField):
     """Campo ORM que cifra transparentemente con AES-256-GCM antes de persistir en SQLite/PostgreSQL."""
 
@@ -122,6 +148,40 @@ class EncryptedTextField(models.TextField):
             except Exception:  # noqa: BLE001
                 return ""
         return sval
+
+
+class EncryptedJSONField(EncryptedTextField):
+    """Campo ORM que serializa estructuras JSON y las cifra con AES-256-GCM en reposo."""
+
+    def get_prep_value(self, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, str) and value.startswith(ENC_PREFIX):
+            return value
+        serialized = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        return encrypt_field_value(serialized, context=self.crypto_context)
+
+    def _decode_json(self, raw: Any) -> Any:
+        if raw is None or raw == "":
+            return {}
+        if isinstance(raw, (dict, list, int, float, bool)):
+            return raw
+        text = str(raw)
+        if text.startswith(ENC_PREFIX):
+            try:
+                text = decrypt_field_value(text, context=self.crypto_context)
+            except Exception:  # noqa: BLE001
+                return {}
+        try:
+            return json.loads(text)
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def from_db_value(self, value: Any, _expression, _connection) -> Any:
+        return self._decode_json(value)
+
+    def to_python(self, value: Any) -> Any:
+        return self._decode_json(value)
 
 
 # --- Canal Cifrado Efímero ECDH P-256 + HKDF-SHA256 + AES-256-GCM para la API ---

@@ -60,15 +60,19 @@ Nada más entrar en VÉRTICE Motors verás:
 ## 3. Cómo buscar el coche o la moto ideal
 
 1. Pulsa **«Catálogo»** en el menú superior.
-2. En el panel de búsqueda podrás acotar exactamente lo que buscas:
+2. En la parte superior verás botones directos para filtrar con un solo clic por:
    - **Tipo de vehículo:** Todos, Coches o Motos.
+   - **Etiqueta ambiental oficial de la DGT:** *Etiqueta CERO*, *Etiqueta ECO*, *Etiqueta C* o *Etiqueta B* (muy útil si necesitas entrar en el centro de ciudades con Zona de Bajas Emisiones).
+3. **¿No sabes qué precio máximo de coche puedes permitirte?** Pulsa el botón **«Calcular mi presupuesto mensual»** arriba a la derecha:
+   - Escribe qué **cuota mensual cómoda** quieres pagar (por ejemplo, `350 €/mes`), cuánto ahorro tienes de **entrada**, el **plazo en meses** y tu **Comunidad Autónoma**.
+   - Pulsa **«Calcular qué precio me puedo permitir»**: nuestro servidor calcula tu presupuesto real dejando ya reservados los impuestos autonómicos y la tasa de Tráfico para que no tengas gastos imprevistos, y te permite pulsar **«Filtrar catálogo hasta este presupuesto»** con un clic.
+4. En el panel de filtros detallados también puedes acotar exactamente lo que buscas:
    - **Marca:** selecciona de la lista (se adapta automáticamente según hayas elegido coches o motos).
    - **Combustible / Energía:** Gasolina, Diésel, Híbrido o Eléctrico.
    - **Cambio de marchas:** Automático o Manual.
-   - **Precio máximo y Año mínimo:** escribe tu tope de presupuesto o la antigüedad máxima que aceptas.
+   - **Precio máximo, Cuota mensual máxima (`€/mes`) y Año mínimo:** escribe tu tope al contado, tu cuota mensual deseada o la antigüedad máxima que aceptas.
    - **Provincia o búsqueda libre:** escribe, por ejemplo, *«Cáceres»*, *«Madrid»* o *«Touring»*.
-3. Pulsa **«Aplicar filtros»**. La pantalla te mostrará al instante cuántos vehículos coinciden.
-4. Arriba a la derecha del listado puedes cambiar el **orden**:
+5. Arriba a la derecha del listado puedes cambiar el **orden**:
    - *Más recientes primero*,
    - *Precio: de menor a mayor*,
    - *Precio: de mayor a menor*,
@@ -113,6 +117,17 @@ En España, al comprar un vehículo usado a un particular se abona el Impuesto d
 1. Elige tu **Comunidad Autónoma** en el desplegable.
 2. Elige si la compra es **entre particulares** o a **profesional / concesionario**.
 3. El sistema te muestra de inmediato el **Precio final llave en mano** con todos los trámites sumados.
+
+### C. ¿Cuánto cuesta mantener el vehículo al año? (Gasto anual de uso)
+Debajo de la calculadora de cambio de nombre verás el bloque **«¿Cuánto cuesta mantener este vehículo al año?»**:
+1. Selecciona cuántos kilómetros sueles recorrer al año (`10.000`, `15.000` o `25.000 km/año`).
+2. Pulsa **«Calcular gasto anual de mantenimiento»**.
+3. Nuestro servidor calcula por ti cuánto te costará aproximadamente al mes y al año mantenerlo en marcha, desglosado en **combustible o recarga eléctrica, impuesto municipal del ayuntamiento (aplicando los descuentos habituales de Etiqueta CERO o ECO), mantenimiento/neumáticos y calendario oficial de ITV**.
+
+### D. ¿Tienes un coche o una moto actual para entregar como parte de pago?
+1. En esa misma ficha, pulsa **«Entregar mi vehículo actual como parte de pago»**.
+2. Indica la marca, el modelo, el año, los kilómetros y la potencia de tu vehículo actual y pulsa **«Calcular descuento entregando mi vehículo»**.
+3. El servidor te mostrará cuánto descuenta aproximadamente tu vehículo actual, cuánto dinero te quedaría por abonar llave en mano y en qué cuota mensual quedaría la diferencia.
 
 ---
 

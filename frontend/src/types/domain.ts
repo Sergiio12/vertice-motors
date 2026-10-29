@@ -387,4 +387,68 @@ export interface SafePurchaseDossierResponse {
   }[];
 }
 
+export interface AffordabilityBudgetResponse {
+  max_monthly_eur: number;
+  down_payment_eur: number;
+  months: number;
+  region: string;
+  sale_mode: string;
+  max_financed_principal_eur: number;
+  max_total_budget_eur: number;
+  max_vehicle_price_eur: number;
+  estimated_transfer_eur: number;
+  reference_tin_pct: number;
+  effective_tae_pct: number;
+  matching_vehicles_count: number;
+  recommended_listings: VehicleListing[];
+  summary_es: string;
+}
+
+export interface AnnualOwnershipCostResponse {
+  annual_km: number;
+  environmental_badge: {
+    code: string;
+    label: string;
+    zbe_summary: string;
+  };
+  energy_annual_eur: number;
+  municipal_tax_ivtm_eur: number;
+  maintenance_and_tires_eur: number;
+  itv_annual_eur: number;
+  itv_schedule_es: string;
+  total_annual_eur: number;
+  total_monthly_eur: number;
+  breakdown: {
+    concept: string;
+    annual_eur: number;
+    detail: string;
+  }[];
+}
+
+export interface TradeInUpgradeQuoteResponse {
+  target_vehicle_title: string;
+  target_total_acquisition_eur: number;
+  trade_in: {
+    suggested_description: string;
+    environmental_badge: {
+      code: string;
+      label: string;
+      zbe_summary: string;
+    };
+    min_allowance_eur: number;
+    recommended_allowance_eur: number;
+    max_allowance_eur: number;
+  };
+  net_difference_eur: number;
+  financing_on_balance: {
+    months: number;
+    monthly_installment_eur: number;
+    opening_fee_eur: number;
+    tin_pct: number;
+    tae_pct: number;
+  };
+  summary_es: string;
+}
+
+
 

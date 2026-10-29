@@ -7,7 +7,12 @@ import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { TransferCostCalculator } from "../components/TransferCostCalculator";
 import { FinancingSimulator } from "../components/FinancingSimulator";
-import type { SafePurchaseDossierResponse, VehicleListing } from "../types/domain";
+import type {
+  AnnualOwnershipCostResponse,
+  SafePurchaseDossierResponse,
+  TradeInUpgradeQuoteResponse,
+  VehicleListing,
+} from "../types/domain";
 
 export const VehicleDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -50,6 +55,23 @@ export const VehicleDetailPage: React.FC = () => {
   // Hoja Informativa de Compra Segura (100 % Backend)
   const [dossier, setDossier] = useState<SafePurchaseDossierResponse | null>(null);
   const [loadingDossier, setLoadingDossier] = useState(false);
+
+  // Coste Anual de Mantenimiento y Uso (TCO 100 % Backend)
+  const [annualKm, setAnnualKm] = useState(15000);
+  const [tcoData, setTcoData] = useState<AnnualOwnershipCostResponse | null>(null);
+  const [loadingTco, setLoadingTco] = useState(false);
+
+  // Entrega de vehículo actual como parte de pago (100 % Backend)
+  const [showTradeIn, setShowTradeIn] = useState(false);
+  const [tradeBrandSlug, setTradeBrandSlug] = useState("porsche");
+  const [tradeModelName, setTradeModelName] = useState("");
+  const [tradeYear, setTradeYear] = useState(2020);
+  const [tradeMileageKm, setTradeMileageKm] = useState(65000);
+  const [tradePowerCv, setTradePowerCv] = useState(150);
+  const [tradeFuel, setTradeFuel] = useState("Gasolina");
+  const [tradeTrans, setTradeTrans] = useState("Automático");
+  const [tradeQuote, setTradeQuote] = useState<TradeInUpgradeQuoteResponse | null>(null);
+  const [loadingTradeIn, setLoadingTradeIn] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -275,11 +297,26 @@ export const VehicleDetailPage: React.FC = () => {
               marginBottom: "12px",
             }}
           >
-            <img
-              src={activeImage || vehicle.primary_image}
-              alt={vehicle.title}
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
+            {(activeImage || vehicle.primary_image) ? (
+              <img
+                src={activeImage || vehicle.primary_image}
+                alt={vehicle.title}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--vm-text-secondary)",
+                }}
+              >
+                {vehicle.brand_name} {vehicle.model_name}
+              </div>
+            )}
           </div>
 
           {gallery.length > 1 && (
@@ -420,6 +457,294 @@ export const VehicleDetailPage: React.FC = () => {
             sellerType={vehicle.seller?.seller_type}
             defaultRegion={vehicle.province}
           />
+
+          {/* Coste Anual de Mantenimiento y Uso (TCO 100 % Backend) */}
+          <section className="vm-panel" style={{ marginTop: "var(--vm-space-5)", display: "grid", gap: "12px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+              <div>
+                <h2 style={{ fontSize: "1.15rem", margin: "0 0 4px" }}>
+                  ¿Cuánto cuesta mantener este vehículo al año?
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                  Calculamos en servidor el gasto orientativo en combustible o electricidad, impuesto municipal, revisiones e ITV.
+                </p>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                <label htmlFor="tco-km" className="vm-label" style={{ whiteSpace: "nowrap" }}>
+                  Uso anual
+                </label>
+                <select
+                  id="tco-km"
+                  className="vm-select"
+                  value={annualKm}
+                  onChange={(e) => setAnnualKm(Number(e.target.value))}
+                >
+                  <option value={10000}>10.000 km/año</option>
+                  <option value={15000}>15.000 km/año</option>
+                  <option value={25000}>25.000 km/año</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={loadingTco}
+                  onClick={async () => {
+                    setLoadingTco(true);
+                    try {
+                      const res = await apiRequest<AnnualOwnershipCostResponse>(
+                        `/api/v1/catalog/listings/${vehicle.slug}/ownership-cost/`,
+                        { method: "POST", body: { annual_km: annualKm } }
+                      );
+                      setTcoData(res);
+                    } catch {
+                      // Ignorado si no disponible
+                    } finally {
+                      setLoadingTco(false);
+                    }
+                  }}
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                >
+                  Calcular gasto anual de mantenimiento
+                </button>
+              </div>
+            </div>
+
+            {tcoData && (
+              <div style={{ borderTop: "1px solid var(--vm-border-subtle)", paddingTop: "12px", display: "grid", gap: "10px" }}>
+                <div className="vm-mono" style={{ fontSize: "0.95rem" }}>
+                  Coste orientativo de uso:{" "}
+                  <strong style={{ color: "var(--vm-accent-ink)" }}>{formatPrice(tcoData.total_monthly_eur)}/mes</strong>{" "}
+                  ({formatPrice(tcoData.total_annual_eur)}/año para {tcoData.annual_km.toLocaleString("es-ES")} km)
+                </div>
+                <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                  Calendario ITV oficial: {tcoData.itv_schedule_es}
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  {tcoData.breakdown.map((b) => (
+                    <div
+                      key={b.concept}
+                      style={{
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        borderRadius: "var(--vm-radius-md)",
+                        padding: "10px 12px",
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>{b.concept}</div>
+                      <div className="vm-mono" style={{ fontSize: "1rem", color: "var(--vm-accent-ink)" }}>
+                        {formatPrice(b.annual_eur)}/año
+                      </div>
+                      <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>{b.detail}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Entrega de vehículo actual como parte de pago (100 % Backend) */}
+          <section className="vm-panel" style={{ marginTop: "var(--vm-space-5)", display: "grid", gap: "12px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+              <div>
+                <h2 style={{ fontSize: "1.15rem", margin: "0 0 4px" }}>
+                  ¿Quieres entregar tu coche o moto actual como parte de pago?
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                  Calculamos al instante cuánto descuenta tu vehículo actual y en cuánto queda la diferencia llave en mano.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTradeIn((s) => !s)}
+                aria-expanded={showTradeIn}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                Entregar mi vehículo actual como parte de pago
+              </button>
+            </div>
+
+            {showTradeIn && (
+              <div style={{ borderTop: "1px solid var(--vm-border-subtle)", paddingTop: "12px", display: "grid", gap: "12px" }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  <div className="vm-field">
+                    <label htmlFor="ti-brand" className="vm-label">
+                      Marca actual
+                    </label>
+                    <select
+                      id="ti-brand"
+                      className="vm-select"
+                      value={tradeBrandSlug}
+                      onChange={(e) => setTradeBrandSlug(e.target.value)}
+                    >
+                      {(metadata.brands ?? []).length > 0 ? (
+                        (metadata.brands ?? []).map((b) => (
+                          <option key={b.slug} value={b.slug}>
+                            {b.name}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="porsche">Porsche</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="ti-model" className="vm-label">
+                      Modelo de tu vehículo actual
+                    </label>
+                    <input
+                      id="ti-model"
+                      type="text"
+                      className="vm-input"
+                      placeholder="Ej. Golf, Macan..."
+                      value={tradeModelName}
+                      onChange={(e) => setTradeModelName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="ti-year" className="vm-label">
+                      Año matriculación
+                    </label>
+                    <input
+                      id="ti-year"
+                      type="number"
+                      min={1990}
+                      max={2026}
+                      className="vm-input vm-mono"
+                      value={tradeYear}
+                      onChange={(e) => setTradeYear(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="ti-km" className="vm-label">
+                      Kilómetros actuales
+                    </label>
+                    <input
+                      id="ti-km"
+                      type="number"
+                      min={0}
+                      step={5000}
+                      className="vm-input vm-mono"
+                      value={tradeMileageKm}
+                      onChange={(e) => setTradeMileageKm(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="ti-cv" className="vm-label">
+                      Potencia (CV)
+                    </label>
+                    <input
+                      id="ti-cv"
+                      type="number"
+                      min={15}
+                      max={1500}
+                      className="vm-input vm-mono"
+                      value={tradePowerCv}
+                      onChange={(e) => setTradePowerCv(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="ti-fuel" className="vm-label">
+                      Combustible
+                    </label>
+                    <select
+                      id="ti-fuel"
+                      className="vm-select"
+                      value={tradeFuel}
+                      onChange={(e) => setTradeFuel(e.target.value)}
+                    >
+                      <option value="Gasolina">Gasolina</option>
+                      <option value="Diésel">Diésel</option>
+                      <option value="Híbrido">Híbrido</option>
+                      <option value="Eléctrico">Eléctrico</option>
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="ti-trans" className="vm-label">
+                      Cambio
+                    </label>
+                    <select
+                      id="ti-trans"
+                      className="vm-select"
+                      value={tradeTrans}
+                      onChange={(e) => setTradeTrans(e.target.value)}
+                    >
+                      <option value="Automático">Automático</option>
+                      <option value="Manual">Manual</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    disabled={loadingTradeIn}
+                    onClick={async () => {
+                      setLoadingTradeIn(true);
+                      try {
+                        const res = await apiRequest<TradeInUpgradeQuoteResponse>(
+                          `/api/v1/catalog/listings/${vehicle.slug}/trade-in-quote/`,
+                          {
+                            method: "POST",
+                            body: {
+                              region: vehicle.province || "Madrid",
+                              sale_mode: vehicle.seller?.seller_type === "dealer" ? "dealer" : "private",
+                              months: 60,
+                              trade_category_slug: "coches",
+                              trade_brand_slug: tradeBrandSlug,
+                              trade_model_name: tradeModelName,
+                              trade_year: tradeYear,
+                              trade_mileage_km: tradeMileageKm,
+                              trade_power_cv: tradePowerCv,
+                              trade_fuel_type: tradeFuel,
+                              trade_transmission: tradeTrans,
+                            },
+                          }
+                        );
+                        setTradeQuote(res);
+                      } catch {
+                        // Ignorado si no disponible
+                      } finally {
+                        setLoadingTradeIn(false);
+                      }
+                    }}
+                    className="vm-btn vm-btn-primary vm-btn-sm"
+                  >
+                    Calcular descuento entregando mi vehículo
+                  </button>
+                </div>
+
+                {tradeQuote && (
+                  <div className="vm-alert vm-alert-success" style={{ display: "grid", gap: "8px" }}>
+                    <div>{tradeQuote.summary_es}</div>
+                    <div className="vm-mono" style={{ fontSize: "0.85rem" }}>
+                      Valoración orientativa de entrega: {formatPrice(tradeQuote.trade_in.min_allowance_eur)} –{" "}
+                      <strong>{formatPrice(tradeQuote.trade_in.recommended_allowance_eur)}</strong> –{" "}
+                      {formatPrice(tradeQuote.trade_in.max_allowance_eur)} · Diferencia neta:{" "}
+                      <strong>{formatPrice(tradeQuote.net_difference_eur)}</strong> · Cuota sobre diferencia:{" "}
+                      {formatPrice(tradeQuote.financing_on_balance.monthly_installment_eur)}/mes (TAE{" "}
+                      {tradeQuote.financing_on_balance.tae_pct}%)
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Columna comercial: Precio, estado, vendedor y contacto */}

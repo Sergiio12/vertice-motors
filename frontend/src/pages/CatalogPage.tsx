@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Calculator, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
-import type { PaginatedResponse, VehicleListing } from "../types/domain";
+import type { AffordabilityBudgetResponse, PaginatedResponse, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 
 export const CatalogPage: React.FC = () => {
-  const { config, metadata, isFeatureEnabled, uiLabel } = usePlatform();
+  const { config, metadata, isFeatureEnabled, formatPrice, uiLabel } = usePlatform();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -19,6 +19,15 @@ export const CatalogPage: React.FC = () => {
   const [alertName, setAlertName] = useState("");
   const [alertSavedMsg, setAlertSavedMsg] = useState("");
 
+  // Asistente inverso de presupuesto mensual (100 % Backend)
+  const [showAffordability, setShowAffordability] = useState(false);
+  const [affMonthly, setAffMonthly] = useState(350);
+  const [affDownPayment, setAffDownPayment] = useState(5000);
+  const [affMonths, setAffMonths] = useState(60);
+  const [affRegion, setAffRegion] = useState("Extremadura");
+  const [affLoading, setAffLoading] = useState(false);
+  const [affResult, setAffResult] = useState<AffordabilityBudgetResponse | null>(null);
+
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
   const q = searchParams.get("q") ?? "";
@@ -27,6 +36,8 @@ export const CatalogPage: React.FC = () => {
   const transmission = searchParams.get("transmission") ?? "";
   const minPrice = searchParams.get("min_price") ?? "";
   const maxPrice = searchParams.get("max_price") ?? "";
+  const maxMonthlyEur = searchParams.get("max_monthly_eur") ?? "";
+  const environmentalBadge = searchParams.get("environmental_badge") ?? "";
   const minYear = searchParams.get("min_year") ?? "";
   const maxMileage = searchParams.get("max_mileage") ?? "";
   const includeSold = searchParams.get("include_sold") === "1";
@@ -134,6 +145,16 @@ export const CatalogPage: React.FC = () => {
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
+          <button
+            type="button"
+            onClick={() => setShowAffordability((s) => !s)}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            aria-expanded={showAffordability}
+          >
+            <Calculator size={16} aria-hidden="true" />
+            <span>Calcular mi presupuesto mensual</span>
+          </button>
+
           {isFeatureEnabled("advanced_search") && (
             <button
               type="button"
@@ -193,10 +214,191 @@ export const CatalogPage: React.FC = () => {
               : ""}
           </button>
         ))}
+
+        <span style={{ width: "1px", backgroundColor: "var(--vm-border-subtle)", marginInline: "4px" }} />
+
+        {[
+          { code: "0", text: "Etiqueta CERO", aria: "Filtrar por DGT 0" },
+          { code: "ECO", text: "Etiqueta ECO", aria: "Filtrar por DGT ECO" },
+          { code: "C", text: "Etiqueta C", aria: "Filtrar por DGT C" },
+          { code: "B", text: "Etiqueta B", aria: "Filtrar por DGT B" },
+        ].map((b) => (
+          <button
+            key={b.code}
+            type="button"
+            aria-label={b.aria}
+            className={`vm-btn vm-btn-sm ${
+              environmentalBadge === b.code ? "vm-btn-primary" : "vm-btn-secondary"
+            }`}
+            onClick={() =>
+              updateFilter("environmental_badge", environmentalBadge === b.code ? "" : b.code)
+            }
+          >
+            {b.text}
+          </button>
+        ))}
       </div>
 
+      {/* Asistente guiado de presupuesto mensual inverso (100 % Backend) */}
+      {showAffordability && (
+        <section
+          aria-label="Calculadora de presupuesto mensual"
+          className="vm-panel"
+          style={{ marginBottom: "var(--vm-space-5)", display: "grid", gap: "14px" }}
+        >
+          <div>
+            <h2 style={{ fontSize: "1.1rem", margin: "0 0 4px" }}>
+              ¿Cuánto quieres pagar cómodamente cada mes?
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+              Nuestro servidor calcula qué precio de vehículo encaja en tu bolsillo reservando ya el cambio de nombre y los impuestos de tu comunidad autónoma.
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: "12px",
+              alignItems: "end",
+            }}
+          >
+            <div className="vm-field">
+              <label htmlFor="aff-monthly" className="vm-label">
+                Cuota mensual cómoda (€)
+              </label>
+              <input
+                id="aff-monthly"
+                type="number"
+                min={60}
+                step={20}
+                className="vm-input vm-mono"
+                value={affMonthly}
+                onChange={(e) => setAffMonthly(Number(e.target.value))}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="aff-dp" className="vm-label">
+                Entrada disponible (€)
+              </label>
+              <input
+                id="aff-dp"
+                type="number"
+                min={0}
+                step={500}
+                className="vm-input vm-mono"
+                value={affDownPayment}
+                onChange={(e) => setAffDownPayment(Number(e.target.value))}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="aff-months" className="vm-label">
+                Plazo deseado (meses)
+              </label>
+              <select
+                id="aff-months"
+                className="vm-select"
+                value={affMonths}
+                onChange={(e) => setAffMonths(Number(e.target.value))}
+              >
+                {[36, 48, 60, 72, 84, 96].map((m) => (
+                  <option key={m} value={m}>
+                    {m} meses
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="aff-region" className="vm-label">
+                Tu comunidad autónoma
+              </label>
+              <select
+                id="aff-region"
+                className="vm-select"
+                value={affRegion}
+                onChange={(e) => setAffRegion(e.target.value)}
+              >
+                {[
+                  "Extremadura",
+                  "Madrid",
+                  "Andalucía",
+                  "Cataluña",
+                  "Comunidad Valenciana",
+                  "Galicia",
+                  "País Vasco",
+                  "Castilla y León",
+                  "Canarias",
+                  "Otras comunidades",
+                ].map((reg) => (
+                  <option key={reg} value={reg}>
+                    {reg}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                disabled={affLoading}
+                onClick={async () => {
+                  setAffLoading(true);
+                  try {
+                    const res = await apiRequest<AffordabilityBudgetResponse>(
+                      "/api/v1/catalog/affordability/",
+                      {
+                        method: "POST",
+                        body: {
+                          max_monthly_eur: affMonthly,
+                          down_payment_eur: affDownPayment,
+                          months: affMonths,
+                          region: affRegion,
+                          sale_mode: "private",
+                          category_slug: category,
+                        },
+                      }
+                    );
+                    setAffResult(res);
+                  } catch {
+                    // Ignorado si no disponible
+                  } finally {
+                    setAffLoading(false);
+                  }
+                }}
+                className="vm-btn vm-btn-primary vm-btn-sm"
+                style={{ width: "100%" }}
+              >
+                Calcular qué precio me puedo permitir
+              </button>
+            </div>
+          </div>
+
+          {affResult && (
+            <div className="vm-alert vm-alert-success" style={{ display: "grid", gap: "10px" }}>
+              <div>{affResult.summary_es}</div>
+              <div className="vm-mono" style={{ fontSize: "0.85rem" }}>
+                Precio máximo recomendado: <strong>{formatPrice(affResult.max_vehicle_price_eur)}</strong> · Reserva trámites:{" "}
+                {formatPrice(affResult.estimated_transfer_eur)} · TIN {affResult.reference_tin_pct}% (TAE {affResult.effective_tae_pct}%)
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => updateFilter("max_price", String(affResult.max_vehicle_price_eur))}
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                >
+                  Filtrar catálogo hasta este presupuesto
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Chips visuales de filtros activos para compra intuitiva */}
-      {(category || brand || q || province || fuelType || transmission || minPrice || maxPrice || minYear || maxMileage) && (
+      {(category || brand || q || province || fuelType || transmission || minPrice || maxPrice || maxMonthlyEur || environmentalBadge || minYear || maxMileage) && (
         <div
           aria-label="Filtros aplicados actualmente"
           style={{
@@ -215,6 +417,9 @@ export const CatalogPage: React.FC = () => {
                   label: `Tipo: ${(metadata.categories ?? []).find((c) => c.slug === category)?.name ?? category}`,
                 }
               : null,
+            environmentalBadge
+              ? { key: "environmental_badge", label: `Etiqueta DGT: ${environmentalBadge}` }
+              : null,
             brand
               ? {
                   key: "brand",
@@ -226,6 +431,7 @@ export const CatalogPage: React.FC = () => {
             fuelType ? { key: "fuel_type", label: `Combustible: ${fuelType}` } : null,
             transmission ? { key: "transmission", label: `Cambio: ${transmission}` } : null,
             maxPrice ? { key: "max_price", label: `Hasta ${maxPrice} €` } : null,
+            maxMonthlyEur ? { key: "max_monthly_eur", label: `Hasta ${maxMonthlyEur} €/mes` } : null,
             minYear ? { key: "min_year", label: `Desde ${minYear}` } : null,
           ]
             .filter((item): item is { key: string; label: string } => item !== null)
@@ -287,8 +493,8 @@ export const CatalogPage: React.FC = () => {
                 onChange={(e) => updateFilter("brand", e.target.value)}
               >
                 <option value="">Todas</option>
-                {metadata.brands
-                  .filter((b) => !category || b.category_slugs.includes(category))
+                {(metadata.brands ?? [])
+                  .filter((b) => !category || (b.category_slugs ?? []).includes(category))
                   .map((b) => (
                     <option key={b.slug} value={b.slug}>
                       {b.name}
@@ -378,6 +584,22 @@ export const CatalogPage: React.FC = () => {
                 placeholder="Sin límite"
                 value={maxPrice}
                 onChange={(e) => updateFilter("max_price", e.target.value)}
+              />
+            </div>
+
+            <div className="vm-field">
+              <label htmlFor="f-max-monthly" className="vm-label">
+                Cuota máx. mensual (€/mes)
+              </label>
+              <input
+                id="f-max-monthly"
+                type="number"
+                min={0}
+                step={25}
+                className="vm-input vm-mono"
+                placeholder="Ej. 350"
+                value={maxMonthlyEur}
+                onChange={(e) => updateFilter("max_monthly_eur", e.target.value)}
               />
             </div>
 

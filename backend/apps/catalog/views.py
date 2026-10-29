@@ -149,6 +149,24 @@ class PublicListingCollectionView(APIView):
                 except ValueError:
                     pass
 
+        raw_max_monthly = request.query_params.get("max_monthly_eur")
+        if raw_max_monthly not in (None, ""):
+            try:
+                from apps.catalog.calculators import compute_max_price_for_quick_monthly_eur
+
+                ceiling_eur = compute_max_price_for_quick_monthly_eur(int(raw_max_monthly))
+                qs = qs.filter(price_eur__lte=ceiling_eur)
+            except ValueError:
+                pass
+
+        raw_badge = str(request.query_params.get("environmental_badge", "")).strip()
+        if raw_badge:
+            from apps.catalog.calculators import build_dgt_badge_q
+
+            badge_q = build_dgt_badge_q(raw_badge)
+            if badge_q is not None:
+                qs = qs.filter(badge_q)
+
         # Filtros combinables sobre atributos dinámicos configurables (`attr_<key>=valor`)
         for key, val in request.query_params.items():
             if key.startswith("attr_") and val:
@@ -1649,6 +1667,141 @@ class PublicListingSafeDossierView(APIView):
             months=months,
         )
         return Response(dossier, status=status.HTTP_200_OK)
+
+
+class PublicAffordabilityCalculatorView(APIView):
+    """Motor inverso 100 % Backend de presupuesto mensual («¿Qué vehículo me puedo permitir?»)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from apps.catalog.calculators import calculate_affordability_budget
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            max_monthly_eur = int(data.get("max_monthly_eur", 350))
+            down_payment_eur = int(data.get("down_payment_eur", 4000))
+            months = int(data.get("months", 60))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_affordability_params", "message": "Importes o plazo no válidos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        region = str(data.get("region") or "Madrid").strip()
+        sale_mode = str(data.get("sale_mode") or "private").strip()
+        category_slug = str(data.get("category_slug") or "").strip()
+
+        raw = calculate_affordability_budget(
+            max_monthly_eur=max_monthly_eur,
+            down_payment_eur=down_payment_eur,
+            months=months,
+            region=region,
+            sale_mode=sale_mode,
+            category_slug=category_slug,
+        )
+        top_objs = raw.pop("top_listings_objs", [])
+        raw["recommended_listings"] = VehicleListingListSerializer(
+            top_objs,
+            many=True,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        ).data
+        return Response(raw, status=status.HTTP_200_OK)
+
+
+class PublicListingOwnershipCostView(APIView):
+    """Motor 100 % Backend de Coste Anual de Uso y Propiedad (energía, IVTM municipal, mantenimiento e ITV)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_annual_ownership_cost
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category", "brand"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            annual_km = int(data.get("annual_km", 15000))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_annual_km", "message": "Kilometraje anual no válido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = calculate_annual_ownership_cost(listing=listing, annual_km=annual_km)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class PublicListingTradeInQuoteView(APIView):
+    """Motor 100 % Backend para entregar el vehículo actual como parte de pago sobre el anuncio consultado."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_trade_in_upgrade_quote
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category", "brand"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        trade_cat = str(data.get("trade_category_slug") or "coches").strip()
+        trade_brand_slug = str(data.get("trade_brand_slug") or "").strip()
+        brand_obj = Brand.objects.filter(slug=trade_brand_slug).first() if trade_brand_slug else None
+        trade_brand_name = brand_obj.name if brand_obj else (trade_brand_slug.capitalize() or "Vehículo actual")
+        trade_model = str(data.get("trade_model_name") or "").strip()[:80]
+        trade_fuel = str(data.get("trade_fuel_type") or "gasolina").strip()
+        trade_trans = str(data.get("trade_transmission") or "manual").strip()
+
+        default_sale_mode = "dealer" if listing.owner.seller_type == "dealer" else "private"
+        region = str(data.get("region") or listing.province or "Madrid").strip()
+        sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
+        try:
+            months = int(data.get("months", 60))
+            trade_year = max(1985, min(2027, int(data.get("trade_year", 2019))))
+            trade_km = max(0, min(900000, int(data.get("trade_mileage_km", 80000))))
+            trade_cv = max(5, min(2500, int(data.get("trade_power_cv", 130))))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_trade_in_params", "message": "Datos del vehículo a entregar no válidos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = calculate_trade_in_upgrade_quote(
+            listing=listing,
+            region=region,
+            sale_mode=sale_mode,
+            months=months,
+            trade_category_slug=trade_cat,
+            trade_brand_name=trade_brand_name,
+            trade_brand_slug=trade_brand_slug,
+            trade_model_name=trade_model,
+            trade_year=trade_year,
+            trade_mileage_km=trade_km,
+            trade_power_cv=trade_cv,
+            trade_fuel_type=trade_fuel,
+            trade_transmission=trade_trans,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
 
 
 
