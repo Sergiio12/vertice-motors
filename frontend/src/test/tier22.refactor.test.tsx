@@ -306,11 +306,15 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
       expect(ribbon.textContent).not.toContain(techWord);
     }
 
-    // Información funcional desplazada a la izquierda (sin contenedor centrado) y botón de Administrador a la derecha del todo
+    // Información funcional desplazada a la izquierda y botón de Administrador independiente (caja roja transparente + texto blanco)
     expect(ribbon.classList.contains("vm-container")).toBe(false);
     const adminRibbonLink = within(ribbon).getByRole("link", { name: /Administración/i });
     expect(adminRibbonLink).toHaveAttribute("href", "/panel-admin");
+    expect(adminRibbonLink.classList.contains("vm-admin-independent-btn")).toBe(true);
+    expect(adminRibbonLink.classList.contains("vm-btn")).toBe(false);
     expect((adminRibbonLink as HTMLElement).style.marginLeft).toBe("auto");
+    expect((adminRibbonLink as HTMLElement).style.backgroundColor).toContain("rgba(220, 38, 38");
+    expect((adminRibbonLink as HTMLElement).style.color).toMatch(/^(#ffffff|rgb\(255,\s*255,\s*255\))$/i);
 
     // Navbar principal sin botón duplicado de Administración ni acceso directo a Favoritos
     const headerEl = container.querySelector("header")!;
@@ -711,13 +715,18 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
     expect(catalogoLink).not.toHaveAttribute("aria-current");
     expect(motosLink).not.toHaveAttribute("aria-current");
 
-    // 3. Footer monumental simétrico con corona, tríptico de 3 bahías y botón funcional Volver arriba
-    const footer = container.querySelector("footer.vm-luxury-footer");
+    // 3. Footer minimalista inspirado en webs corporativas (únicamente contacto directo, enlaces legales y copyright)
+    const footer = container.querySelector("footer.vm-minimal-footer");
     expect(footer).not.toBeNull();
-    expect(footer?.querySelector(".vm-footer-crown")).not.toBeNull();
-    expect(footer?.querySelectorAll(".vm-footer-bay").length).toBe(3);
+    expect(footer?.querySelector(".vm-footer-crown")).toBeNull();
+    expect(footer?.querySelector(".vm-footer-bay")).toBeNull();
     expect(footer?.querySelector('a[href="tel:+34910608420"]')).not.toBeNull();
     expect(footer?.querySelector('a[href="mailto:clientes@verticemotors.es"]')).not.toBeNull();
+    const legalNav = within(footer as HTMLElement).getByRole("navigation", { name: /Información legal/i });
+    expect(within(legalNav).getByRole("link", { name: /Aviso Legal/i })).toBeInTheDocument();
+    expect(within(legalNav).getByRole("link", { name: /Política de Privacidad/i })).toBeInTheDocument();
+    expect(within(footer as HTMLElement).queryByRole("link", { name: /^Coches$/i })).toBeNull();
+    expect(within(footer as HTMLElement).queryByRole("link", { name: /^Motos$/i })).toBeNull();
     expect(screen.getByRole("button", { name: /Volver arriba/i })).toBeInTheDocument();
 
     await expectZeroAxeViolations(container);

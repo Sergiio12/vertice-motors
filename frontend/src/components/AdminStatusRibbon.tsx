@@ -23,7 +23,7 @@ interface StatusRibbonPayload {
 /**
  * Barra superior negra inspirada en XenForo, visible exclusivamente para el rol Administrador.
  * Muestra únicamente información funcional desplazada a la izquierda (sin detalles técnicos)
- * y sitúa el botón de Administrador en el extremo derecho.
+ * y sitúa a la derecha el botón independiente de Administración (siempre caja roja transparente con texto blanco).
  */
 export const AdminStatusRibbon: React.FC = () => {
   const { user } = useAuth();
@@ -59,6 +59,7 @@ export const AdminStatusRibbon: React.FC = () => {
 
   const fn = statusData?.functional;
   const adminLabel = uiLabel("nav_admin", "Administración") || "Administración";
+  const inAdminPanel = location.pathname.startsWith("/panel-admin");
 
   return (
     <div
@@ -69,7 +70,7 @@ export const AdminStatusRibbon: React.FC = () => {
         width: "100%",
         backgroundColor: "#000000",
         color: "#D8E4DD",
-        borderBottom: "1px solid rgba(53, 200, 121, 0.28)",
+        borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
         fontSize: "0.78rem",
         lineHeight: 1.4,
         padding: "6px 20px",
@@ -137,32 +138,35 @@ export const AdminStatusRibbon: React.FC = () => {
         )}
       </div>
 
-      {/* Botón de Administrador situado en el extremo derecho del header negro */}
+      {/* Botón independiente de Administrador: siempre caja roja transparente con texto e icono blancos */}
       <Link
         to="/panel-admin"
-        className="vm-admin-ribbon-btn"
+        data-testid="admin-independent-btn"
+        aria-current={inAdminPanel ? "page" : undefined}
+        className="vm-admin-independent-btn"
         style={{
           marginLeft: "auto",
           display: "inline-flex",
           alignItems: "center",
+          justifyContent: "center",
           gap: "6px",
           minHeight: "30px",
-          padding: "4px 12px",
-          borderRadius: "var(--vm-radius-sm)",
-          backgroundColor:
-            location.pathname.startsWith("/panel-admin")
-              ? "rgba(53, 200, 121, 0.22)"
-              : "rgba(16, 61, 43, 0.65)",
-          border: "1px solid rgba(53, 200, 121, 0.48)",
-          color: "#EDF3EF",
+          padding: "4px 13px",
+          borderRadius: "6px",
+          backgroundColor: inAdminPanel ? "rgba(220, 38, 38, 0.44)" : "rgba(220, 38, 38, 0.30)",
+          border: inAdminPanel
+            ? "1px solid rgba(252, 165, 165, 0.92)"
+            : "1px solid rgba(248, 113, 113, 0.68)",
+          color: "#FFFFFF",
           fontSize: "0.78rem",
           fontWeight: 600,
+          lineHeight: 1.2,
           textDecoration: "none",
           whiteSpace: "nowrap",
         }}
       >
-        <Shield size={14} aria-hidden="true" style={{ color: "#35C879" }} />
-        <span>{adminLabel}</span>
+        <Shield size={14} aria-hidden="true" style={{ color: "#FFFFFF", flexShrink: 0 }} />
+        <span style={{ color: "#FFFFFF" }}>{adminLabel}</span>
       </Link>
     </div>
   );

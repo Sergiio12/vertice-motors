@@ -34,22 +34,23 @@ La plataforma mantiene **exclusivamente dos roles de cuenta**:
    - Puede **enviar solicitudes al administrador para publicar coches o motocicletas**, las cuales quedan en estado **«Pendiente de aprobación»** hasta ser revisadas y aprobadas por un administrador antes de su publicación.
 2. **Administrador (`admin`):**
    - Dispone de **acceso total a toda la plataforma** tras verificar su segundo factor MFA.
-   - Visualiza en la parte superior de la página una **barra negra inspirada en XenForo** con información **exclusivamente funcional** desplazada a la izquierda (sin detalles técnicos) y el botón **«Administración»** situado en el extremo derecho.
+   - Visualiza en la parte superior de la página una **barra negra inspirada en XenForo** con información **exclusivamente funcional** desplazada a la izquierda (sin detalles técnicos) y el botón independiente **«Administración»** (siempre con caja roja transparente y texto blanco, inmune a los cambios globales de estilo) situado en el extremo derecho.
    - Puede **ver vehículos en borrador (`draft`), editar cualquier elemento, eliminar cualquier elemento, aprobar o rechazar solicitudes de publicación, sancionar o suspender usuarios y gestionar sus cuentas**, además de personalizar el **100 % de la aplicación**.
 
 ---
 
-## 2. Navegación principal simplificada
+## 2. Navegación principal simplificada y pie de página minimalista
 
-La cabecera superior se ha depurado para evitar botones duplicados y enlaces redundantes:
+La cabecera superior y el pie de página se han depurado para evitar botones duplicados y sobrecarga visual:
 
 - **Logotipo VÉRTICE Motors:** vuelve siempre a la portada principal.
-- **Catálogo · Coches · Motos · Sobre VÉRTICE:** accesos limpios de navegación principal (*sin enlace directo a Favoritos en la barra superior*, ya que los vehículos guardados se gestionan ordenadamente dentro de **«Mi cuenta → Guardados»**).
+- **Catálogo · Coches · Motos · Sobre VÉRTICE · Ayuda:** accesos simétricos de navegación principal (*sin enlace directo a Favoritos en la barra superior*, ya que los vehículos guardados se gestionan ordenadamente dentro de **«Mi cuenta → Guardados»**).
 - **Comparador:** abre directamente el **modal interactivo de comparación** desde cualquier pantalla, mostrando el contador de vehículos seleccionados (`1` a `3`).
 - **Zona de cuenta:**
   - Sin sesión iniciada: **«Acceder»** y **«Solicitar publicación»**.
   - Con sesión de **Usuario**: acceso directo a su perfil (**«Mi cuenta»**) y botón de cierre de sesión.
-  - Con sesión de **Administrador**: en la cabecera principal aparecen su perfil y cierre de sesión, mientras que el botón **«Administración»** se ubica en el extremo derecho de la barra superior negra exclusiva del administrador.
+  - Con sesión de **Administrador**: en la cabecera principal aparecen su perfil y cierre de sesión, mientras que el botón independiente **«Administración»** (caja roja transparente con texto blanco) se ubica en el extremo derecho de la barra superior negra exclusiva del administrador.
+- **Pie de página minimalista:** concentrado estrictamente en el **contacto directo** (teléfono, correo electrónico, dirección y horario), los **enlaces legales e institucionales** y la nota de copyright del operador.
 
 ---
 
