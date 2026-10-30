@@ -153,6 +153,10 @@ export const AdminConfigCenterTab: React.FC = () => {
   const [selectedSection, setSelectedSection] = useState<string>("visual_identity");
   const [sectionDraft, setSectionDraft] = useState<Record<string, unknown>>({});
   const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
+  const [auditDomain, setAuditDomain] = useState("");
+  const [auditOutcome, setAuditOutcome] = useState("");
+  const [auditQuery, setAuditQuery] = useState("");
+  const [auditLoadedOnce, setAuditLoadedOnce] = useState(false);
   const [publishSummary, setPublishSummary] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -161,6 +165,20 @@ export const AdminConfigCenterTab: React.FC = () => {
   const [reauthOpen, setReauthOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => Promise<void>) | null>(null);
   const [diffChanges, setDiffChanges] = useState<DiffChangeItem[] | null>(null);
+
+  const reloadAuditLogs = useCallback(async (domain: string, outcome: string, q: string) => {
+    const params = new URLSearchParams();
+    if (domain) params.set("domain", domain);
+    if (outcome) params.set("outcome", outcome);
+    if (q.trim()) params.set("q", q.trim());
+    const qs = params.toString();
+    const audData = await apiRequest<{ results: AuditEventItem[] }>(
+      qs ? `/api/v1/admin/audit-logs/?${qs}` : "/api/v1/admin/audit-logs/"
+    ).catch(() => ({ results: [] }));
+    const list = Array.isArray(audData?.results) ? audData.results.slice(0, 20) : [];
+    setAuditEvents(list);
+    if (list.length > 0) setAuditLoadedOnce(true);
+  }, []);
 
   const loadHub = useCallback(async () => {
     setLoading(true);
@@ -172,7 +190,9 @@ export const AdminConfigCenterTab: React.FC = () => {
         })),
       ]);
       setHub(cfgData);
-      setAuditEvents(Array.isArray(audData?.results) ? audData.results.slice(0, 12) : []);
+      const initialAudit = Array.isArray(audData?.results) ? audData.results.slice(0, 20) : [];
+      setAuditEvents(initialAudit);
+      if (initialAudit.length > 0) setAuditLoadedOnce(true);
       const firstKey = cfgData.sectionsMeta?.[0]?.key ?? "visual_identity";
       setSelectedSection((prev) =>
         cfgData.sectionsMeta.some((s) => s.key === prev) ? prev : firstKey
@@ -1338,59 +1358,124 @@ export const AdminConfigCenterTab: React.FC = () => {
             </div>
           </section>
 
-          {auditEvents.length > 0 && (
+          {(auditLoadedOnce || auditEvents.length > 0) && (
             <section className="vm-panel">
-              <h3 style={{ fontSize: "1.1rem", marginBottom: "12px" }}>
-                Actividad administrativa reciente
-              </h3>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-                  <thead>
-                    <tr
-                      style={{
-                        borderBottom: "1px solid var(--vm-border-subtle)",
-                        textAlign: "left",
-                        color: "var(--vm-text-secondary)",
-                      }}
-                    >
-                      <th style={{ padding: "8px" }}>Fecha y hora</th>
-                      <th style={{ padding: "8px" }}>Responsable</th>
-                      <th style={{ padding: "8px" }}>Operación</th>
-                      <th style={{ padding: "8px" }}>Estado</th>
-                      <th style={{ padding: "8px" }}>Detalle</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditEvents.map((ev) => (
-                      <tr key={ev.id} style={{ borderBottom: "1px solid var(--vm-border-subtle)" }}>
-                        <td style={{ padding: "8px", whiteSpace: "nowrap" }}>
-                          {new Date(ev.created_at).toLocaleString("es-ES")}
-                        </td>
-                        <td style={{ padding: "8px" }}>
-                          <strong>{ev.actor_identifier}</strong>{" "}
-                          <span style={{ color: "var(--vm-text-secondary)" }}>
-                            ({ev.actor_role_label ?? "Administración"})
-                          </span>
-                        </td>
-                        <td style={{ padding: "8px" }}>
-                          {ev.action_label ?? "Operación administrativa"}
-                        </td>
-                        <td style={{ padding: "8px" }}>
-                          <span
-                            className={`vm-badge ${
-                              ev.outcome === "success" ? "vm-badge-accent" : "vm-badge-sold"
-                            }`}
-                          >
-                            {ev.outcome_label ??
-                              (ev.outcome === "success" ? "Completado" : "Rechazado")}
-                          </span>
-                        </td>
-                        <td style={{ padding: "8px" }}>{ev.summary}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  marginBottom: "12px",
+                }}
+              >
+                <h3 style={{ fontSize: "1.1rem", margin: 0 }}>
+                  Actividad administrativa reciente
+                </h3>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  <select
+                    aria-label="Filtrar auditoría por ámbito"
+                    className="vm-select"
+                    value={auditDomain}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAuditDomain(val);
+                      void reloadAuditLogs(val, auditOutcome, auditQuery);
+                    }}
+                    style={{ minHeight: "36px", width: "auto" }}
+                  >
+                    <option value="">Todos los ámbitos</option>
+                    <option value="config">Configuración</option>
+                    <option value="catalog">Catálogo</option>
+                    <option value="moderation">Moderación</option>
+                    <option value="auth">Acceso y seguridad</option>
+                    <option value="users">Usuarios</option>
+                  </select>
+                  <select
+                    aria-label="Filtrar auditoría por resultado"
+                    className="vm-select"
+                    value={auditOutcome}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAuditOutcome(val);
+                      void reloadAuditLogs(auditDomain, val, auditQuery);
+                    }}
+                    style={{ minHeight: "36px", width: "auto" }}
+                  >
+                    <option value="">Todos los estados</option>
+                    <option value="success">Completado</option>
+                    <option value="denied">Rechazado</option>
+                  </select>
+                  <input
+                    type="search"
+                    aria-label="Buscar en actividad administrativa"
+                    className="vm-input"
+                    placeholder="Buscar responsable o detalle..."
+                    value={auditQuery}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAuditQuery(val);
+                      void reloadAuditLogs(auditDomain, auditOutcome, val);
+                    }}
+                    style={{ minHeight: "36px", maxWidth: "220px" }}
+                  />
+                </div>
               </div>
+              {auditEvents.length === 0 ? (
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  No hay eventos de auditoría que coincidan con el filtro seleccionado.
+                </p>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                    <thead>
+                      <tr
+                        style={{
+                          borderBottom: "1px solid var(--vm-border-subtle)",
+                          textAlign: "left",
+                          color: "var(--vm-text-secondary)",
+                        }}
+                      >
+                        <th style={{ padding: "8px" }}>Fecha y hora</th>
+                        <th style={{ padding: "8px" }}>Responsable</th>
+                        <th style={{ padding: "8px" }}>Operación</th>
+                        <th style={{ padding: "8px" }}>Estado</th>
+                        <th style={{ padding: "8px" }}>Detalle</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditEvents.map((ev) => (
+                        <tr key={ev.id} style={{ borderBottom: "1px solid var(--vm-border-subtle)" }}>
+                          <td style={{ padding: "8px", whiteSpace: "nowrap" }}>
+                            {new Date(ev.created_at).toLocaleString("es-ES")}
+                          </td>
+                          <td style={{ padding: "8px" }}>
+                            <strong>{ev.actor_identifier}</strong>{" "}
+                            <span style={{ color: "var(--vm-text-secondary)" }}>
+                              ({ev.actor_role_label ?? "Administración"})
+                            </span>
+                          </td>
+                          <td style={{ padding: "8px" }}>
+                            {ev.action_label ?? "Operación administrativa"}
+                          </td>
+                          <td style={{ padding: "8px" }}>
+                            <span
+                              className={`vm-badge ${
+                                ev.outcome === "success" ? "vm-badge-accent" : "vm-badge-sold"
+                              }`}
+                            >
+                              {ev.outcome_label ??
+                                (ev.outcome === "success" ? "Completado" : "Rechazado")}
+                            </span>
+                          </td>
+                          <td style={{ padding: "8px" }}>{ev.summary}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           )}
         </div>

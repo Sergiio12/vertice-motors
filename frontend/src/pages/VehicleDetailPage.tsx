@@ -5,7 +5,11 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Copy,
+  Download,
   Edit3,
+  FileText,
   Flag,
   Heart,
   MapPin,
@@ -55,6 +59,31 @@ interface AvailableSlotItem {
   label_es: string;
 }
 
+interface InspectionGuideData {
+  vehicle_slug: string;
+  vehicle_title: string;
+  powertrain_summary_es: string;
+  inspection_points: {
+    area: string;
+    what_to_look_for_es: string;
+    why_it_matters_es: string;
+  }[];
+  suggested_questions_es: string[];
+}
+
+interface SummarySheetData {
+  filename: string;
+  vehicle_title: string;
+  plain_text_summary_es: string;
+  highlights?: {
+    price_eur: number;
+    total_key_in_hand_eur: number;
+    monthly_from_eur: number;
+    annual_tco_eur: number;
+    dgt_label: string;
+  };
+}
+
 export const VehicleDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
@@ -68,8 +97,15 @@ export const VehicleDetailPage: React.FC = () => {
   const [activeImage, setActiveImage] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [calcTab, setCalcTab] = useState<"none" | "financing" | "transfer" | "appointment">("none");
+  const [calcTab, setCalcTab] = useState<
+    "none" | "financing" | "transfer" | "appointment" | "inspection" | "summary"
+  >("none");
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [inspectionGuide, setInspectionGuide] = useState<InspectionGuideData | null>(null);
+  const [inspectionLoading, setInspectionLoading] = useState(false);
+  const [summarySheet, setSummarySheet] = useState<SummarySheetData | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
 
   // Formulario de consulta directa
   const [senderName, setSenderName] = useState(user?.full_name ?? "");
@@ -769,49 +805,256 @@ export const VehicleDetailPage: React.FC = () => {
           </section>
 
           {/* Herramientas opcionales bajo demanda según configuración de módulos */}
-          {(isFeatureEnabled("financing_simulator") ||
-            isFeatureEnabled("transfer_cost_calculator") ||
-            isFeatureEnabled("appointment_booking")) && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-              {isFeatureEnabled("financing_simulator") && (
-                <button
-                  type="button"
-                  aria-expanded={calcTab === "financing"}
-                  className={`vm-btn ${calcTab === "financing" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-                  onClick={() => setCalcTab((t) => (t === "financing" ? "none" : "financing"))}
-                >
-                  Calcular cuota orientativa
-                </button>
-              )}
-              {isFeatureEnabled("transfer_cost_calculator") && (
-                <button
-                  type="button"
-                  aria-expanded={calcTab === "transfer"}
-                  className={`vm-btn ${calcTab === "transfer" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-                  onClick={() => setCalcTab((t) => (t === "transfer" ? "none" : "transfer"))}
-                >
-                  Calcular gastos de transferencia
-                </button>
-              )}
-              {isFeatureEnabled("appointment_booking") && vehicle.status === "published" && (
-                <button
-                  type="button"
-                  aria-expanded={calcTab === "appointment"}
-                  className={`vm-btn ${calcTab === "appointment" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-                  onClick={() => setCalcTab((t) => (t === "appointment" ? "none" : "appointment"))}
-                >
-                  <Calendar size={15} aria-hidden="true" />
-                  <span>Solicitar cita</span>
-                </button>
-              )}
-            </div>
-          )}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+            {isFeatureEnabled("financing_simulator") && (
+              <button
+                type="button"
+                aria-expanded={calcTab === "financing"}
+                className={`vm-btn ${calcTab === "financing" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                onClick={() => setCalcTab((t) => (t === "financing" ? "none" : "financing"))}
+              >
+                Calcular cuota orientativa
+              </button>
+            )}
+            {isFeatureEnabled("transfer_cost_calculator") && (
+              <button
+                type="button"
+                aria-expanded={calcTab === "transfer"}
+                className={`vm-btn ${calcTab === "transfer" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                onClick={() => setCalcTab((t) => (t === "transfer" ? "none" : "transfer"))}
+              >
+                Calcular gastos de transferencia
+              </button>
+            )}
+            {isFeatureEnabled("appointment_booking") && vehicle.status === "published" && (
+              <button
+                type="button"
+                aria-expanded={calcTab === "appointment"}
+                className={`vm-btn ${calcTab === "appointment" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                onClick={() => setCalcTab((t) => (t === "appointment" ? "none" : "appointment"))}
+              >
+                <Calendar size={15} aria-hidden="true" />
+                <span>Solicitar cita</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-expanded={calcTab === "inspection"}
+              className={`vm-btn ${calcTab === "inspection" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              onClick={async () => {
+                if (calcTab === "inspection") {
+                  setCalcTab("none");
+                  return;
+                }
+                setCalcTab("inspection");
+                if (!inspectionGuide || inspectionGuide.vehicle_slug !== vehicle.slug) {
+                  setInspectionLoading(true);
+                  try {
+                    const res = await apiRequest<InspectionGuideData>(
+                      `/api/v1/catalog/listings/${vehicle.slug}/inspection-guide/`
+                    );
+                    setInspectionGuide(res);
+                  } catch {
+                    setInspectionGuide(null);
+                  } finally {
+                    setInspectionLoading(false);
+                  }
+                }
+              }}
+            >
+              <ClipboardCheck size={15} aria-hidden="true" />
+              <span>Guía de revisión</span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={calcTab === "summary"}
+              className={`vm-btn ${calcTab === "summary" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              onClick={async () => {
+                if (calcTab === "summary") {
+                  setCalcTab("none");
+                  return;
+                }
+                setCalcTab("summary");
+                setSummaryCopied(false);
+                if (!summarySheet || summarySheet.vehicle_title !== vehicle.title) {
+                  setSummaryLoading(true);
+                  try {
+                    const res = await apiRequest<SummarySheetData>(
+                      `/api/v1/catalog/listings/${vehicle.slug}/summary-sheet/`
+                    );
+                    setSummarySheet(res);
+                  } catch {
+                    setSummarySheet(null);
+                  } finally {
+                    setSummaryLoading(false);
+                  }
+                }
+              }}
+            >
+              <FileText size={15} aria-hidden="true" />
+              <span>Resumen para guardar</span>
+            </button>
+          </div>
 
           {calcTab === "financing" && isFeatureEnabled("financing_simulator") && (
             <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
           )}
           {calcTab === "transfer" && isFeatureEnabled("transfer_cost_calculator") && (
             <TransferCostCalculator slug={vehicle.slug} priceEur={vehicle.price_eur} />
+          )}
+
+          {calcTab === "inspection" && (
+            <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.12rem" }}>Guía práctica de revisión</h2>
+                <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  Puntos recomendados según su motorización y kilometraje antes de formalizar la operación.
+                </p>
+              </div>
+              {inspectionLoading ? (
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  Preparando puntos de comprobación...
+                </p>
+              ) : inspectionGuide ? (
+                <>
+                  <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-primary)", fontWeight: 500 }}>
+                    {inspectionGuide.powertrain_summary_es}
+                  </p>
+                  <div style={{ display: "grid", gap: "10px" }}>
+                    {(inspectionGuide.inspection_points ?? []).map((pt, idx) => (
+                      <div
+                        key={`${pt.area}-${idx}`}
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: "var(--vm-radius-md)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{pt.area}</div>
+                        <div style={{ marginTop: "4px", fontSize: "0.84rem", color: "var(--vm-text-primary)" }}>
+                          {pt.what_to_look_for_es}
+                        </div>
+                        <div style={{ marginTop: "3px", fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                          {pt.why_it_matters_es}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {(inspectionGuide.suggested_questions_es ?? []).length > 0 && (
+                    <div>
+                      <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "8px" }}>
+                        Preguntas útiles (pulsa una para copiarla al formulario de consulta):
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        {inspectionGuide.suggested_questions_es.map((question, qIdx) => (
+                          <button
+                            key={qIdx}
+                            type="button"
+                            className="vm-btn vm-btn-secondary"
+                            style={{
+                              minHeight: "38px",
+                              padding: "6px 12px",
+                              fontSize: "0.8rem",
+                              textAlign: "left",
+                            }}
+                            onClick={() => {
+                              setMessage(question);
+                              const el = document.getElementById("cnt-msg");
+                              el?.focus();
+                            }}
+                          >
+                            {question}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  No se pudo cargar la guía de revisión en este momento.
+                </p>
+              )}
+            </section>
+          )}
+
+          {calcTab === "summary" && (
+            <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: "1.12rem" }}>Resumen claro del vehículo</h2>
+                  <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                    Ficha en texto llano lista para copiar o descargar y consultarla con calma.
+                  </p>
+                </div>
+                {summarySheet && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard?.writeText(summarySheet.plain_text_summary_es);
+                        } catch {
+                          // fallback silencioso en entornos sin portapapeles
+                        }
+                        setSummaryCopied(true);
+                      }}
+                    >
+                      <Copy size={14} aria-hidden="true" />
+                      <span>{summaryCopied ? "Resumen copiado" : "Copiar resumen"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-primary"
+                      onClick={() => {
+                        const blob = new Blob([summarySheet.plain_text_summary_es], {
+                          type: "text/plain;charset=utf-8",
+                        });
+                        const href = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = href;
+                        a.download = summarySheet.filename || `resumen-${vehicle.slug}.txt`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(href);
+                      }}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>Descargar (.txt)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+              {summaryLoading ? (
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  Generando resumen claro...
+                </p>
+              ) : summarySheet ? (
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: "14px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    color: "var(--vm-text-primary)",
+                    fontFamily: "var(--vm-font-mono)",
+                    fontSize: "0.8rem",
+                    whiteSpace: "pre-wrap",
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {summarySheet.plain_text_summary_es}
+                </pre>
+              ) : (
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  No se pudo generar el resumen en este momento.
+                </p>
+              )}
+            </section>
           )}
 
           {calcTab === "appointment" && isFeatureEnabled("appointment_booking") && (

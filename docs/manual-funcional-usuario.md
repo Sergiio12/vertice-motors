@@ -58,10 +58,10 @@ La cabecera superior y el pie de página se han depurado para evitar botones dup
 
 1. Entra en **«Catálogo»** o utiliza el buscador directo de la portada.
 2. Filtra de forma inmediata (sin recargas innecesarias) por:
-   - **Búsqueda libre** (marca, modelo o versión),
+   - **Búsqueda libre** (marca, modelo, localidad o frase descriptiva, con opción **«Interpretar con lenguaje natural»** para traducir consultas cotidianas a filtros estructurados),
    - **Categoría** (*Coches* o *Motos*),
-   - **Marca**, **Combustible**, **Transmisión**, **Precio máximo**, **Año mínimo** o **Kilometraje máximo**.
-3. Ordena los resultados por *Más recientes*, *Menor precio*, *Mayor precio* o *Menor kilometraje*.
+   - **Marca**, **Modelo**, **Combustible**, **Transmisión**, **Etiqueta DGT** (*0 Emisiones*, *ECO*, *C*, *B*), **Precio mínimo/máximo**, **Año mínimo** o **Kilometraje máximo**.
+3. Guarda cualquier combinación activa mediante **«Guardar alerta de búsqueda»** o ordénala por *Más recientes*, *Menor precio*, *Mayor precio* o *Menor kilometraje*.
 
 ---
 
@@ -85,8 +85,11 @@ Cada ficha presenta primero el **título principal (`h1`), localidad y precio**,
 Para evitar saturar la vista inicial, las herramientas avanzadas se despliegan únicamente bajo demanda:
 
 - **Calcular cuota orientativa:** simulador financiero conectado al servidor (entrada, plazo, TIN/TAE, comparativa a 36/60/84 meses y comparativa Contado vs. Financiado).
-- **Calcular gastos de transferencia:** cálculo autonómico oficial de ITP y tasa DGT en servidor.
-- **Solicitar cita presencial** y **Reportar incidencia en anuncio** cuando dichos módulos están habilitados.
+- **Calcular gastos de transferencia:** cálculo autonómico oficial de ITP o IVA y tasa DGT en servidor.
+- **Solicitar cita:** elección rápida entre próximos huecos libres en servidor o fecha/hora personalizada.
+- **Guía de revisión:** puntos de inspección específicos según motorización y preguntas recomendadas insertables con un clic en el formulario de contacto.
+- **Resumen para guardar:** ficha clara en texto llano lista para copiar al portapapeles o descargar en `.txt`.
+- **Reportar incidencia en anuncio** cuando dicho módulo está habilitado.
 - Si accedes como **Administrador**, dispones además en la propia ficha de controles directos para **Editar vehículo** (incluyendo estado `published` / `draft`) o **Eliminarlo**.
 
 ---
@@ -95,8 +98,8 @@ Para evitar saturar la vista inicial, las herramientas avanzadas se despliegan �
 
 En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cinco apartados claros:
 
-1. **Mis solicitudes:** consulta el estado de los vehículos enviados a revisión (*Pendiente de aprobación*, *Publicado*, *Vendido*, *Retirado* o *Rechazado*), permite editar en línea precio, kilometraje o descripción (reenviando a revisión si procede), marcar como vendido o retirar un anuncio, y exportar su listado en CSV.
-2. **Solicitar publicación:** formulario estructurado con filtrado automático de marcas y modelos por segmento (**Coche** o **Motocicleta**), color exterior y carga de fotografía (limpiando metadatos EXIF de ubicación automáticamente).
+1. **Mis solicitudes:** consulta el estado de los vehículos enviados a revisión (*Pendiente de aprobación*, *Publicado*, *Pausado*, *Vendido*, *Retirado* o *Rechazado*), ofrece diagnóstico bajo demanda (**«Analizar calidad»**), permite editar en línea precio (con **«Simular impacto del precio»**), kilometraje o descripción, pausar/reanudar, marcar como vendido o retirar un anuncio, y exportar su listado en CSV.
+2. **Solicitar publicación:** formulario estructurado con filtrado automático de marcas y modelos por segmento (**Coche** o **Motocicleta**), **«Calcular horquilla orientativa»** de mercado aplicable en un clic, color exterior y carga de fotografía (limpiando metadatos EXIF de ubicación automáticamente).
 3. **Guardados:** listado privado de vehículos marcados como favoritos y gestión de **alertas de búsqueda guardadas** (activar/pausar, abrir resultados o eliminar con un clic).
 4. **Consultas y citas:** bandeja unificada con avisos recientes de la cuenta, respuestas recibidas, cancelación de citas programadas en un clic y gestión de consultas/visitas solicitadas sobre anuncios propios.
 5. **Perfil y seguridad:** edición de datos personales, cierre individual o masivo de sesiones activas en otros dispositivos, gestión de **códigos MFA de respaldo**, **descarga inmediata de datos personales en formato JSON (portabilidad RGPD)** y solicitud voluntaria de baja con anonimización de cuenta.
@@ -127,4 +130,4 @@ Desde **`/panel-admin?tab=config`**, el administrador puede configurar y publica
 
 - **Canal cifrado extremo a extremo en capa de aplicación:** intercambio efímero `ECDH P-256` + `HKDF-SHA256` + `AES-256-GCM` con protección anti-replay, correlación por petición (`X-Vertice-Request-Id`) y prueba de posesión `HMAC-SHA256`.
 - **Sesiones seguras:** cookies `HttpOnly` + `SameSite=Lax` + protección CSRF; cero tokens de autenticación en `localStorage`.
-- **Cadena de auditoría inmutable:** registro encadenado con `SHA-256` verificable mediante `manage.py verify_audit_chain`.
+- **Cadena de auditoría inmutable:** registro encadenado con `SHA-256`, filtrable por ámbito/estado/texto en el centro de configuración y verificable tanto desde **«Resumen comercial → Comprobar integridad de auditoría»** como mediante `manage.py verify_audit_chain`.

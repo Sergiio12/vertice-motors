@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiRequest } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
+import { useAuth } from "../../context/AuthContext";
 
 interface AnalyticsOverview {
   inventory: {
@@ -36,26 +37,64 @@ interface AnalyticsOverview {
 
 export const AdminAnalyticsTab: React.FC = () => {
   const { formatPrice } = usePlatform();
+  const { hasPerm } = useAuth();
   const [, setSearchParams] = useSearchParams();
   const [data, setData] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [auditVerify, setAuditVerify] = useState<{
+    valid: boolean;
+    checked_count: number;
+    head_hash: string;
+    broken_at_id?: number;
+  } | null>(null);
+  const [verifyingAudit, setVerifyingAudit] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
       const res = await apiRequest<AnalyticsOverview>("/api/v1/admin/analytics/overview/");
       setData(res);
+    } catch {
+      setData(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const handleVerifyAuditIntegrity = async () => {
+    setVerifyingAudit(true);
+    try {
+      const res = await apiRequest<{
+        valid: boolean;
+        checked_count: number;
+        head_hash: string;
+        broken_at_id?: number;
+      }>("/api/v1/admin/audit-logs/verify-integrity/");
+      setAuditVerify(res);
+    } catch {
+      setAuditVerify(null);
+    } finally {
+      setVerifyingAudit(false);
+    }
+  };
+
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
 
-  if (loading || !data) {
+  if (loading) {
     return <div className="vm-panel">Cargando resumen comercial de la tienda...</div>;
+  }
+
+  if (!data) {
+    return (
+      <div className="vm-panel" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+        <span>No se pudo cargar el resumen comercial en este momento.</span>
+        <button type="button" className="vm-btn vm-btn-secondary vm-btn-sm" onClick={() => void loadOverview()}>
+          Reintentar
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -221,6 +260,41 @@ export const AdminAnalyticsTab: React.FC = () => {
                 Revisar avisos
               </button>
             </div>
+            {hasPerm("security.manage_critical") && (
+              <div
+                style={{
+                  display: "grid",
+                  gap: "6px",
+                  paddingTop: "8px",
+                  borderTop: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "0.86rem" }}>Cadena criptográfica de auditoría (SHA-256)</span>
+                  <button
+                    type="button"
+                    disabled={verifyingAudit}
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={() => void handleVerifyAuditIntegrity()}
+                  >
+                    {verifyingAudit ? "Verificando..." : "Comprobar integridad de auditoría"}
+                  </button>
+                </div>
+                {auditVerify && (
+                  <div
+                    role="status"
+                    style={{
+                      fontSize: "0.8rem",
+                      color: auditVerify.valid ? "var(--vm-brand-accent)" : "var(--vm-status-danger)",
+                    }}
+                  >
+                    {auditVerify.valid
+                      ? `Cadena íntegra verificada (${auditVerify.checked_count} registros comprobados)`
+                      : `Alerta: discrepancia detectada en el registro #${auditVerify.broken_at_id ?? "?"}`}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </div>

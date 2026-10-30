@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { BellPlus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { BellPlus, RotateCcw, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
@@ -28,6 +28,8 @@ export const CatalogPage: React.FC = () => {
   const [alertName, setAlertName] = useState("");
   const [alertSaving, setAlertSaving] = useState(false);
   const [alertFeedback, setAlertFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [smartSearchLoading, setSmartSearchLoading] = useState(false);
+  const [smartSearchNote, setSmartSearchNote] = useState<string | null>(null);
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
@@ -35,6 +37,8 @@ export const CatalogPage: React.FC = () => {
   const q = searchParams.get("q") ?? "";
   const fuelType = searchParams.get("fuel_type") ?? "";
   const transmission = searchParams.get("transmission") ?? "";
+  const environmentalBadge = searchParams.get("environmental_badge") ?? "";
+  const minPrice = searchParams.get("min_price") ?? "";
   const maxPrice = searchParams.get("max_price") ?? "";
   const minYear = searchParams.get("min_year") ?? "";
   const maxMileage = searchParams.get("max_mileage") ?? "";
@@ -52,7 +56,10 @@ export const CatalogPage: React.FC = () => {
   }, [catalogTitle, config.sections.visual_identity.brand_name]);
 
   const filterableDynamicAttrs = (metadata.dynamicAttributes ?? []).filter(
-    (attr) => attr.is_filterable && (!category || attr.category_slug === category)
+    (attr) =>
+      attr.is_filterable &&
+      attr.key !== "etiqueta_dgt" &&
+      (!category || attr.category_slug === category)
   );
 
   const queryString = searchParams.toString();
@@ -121,7 +128,40 @@ export const CatalogPage: React.FC = () => {
   };
 
   const resetAllFilters = () => {
+    setSmartSearchNote(null);
     setSearchParams(new URLSearchParams());
+  };
+
+  const handleSmartSearch = async () => {
+    const cleanQuery = q.trim();
+    if (cleanQuery.length < 3) return;
+    setSmartSearchLoading(true);
+    setSmartSearchNote(null);
+    try {
+      const res = await apiRequest<{
+        catalog_params?: Record<string, string>;
+        interpretation_es?: string;
+      }>("/api/v1/catalog/smart-search/", {
+        method: "POST",
+        body: { query_es: cleanQuery },
+      });
+      const next = new URLSearchParams();
+      for (const [k, v] of Object.entries(res.catalog_params ?? {})) {
+        if (v) next.set(k, String(v));
+      }
+      setSearchParams(next);
+      setSmartSearchNote(
+        res.interpretation_es || "Hemos traducido tu consulta a los filtros del catálogo."
+      );
+    } catch (err) {
+      setSmartSearchNote(
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudo interpretar la búsqueda en este momento."
+      );
+    } finally {
+      setSmartSearchLoading(false);
+    }
   };
 
   const handleToggleFavorite = async (publicId: string) => {
@@ -184,6 +224,18 @@ export const CatalogPage: React.FC = () => {
     const transLabel =
       (catSchema.allowed_transmissions ?? []).find((t) => t.value === transmission)?.label ?? transmission;
     activeFilterChips.push({ key: "transmission", label: `Transmisión: ${transLabel}` });
+  }
+  if (environmentalBadge) {
+    activeFilterChips.push({
+      key: "environmental_badge",
+      label: `DGT: ${environmentalBadge}`,
+    });
+  }
+  if (minPrice && Number(minPrice) > 0) {
+    activeFilterChips.push({
+      key: "min_price",
+      label: `Precio mín.: ${formatPrice(Number(minPrice))}`,
+    });
   }
   if (maxPrice && Number(maxPrice) > 0) {
     activeFilterChips.push({
@@ -294,10 +346,32 @@ export const CatalogPage: React.FC = () => {
                 id="flt-q"
                 type="search"
                 className="vm-input"
-                placeholder="Marca, modelo, ciudad..."
+                placeholder="Marca, modelo, ciudad o frase..."
                 value={q}
                 onChange={(e) => updateFilter("q", e.target.value)}
               />
+              {isFeatureEnabled("advanced_search") && q.trim().length >= 3 && (
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost"
+                  disabled={smartSearchLoading}
+                  onClick={handleSmartSearch}
+                  style={{
+                    marginTop: "6px",
+                    minHeight: "34px",
+                    padding: "4px 10px",
+                    fontSize: "0.76rem",
+                    color: "var(--vm-accent)",
+                  }}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>
+                    {smartSearchLoading
+                      ? "Interpretando..."
+                      : "Interpretar con lenguaje natural"}
+                  </span>
+                </button>
+              )}
             </div>
 
             <div>
@@ -395,6 +469,40 @@ export const CatalogPage: React.FC = () => {
             </div>
 
             <div>
+              <label htmlFor="flt-dgt" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Etiqueta DGT
+              </label>
+              <select
+                id="flt-dgt"
+                className="vm-select"
+                value={environmentalBadge}
+                onChange={(e) => updateFilter("environmental_badge", e.target.value)}
+              >
+                <option value="">Cualquiera</option>
+                <option value="CERO">0 Emisiones</option>
+                <option value="ECO">ECO</option>
+                <option value="C">Etiqueta C</option>
+                <option value="B">Etiqueta B</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="flt-min-price" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Precio mín. (€)
+              </label>
+              <input
+                id="flt-min-price"
+                type="number"
+                min="0"
+                step="1000"
+                className="vm-input"
+                placeholder="Desde"
+                value={minPrice}
+                onChange={(e) => updateFilter("min_price", e.target.value)}
+              />
+            </div>
+
+            <div>
               <label htmlFor="flt-price" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
                 Precio máx. (€)
               </label>
@@ -474,6 +582,33 @@ export const CatalogPage: React.FC = () => {
             })}
           </div>
         </section>
+      )}
+
+      {smartSearchNote && (
+        <div
+          role="status"
+          className="vm-card"
+          style={{
+            padding: "10px 14px",
+            marginBottom: "14px",
+            fontSize: "0.84rem",
+            color: "var(--vm-text-primary)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+          }}
+        >
+          <span>{smartSearchNote}</span>
+          <button
+            type="button"
+            className="vm-btn vm-btn-ghost"
+            onClick={() => setSmartSearchNote(null)}
+            style={{ minHeight: "30px", padding: "2px 8px", fontSize: "0.78rem" }}
+          >
+            Cerrar
+          </button>
+        </div>
       )}
 
       {hasActiveFilters && (
@@ -574,6 +709,7 @@ export const CatalogPage: React.FC = () => {
                   query_text: q,
                   fuel_type: fuelType,
                   transmission,
+                  min_price: minPrice ? Number(minPrice) : null,
                   max_price: maxPrice ? Number(maxPrice) : null,
                   min_year: minYear ? Number(minYear) : null,
                   max_mileage: maxMileage ? Number(maxMileage) : null,

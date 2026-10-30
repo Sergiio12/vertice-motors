@@ -159,6 +159,26 @@ export const AccountPortalPage: React.FC = () => {
   const [editMileageKm, setEditMileageKm] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [listingActionMsg, setListingActionMsg] = useState("");
+  const [qualityReports, setQualityReports] = useState<
+    Record<
+      string,
+      {
+        score_pct: number;
+        grade_label_es: string;
+        completed_strengths_es: string[];
+        next_improvements_es: string[];
+      }
+    >
+  >({});
+  const [priceImpactNotes, setPriceImpactNotes] = useState<Record<string, string>>({});
+  const [valuationResult, setValuationResult] = useState<{
+    min_recommended_eur: number;
+    ideal_recommended_eur: number;
+    max_recommended_eur: number;
+    suggested_title?: string;
+    explanation_es: string;
+  } | null>(null);
+  const [valuationLoading, setValuationLoading] = useState(false);
 
   // Formulario limpio de solicitud de publicación de coche o motocicleta
   const [categorySlug, setCategorySlug] = useState<"coches" | "motos">("coches");
@@ -496,21 +516,105 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
-  const handleListingTransition = async (publicId: string, action: "mark_sold" | "withdraw") => {
+  const handleListingTransition = async (
+    publicId: string,
+    action: "mark_sold" | "withdraw" | "pause" | "resume"
+  ) => {
     setListingActionMsg("");
     try {
       await apiRequest(`/api/v1/seller/listings/${publicId}/transition/`, {
         method: "POST",
         body: { action },
       });
-      setListingActionMsg(
-        action === "mark_sold" ? "Vehículo marcado como vendido." : "Solicitud retirada del catálogo."
-      );
+      const messages: Record<string, string> = {
+        mark_sold: "Vehículo marcado como vendido.",
+        withdraw: "Solicitud retirada del catálogo.",
+        pause: "Anuncio pausado temporalmente.",
+        resume: "Anuncio reanudado correctamente.",
+      };
+      setListingActionMsg(messages[action] ?? "Estado actualizado.");
       await loadRequests();
     } catch (err) {
       setListingActionMsg(
         err instanceof ApiRequestError ? err.message : "No se pudo actualizar el estado."
       );
+    }
+  };
+
+  const handleToggleQualityScore = async (publicId: string) => {
+    if (qualityReports[publicId]) {
+      setQualityReports((prev) => {
+        const copy = { ...prev };
+        delete copy[publicId];
+        return copy;
+      });
+      return;
+    }
+    try {
+      const res = await apiRequest<{
+        score_pct: number;
+        grade_label_es: string;
+        completed_strengths_es: string[];
+        next_improvements_es: string[];
+      }>(`/api/v1/seller/listings/${publicId}/quality-score/`);
+      setQualityReports((prev) => ({ ...prev, [publicId]: res }));
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError ? err.message : "No se pudo analizar la calidad del anuncio."
+      );
+    }
+  };
+
+  const handleSimulatePriceImpact = async (publicId: string) => {
+    const sim = Number(editPriceEur);
+    if (!Number.isFinite(sim) || sim < 500) return;
+    try {
+      const res = await apiRequest<{ plain_explanation_es: string }>(
+        `/api/v1/seller/listings/${publicId}/price-impact/`,
+        {
+          method: "POST",
+          body: { simulated_price_eur: sim },
+        }
+      );
+      setPriceImpactNotes((prev) => ({ ...prev, [publicId]: res.plain_explanation_es }));
+    } catch (err) {
+      setPriceImpactNotes((prev) => ({
+        ...prev,
+        [publicId]:
+          err instanceof ApiRequestError
+            ? err.message
+            : "No se pudo simular el impacto del precio.",
+      }));
+    }
+  };
+
+  const handleEstimateValuation = async () => {
+    setValuationLoading(true);
+    try {
+      const res = await apiRequest<{
+        min_recommended_eur: number;
+        ideal_recommended_eur: number;
+        max_recommended_eur: number;
+        suggested_title?: string;
+        explanation_es: string;
+      }>("/api/v1/catalog/valuation-estimate/", {
+        method: "POST",
+        body: {
+          category_slug: categorySlug,
+          brand_slug: brandSlug,
+          model_name: modelName.trim() || "Modelo",
+          year: Number(year) || 2023,
+          mileage_km: Number(mileageKm) || 15000,
+          power_cv: Number(powerCv) || 150,
+          fuel_type: fuelType,
+          transmission,
+        },
+      });
+      setValuationResult(res);
+    } catch {
+      setValuationResult(null);
+    } finally {
+      setValuationLoading(false);
     }
   };
 
@@ -954,12 +1058,42 @@ export const AccountPortalPage: React.FC = () => {
                         <button
                           type="button"
                           className="vm-btn vm-btn-secondary"
+                          onClick={() => void handleToggleQualityScore(item.public_id)}
+                        >
+                          {qualityReports[item.public_id] ? "Ocultar calidad" : "Analizar calidad"}
+                        </button>
+                      )}
+
+                      {item.status !== "sold" && item.status !== "withdrawn" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-secondary"
                           onClick={() =>
                             isEditingThis ? setEditingListingId(null) : openOwnerEdit(item)
                           }
                         >
                           <Edit3 size={15} aria-hidden="true" />
                           <span>{isEditingThis ? "Cerrar edición" : "Editar"}</span>
+                        </button>
+                      )}
+
+                      {item.status === "published" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          onClick={() => void handleListingTransition(item.public_id, "pause")}
+                        >
+                          Pausar
+                        </button>
+                      )}
+
+                      {item.status === "paused" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          onClick={() => void handleListingTransition(item.public_id, "resume")}
+                        >
+                          Reanudar
                         </button>
                       )}
 
@@ -984,6 +1118,34 @@ export const AccountPortalPage: React.FC = () => {
                       )}
                     </div>
                   </div>
+
+                  {qualityReports[item.public_id] && (
+                    <div
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "6px",
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--vm-brand-accent)" }}>
+                        {qualityReports[item.public_id].score_pct}/100 ·{" "}
+                        {qualityReports[item.public_id].grade_label_es}
+                      </div>
+                      {(qualityReports[item.public_id].completed_strengths_es ?? []).length > 0 && (
+                        <div style={{ fontSize: "0.82rem", color: "var(--vm-text-primary)" }}>
+                          Puntos fuertes: {qualityReports[item.public_id].completed_strengths_es.join(" · ")}
+                        </div>
+                      )}
+                      {(qualityReports[item.public_id].next_improvements_es ?? []).length > 0 && (
+                        <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                          Sugerencias: {qualityReports[item.public_id].next_improvements_es.join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {isEditingThis && (
                     <form
@@ -1012,6 +1174,25 @@ export const AccountPortalPage: React.FC = () => {
                             value={editPriceEur}
                             onChange={(e) => setEditPriceEur(e.target.value)}
                           />
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-ghost"
+                            onClick={() => void handleSimulatePriceImpact(item.public_id)}
+                            style={{
+                              marginTop: "6px",
+                              minHeight: "34px",
+                              padding: "4px 10px",
+                              fontSize: "0.78rem",
+                              color: "var(--vm-brand-accent)",
+                            }}
+                          >
+                            Simular impacto del precio
+                          </button>
+                          {priceImpactNotes[item.public_id] && (
+                            <p style={{ margin: "6px 0 0", fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                              {priceImpactNotes[item.public_id]}
+                            </p>
+                          )}
                         </div>
 
                         <div>
@@ -1167,6 +1348,23 @@ export const AccountPortalPage: React.FC = () => {
                   value={priceEur}
                   onChange={(e) => setPriceEur(e.target.value)}
                 />
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost"
+                  disabled={valuationLoading}
+                  onClick={() => void handleEstimateValuation()}
+                  style={{
+                    marginTop: "4px",
+                    minHeight: "32px",
+                    padding: "4px 2px",
+                    justifyContent: "flex-start",
+                    textAlign: "left",
+                    fontSize: "0.76rem",
+                    color: "var(--vm-brand-accent)",
+                  }}
+                >
+                  {valuationLoading ? "Calculando..." : "Calcular horquilla orientativa"}
+                </button>
               </div>
 
               <div>
@@ -1228,6 +1426,45 @@ export const AccountPortalPage: React.FC = () => {
                 />
               </div>
             </div>
+
+            {valuationResult && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <div style={{ display: "grid", gap: "3px" }}>
+                  <div style={{ fontWeight: 700, fontSize: "0.86rem", color: "var(--vm-brand-accent)" }}>
+                    Horquilla orientativa: {formatPrice(valuationResult.min_recommended_eur)} –{" "}
+                    {formatPrice(valuationResult.max_recommended_eur)} · Recomendado:{" "}
+                    {formatPrice(valuationResult.ideal_recommended_eur)}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                    {valuationResult.explanation_es}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-secondary"
+                  onClick={() => {
+                    setPriceEur(String(valuationResult.ideal_recommended_eur));
+                    if (!title.trim() && valuationResult.suggested_title) {
+                      setTitle(valuationResult.suggested_title);
+                    }
+                  }}
+                >
+                  Aplicar precio recomendado
+                </button>
+              </div>
+            )}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
               <div>
