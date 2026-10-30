@@ -51,6 +51,11 @@ urlpatterns = [
     path("seller/appointments/", views.SellerAppointmentListView.as_view(), name="seller-appointments"),
     path("seller/appointments/<uuid:public_id>/", views.SellerAppointmentDetailView.as_view(), name="seller-appointment-detail"),
     path("admin/moderation/listings/", views.AdminModerationQueueView.as_view(), name="admin-moderation-listings"),
+    path(
+        "admin/moderation/listings/bulk-decision/",
+        views.AdminModerationBulkDecisionView.as_view(),
+        name="admin-moderation-bulk-decision",
+    ),
     path("admin/moderation/listings/<uuid:public_id>/decision/", views.AdminModerationDecisionView.as_view(), name="admin-listing-decision"),
     path("admin/moderation/listings/<uuid:public_id>/feature/", views.AdminToggleFeaturedListingView.as_view(), name="admin-listing-feature"),
     path("admin/moderation/reports/", views.AdminAbuseReportQueueView.as_view(), name="admin-moderation-reports"),

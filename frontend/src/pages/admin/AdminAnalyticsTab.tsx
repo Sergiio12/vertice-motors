@@ -260,6 +260,18 @@ export const AdminAnalyticsTab: React.FC = () => {
                 Revisar avisos
               </button>
             </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <span>
+                Consultas nuevas pendientes de respuesta: <strong>{data.inquiries.new}</strong>
+              </span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => setSearchParams({ tab: "security" })}
+              >
+                Ver protección
+              </button>
+            </div>
             {hasPerm("security.manage_critical") && (
               <div
                 style={{
@@ -270,7 +282,7 @@ export const AdminAnalyticsTab: React.FC = () => {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "0.86rem" }}>Cadena criptográfica de auditoría (SHA-256)</span>
+                  <span style={{ fontSize: "0.86rem" }}>Registro inmutable de actividad administrativa</span>
                   <button
                     type="button"
                     disabled={verifyingAudit}

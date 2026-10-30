@@ -220,6 +220,15 @@ def _validate_security_critical(sec: dict[str, Any]) -> None:
         raise ValidationError(
             {"security_critical.session_timeout_minutes": "La caducidad de sesión debe situarse entre 15 y 720 minutos."}
         )
+    admin_idle = int(sec.get("admin_idle_timeout_minutes", 30))
+    if not (5 <= admin_idle <= 240):
+        raise ValidationError(
+            {
+                "security_critical.admin_idle_timeout_minutes": (
+                    "El bloqueo automático por inactividad administrativa debe situarse entre 5 y 240 minutos."
+                )
+            }
+        )
     reauth = int(sec.get("reauth_window_minutes", 10))
     if not (2 <= reauth <= 15):
         raise ValidationError(

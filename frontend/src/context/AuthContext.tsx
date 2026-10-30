@@ -4,8 +4,11 @@ import type { UserProfile } from "../types/domain";
 
 interface MeResponse {
   authenticated: boolean;
+  mfaPending?: boolean;
   mfaSatisfied?: boolean;
   reauthenticatedRecently?: boolean;
+  reauthRemainingSeconds?: number;
+  reauthValidUntil?: string | null;
   csrfToken?: string;
   user?: UserProfile;
 }
@@ -15,6 +18,7 @@ interface AuthContextValue {
   loading: boolean;
   mfaSatisfied: boolean;
   reauthenticatedRecently: boolean;
+  reauthRemainingSeconds: number;
   refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
   hasPerm: (permCode: string) => boolean;
@@ -27,6 +31,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [mfaSatisfied, setMfaSatisfied] = useState(false);
   const [reauthenticatedRecently, setReauthenticatedRecently] = useState(false);
+  const [reauthRemainingSeconds, setReauthRemainingSeconds] = useState(0);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -36,15 +41,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (data.authenticated && data.user) {
         setUser(data.user);
-        setMfaSatisfied(Boolean(data.mfaSatisfied));
-        setReauthenticatedRecently(Boolean(data.reauthenticatedRecently));
+        const satisfied = data.mfaPending === true ? false : data.mfaSatisfied !== false;
+        const remaining =
+          typeof data.reauthRemainingSeconds === "number"
+            ? Math.max(0, Math.floor(data.reauthRemainingSeconds))
+            : data.reauthenticatedRecently
+              ? 600
+              : 0;
+        setMfaSatisfied(satisfied);
+        setReauthenticatedRecently(Boolean(data.reauthenticatedRecently) || remaining > 0);
+        setReauthRemainingSeconds(remaining);
       } else {
         setUser(null);
         setMfaSatisfied(false);
         setReauthenticatedRecently(false);
+        setReauthRemainingSeconds(0);
       }
     } catch {
       setUser(null);
+      setMfaSatisfied(false);
+      setReauthenticatedRecently(false);
+      setReauthRemainingSeconds(0);
     } finally {
       setLoading(false);
     }
@@ -54,6 +71,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void refreshSession();
   }, [refreshSession]);
 
+  useEffect(() => {
+    if (reauthRemainingSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setReauthRemainingSeconds((prev) => {
+        if (prev <= 1) {
+          setReauthenticatedRecently(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [reauthRemainingSeconds]);
+
   const logout = useCallback(async () => {
     try {
       await apiRequest("/api/v1/auth/logout/", { method: "POST", body: {} });
@@ -62,6 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setMfaSatisfied(false);
       setReauthenticatedRecently(false);
+      setReauthRemainingSeconds(0);
     }
   }, []);
 
@@ -79,11 +111,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       loading,
       mfaSatisfied,
       reauthenticatedRecently,
+      reauthRemainingSeconds,
       refreshSession,
       logout,
       hasPerm,
     }),
-    [user, loading, mfaSatisfied, reauthenticatedRecently, refreshSession, logout, hasPerm]
+    [user, loading, mfaSatisfied, reauthenticatedRecently, reauthRemainingSeconds, refreshSession, logout, hasPerm]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

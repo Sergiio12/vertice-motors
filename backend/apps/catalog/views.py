@@ -51,7 +51,7 @@ from apps.catalog.serializers import (
 from apps.catalog.services import apply_listing_transition, check_seller_listing_quota
 from apps.platform_config.services import get_published_section
 from vertice_config.pagination import SafePageNumberPagination
-from vertice_config.throttles import ContactInquiryThrottle, MediaUploadThrottle
+from vertice_config.throttles import AdminActionThrottle, ContactInquiryThrottle, MediaUploadThrottle
 
 
 def _user_favorited_ids(request) -> set[int]:
@@ -985,10 +985,11 @@ class AdminModerationQueueView(APIView):
 
 class AdminModerationDecisionView(APIView):
     permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
 
     def post(self, request, public_id: str):
         listing = get_object_or_404(VehicleListing, public_id=public_id)
-        action = str(request.data.get("action", "")).strip()
+        action = str(request.data.get("action") or request.data.get("decision") or "").strip()
         notes = str(request.data.get("notes", "")).strip()
         updated = apply_listing_transition(listing=listing, action=action, actor=request.user, notes=notes)
         record_audit_event(
@@ -1001,6 +1002,73 @@ class AdminModerationDecisionView(APIView):
             target_id=str(updated.public_id),
         )
         return Response(VehicleListingDetailSerializer(updated, context={"request": request}).data)
+
+
+class AdminModerationBulkDecisionView(APIView):
+    """Moderación masiva en lote (hasta 50 anuncios por operación) con auditoría trazable."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request):
+        raw_ids = request.data.get("public_ids")
+        action = str(request.data.get("action") or request.data.get("decision") or "").strip()
+        notes = str(request.data.get("notes", "")).strip()
+
+        if action not in ("approve", "reject", "draft", "withdraw"):
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_bulk_action",
+                        "message": "Acción de lote inválida. Utilice aprobar, solicitar corrección, borrador o retirar.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > 50:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_bulk_selection",
+                        "message": "Seleccione entre 1 y 50 anuncios para ejecutar una acción en lote.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        clean_ids = [str(item).strip() for item in raw_ids if str(item).strip()]
+        listings = list(VehicleListing.objects.select_related("owner").filter(public_id__in=clean_ids))
+        processed_ids: list[str] = []
+        skipped_count = 0
+
+        with transaction.atomic():
+            for listing in listings:
+                try:
+                    apply_listing_transition(listing=listing, action=action, actor=request.user, notes=notes)
+                    processed_ids.append(str(listing.public_id))
+                except Exception:  # noqa: BLE001
+                    skipped_count += 1
+
+            record_audit_event(
+                domain="moderation",
+                action=f"bulk_listing_{action}",
+                summary=f"Acción masiva '{action}' ejecutada sobre {len(processed_ids)} anuncio(s).",
+                actor=request.user,
+                request=request,
+                target_type="VehicleListingBatch",
+                target_id=f"batch-{len(processed_ids)}",
+                metadata={"processed_count": len(processed_ids), "skipped_count": skipped_count},
+            )
+
+        return Response(
+            {
+                "action": action,
+                "processed_count": len(processed_ids),
+                "skipped_count": skipped_count,
+                "processed_ids": processed_ids,
+            }
+        )
 
 
 class AdminToggleFeaturedListingView(APIView):
@@ -1826,11 +1894,13 @@ class AdminAbuseReportQueueView(APIView):
 
 class AdminAbuseReportDetailView(APIView):
     permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, public_id: str):
         report = get_object_or_404(ListingAbuseReport.objects.select_related("listing", "reporter_user"), public_id=public_id)
         new_status = str(request.data.get("status", "")).strip()
         notes = str(request.data.get("resolution_notes", "")).strip()
+        listing_action = str(request.data.get("listing_action", "")).strip()
 
         if new_status not in ("upheld", "dismissed"):
             return Response(
@@ -1838,21 +1908,37 @@ class AdminAbuseReportDetailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        report.status = new_status
-        report.resolution_notes = notes[:1000]
-        report.resolved_by = request.user
-        report.resolved_at = timezone.now()
-        report.save(update_fields=["status", "resolution_notes", "resolved_by", "resolved_at"])
+        if listing_action and listing_action not in ("withdraw", "draft"):
+            return Response(
+                {"error": {"code": "invalid_listing_action", "message": "La acción sobre el anuncio debe ser 'withdraw' o 'draft'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        record_audit_event(
-            domain="moderation",
-            action=f"abuse_report_{new_status}",
-            summary=f"Reporte antifraude '{report.public_id}' resuelto como '{new_status}'.",
-            actor=request.user,
-            request=request,
-            target_type="ListingAbuseReport",
-            target_id=str(report.public_id),
-        )
+        with transaction.atomic():
+            report.status = new_status
+            report.resolution_notes = notes[:1000]
+            report.resolved_by = request.user
+            report.resolved_at = timezone.now()
+            report.save(update_fields=["status", "resolution_notes", "resolved_by", "resolved_at"])
+
+            if new_status == "upheld" and listing_action and report.listing_id:
+                apply_listing_transition(
+                    listing=report.listing,
+                    action=listing_action,
+                    actor=request.user,
+                    notes=notes or "Medida cautelar adoptada tras confirmar aviso de incidencia.",
+                )
+
+            record_audit_event(
+                domain="moderation",
+                action=f"abuse_report_{new_status}",
+                summary=f"Reporte antifraude '{report.public_id}' resuelto como '{new_status}'.",
+                actor=request.user,
+                request=request,
+                target_type="ListingAbuseReport",
+                target_id=str(report.public_id),
+                metadata={"listing_action": listing_action} if listing_action else {},
+            )
         return Response(ListingAbuseReportReadSerializer(report).data)
 
 

@@ -107,13 +107,17 @@ En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cinco apartados c
 
 ---
 
-## 7. Panel de Administrador: cinta superior informativa, control total y sanciones
+## 7. Panel de Administrador: estación ejecutiva, operaciones en lote y blindaje MFA
 
-Al iniciar sesión con el rol **Administrador** (`admin`) y superar la verificación MFA:
+Al iniciar sesión con el rol **Administrador** (`admin`) y superar la doble verificación (MFA):
 
-- **Barra superior negra tipo XenForo:** visible en la franja superior de todas las páginas únicamente para el administrador. Muestra en el lado izquierdo métricas exclusivamente funcionales (*estado operativo, vehículos publicados y en borrador, solicitudes pendientes y usuarios activos/sancionados*, sin detalles técnicos) y sitúa a la derecha del todo el botón **«Administración»**.
-- **Gestión integral de inventario:** crear vehículos directamente como publicados o en borrador (`draft`), editar cualquier campo de cualquier vehículo, aprobar solicitudes pendientes de usuarios, rechazarlas con motivo, pasar anuncios a borrador o eliminarlos definitivamente.
-- **Gestión y sanción de cuentas de usuarios:** cambiar el rol entre `Usuario` y `Administrador`, **sancionar o suspender cuentas** registrando el motivo de sanción (revocando al instante todas sus sesiones activas), reactivar cuentas suspendidas o eliminarlas.
+- **Barra superior negra tipo XenForo:** visible en la franja superior de todas las páginas únicamente para el administrador. Muestra en el lado izquierdo métricas exclusivamente funcionales (*estado operativo, vehículos publicados y en borrador, solicitudes pendientes y usuarios activos/sancionados*, sin detalles técnicos) y sitúa a la derecha del todo el botón independiente **«Administración»**.
+- **Cabecera ejecutiva y paleta rápida (`Ctrl+K` / `⌘K`):** en **`/panel-admin`**, la barra de mando superior presenta el estado MFA verificado, la cuenta atrás en vivo de la **confirmación reforzada** para operaciones sensibles, el acceso rápido **«Ir a… (Ctrl+K)»** para saltar al instante a cualquier módulo, vehículo o cuenta mediante teclado, y el botón **«Bloquear consola»** en un clic para proteger el puesto antes de ausentarse.
+- **Navegación lateral agrupada con contadores en vivo:** organiza los módulos en *Operación comercial* (`Resumen comercial`, `Revisión de anuncios`, `Avisos de usuarios`), *Tienda y contenidos* (`Personalización y reglas`, `Características y marcas`, `Páginas informativas y ayuda`) y *Gobernanza y protección* (`Cuentas de usuarios`, `Protección y sesiones`, `Aviso interno exclusivo`).
+- **Moderación avanzada e inspección rápida:** permite filtrar por estado, categoría, preparación comercial y texto, abrir el cajón lateral **«Inspeccionar ficha»** sin perder la posición en la cola, **seleccionar múltiples anuncios** para aprobar, devolver para corrección o mover a borrador en lote, y exportar el listado filtrado a **CSV**.
+- **Avisos de usuarios y contenidos:** filtrado rápido de incidencias abiertas o resueltas con opción de **«Confirmar y retirar anuncio»** en un solo paso, y editor de páginas informativas con **«Vista previa»** formateada en tiempo real.
+- **Gestión de cuentas, sanciones y sesiones:** filtrado por perfil o suspensión, motivo de sanción personalizable, **«Cerrar sesiones»** de forma remota para desconectar dispositivos de un usuario sin suspender su cuenta, cambio de rol protegido por confirmación reforzada y exportación del directorio en **CSV**.
+- **Módulo «Protección y sesiones» (`?tab=security`):** panel ejecutivo con el estado de blindaje activo, regeneración de **códigos MFA de respaldo de un solo uso**, control de equipos conectados a la propia cuenta de administración, verificación de integridad del historial de actividad y listado de intentos de acceso denegados recientemente.
 
 ---
 
@@ -130,5 +134,5 @@ Desde **`/panel-admin?tab=config`**, el administrador puede configurar y publica
 ## 9. Seguridad de canal cifrado y protección de datos
 
 - **Canal cifrado extremo a extremo en capa de aplicación:** intercambio efímero `ECDH P-256` + `HKDF-SHA256` + `AES-256-GCM` con protección anti-replay, correlación por petición (`X-Vertice-Request-Id`) y prueba de posesión `HMAC-SHA256`.
-- **Sesiones seguras:** cookies `HttpOnly` + `SameSite=Lax` + protección CSRF; cero tokens de autenticación en `localStorage`.
-- **Cadena de auditoría inmutable:** registro encadenado con `SHA-256`, filtrable por ámbito/estado/texto en el centro de configuración y verificable tanto desde **«Resumen comercial → Comprobar integridad de auditoría»** como mediante `manage.py verify_audit_chain`.
+- **Sesiones seguras y blindaje administrativo:** cookies `HttpOnly` + `SameSite=Lax` + protección CSRF y cabeceras `no-store` / `Cross-Origin-Opener-Policy: same-origin` en rutas privadas; cero tokens de autenticación en `localStorage`; regeneración de identificador de sesión al confirmar privilegios; bloqueo automático de la consola tras inactividad configurable y revocación inmediata ante discrepancia anómala de navegador.
+- **Cadena de auditoría inmutable:** registro encadenado con `SHA-256` (incluyendo tanto operaciones autorizadas como intentos administrativos denegados), filtrable por ámbito/estado/texto y verificable desde **«Protección y sesiones»**, **«Resumen comercial → Comprobar integridad de auditoría»** o mediante `manage.py verify_audit_chain`.

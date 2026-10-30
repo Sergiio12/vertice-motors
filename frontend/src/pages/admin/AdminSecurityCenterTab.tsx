@@ -1,0 +1,491 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, KeyRound, Lock, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
+import { apiRequest, ApiRequestError } from "../../api/client";
+import { useAuth } from "../../context/AuthContext";
+
+interface AdminSessionRow {
+  session_token: string;
+  user_agent: string;
+  mfa_verified: boolean;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
+interface SecurityAlertRow {
+  id: number;
+  summary: string;
+  domain_label: string;
+  actor_label: string;
+  created_at: string;
+}
+
+interface SecurityPosturePayload {
+  protectionSummary: {
+    mfaSatisfied: boolean;
+    mfaEnabled: boolean;
+    reauthenticatedRecently: boolean;
+    reauthRemainingSeconds: number;
+    reauthWindowMinutes: number;
+    adminIdleTimeoutMinutes: number;
+    sessionTimeoutMinutes: number;
+    remainingBackupCodes: number;
+    activeAdminSessions: number;
+    activePlatformSessions: number;
+    deviceBindingActive: boolean;
+  };
+  auditHealth: {
+    valid: boolean;
+    checkedCount: number;
+    statusLabel: string;
+  };
+  activeAdminSessions: AdminSessionRow[];
+  recentAlerts: SecurityAlertRow[];
+}
+
+interface AdminSecurityCenterTabProps {
+  onLockConsole: () => Promise<void>;
+  onRequestReauth: (afterVerified: () => void) => void;
+}
+
+function describeDeviceFriendly(ua: string): string {
+  const clean = (ua || "").toLowerCase();
+  if (!clean) return "Sesión web autenticada";
+  const os = clean.includes("mac")
+    ? "macOS"
+    : clean.includes("win")
+      ? "Windows"
+      : clean.includes("iphone") || clean.includes("ipad")
+        ? "iOS"
+        : clean.includes("android")
+          ? "Android"
+          : clean.includes("linux")
+            ? "Linux"
+            : "Escritorio";
+  const browser = clean.includes("edg")
+    ? "Edge"
+    : clean.includes("chrome")
+      ? "Chrome"
+      : clean.includes("firefox")
+        ? "Firefox"
+        : clean.includes("safari")
+          ? "Safari"
+          : "Navegador web";
+  return `${browser} en ${os}`;
+}
+
+function formatDateTimeEs(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("es-ES", {
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function formatSecondsMmSs(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
+  onLockConsole,
+  onRequestReauth,
+}) => {
+  const { reauthenticatedRecently, reauthRemainingSeconds } = useAuth();
+  const [posture, setPosture] = useState<SecurityPosturePayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [statusMessage, setStatusMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [generatedCodes, setGeneratedCodes] = useState<string[] | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
+
+  const loadPosture = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiRequest<SecurityPosturePayload>("/api/v1/admin/security/posture/");
+      if (res && res.protectionSummary) {
+        setPosture(res);
+      } else {
+        setPosture(null);
+      }
+    } catch {
+      setPosture(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPosture();
+  }, [loadPosture]);
+
+  const handleRegenerateBackupCodes = async () => {
+    setStatusMessage(null);
+    setBusyAction(true);
+    try {
+      const res = await apiRequest<{ backup_codes: string[]; remaining_count: number }>(
+        "/api/v1/auth/mfa/backup-codes/regenerate/",
+        { method: "POST", body: {} }
+      );
+      setGeneratedCodes(res.backup_codes);
+      await loadPosture();
+      setStatusMessage({
+        ok: true,
+        text: "Nuevos códigos de emergencia de un solo uso generados. Guárdelos en lugar seguro; los anteriores han quedado anulados.",
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        onRequestReauth(() => {
+          void handleRegenerateBackupCodes();
+        });
+        return;
+      }
+      setStatusMessage({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudieron regenerar los códigos de respaldo.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRevokeOwnOtherSessions = async () => {
+    setStatusMessage(null);
+    setBusyAction(true);
+    try {
+      const res = await apiRequest<{ revokedCount: number }>("/api/v1/auth/sessions/revoke-others/", {
+        method: "POST",
+        body: {},
+      });
+      await loadPosture();
+      setStatusMessage({
+        ok: true,
+        text:
+          res.revokedCount > 0
+            ? `Se han cerrado ${res.revokedCount} sesiones adicionales en otros dispositivos.`
+            : "No había otras sesiones abiertas aparte de este equipo.",
+      });
+    } catch (err) {
+      setStatusMessage({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No fue posible cerrar las sesiones secundarias.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRevokeSingleSession = async (sessionToken: string) => {
+    setStatusMessage(null);
+    try {
+      await apiRequest(`/api/v1/auth/sessions/${encodeURIComponent(sessionToken)}/revoke/`, {
+        method: "POST",
+        body: {},
+      });
+      await loadPosture();
+      setStatusMessage({ ok: true, text: "Dispositivo desconectado inmediatamente." });
+    } catch (err) {
+      setStatusMessage({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo desconectar el dispositivo.",
+      });
+    }
+  };
+
+  if (loading) {
+    return <div className="vm-panel">Comprobando blindaje activo y sesiones administrativas...</div>;
+  }
+
+  if (!posture) {
+    return (
+      <div className="vm-panel" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+        <span>No se pudo consultar el estado de protección en este momento.</span>
+        <button type="button" className="vm-btn vm-btn-secondary vm-btn-sm" onClick={() => void loadPosture()}>
+          Reintentar comprobación
+        </button>
+      </div>
+    );
+  }
+
+  const ps = posture.protectionSummary;
+  const liveRemaining = reauthenticatedRecently
+    ? reauthRemainingSeconds || ps.reauthRemainingSeconds
+    : ps.reauthRemainingSeconds;
+
+  return (
+    <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+      {statusMessage && (
+        <div
+          role="alert"
+          className={`vm-alert ${statusMessage.ok ? "vm-alert-success" : "vm-alert-error"}`}
+        >
+          {statusMessage.text}
+        </div>
+      )}
+
+      <div className="vm-admin-kpi-grid">
+        <div className="vm-admin-kpi-card">
+          <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+            Doble verificación administrativa
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.15rem", fontWeight: 700 }}>
+            <ShieldCheck size={20} style={{ color: "var(--vm-brand-accent)" }} aria-hidden="true" />
+            <span>{ps.mfaSatisfied ? "Verificada en esta sesión" : "Pendiente"}</span>
+          </div>
+          <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+            Vinculación de navegador activa contra uso indebido de sesión
+          </span>
+        </div>
+
+        <div className="vm-admin-kpi-card">
+          <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+            Confirmación reforzada de operaciones
+          </span>
+          <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700 }}>
+            {liveRemaining > 0 ? `Activa (${formatSecondsMmSs(liveRemaining)})` : "Bajo demanda"}
+          </div>
+          <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+            Ventana configurada de {ps.reauthWindowMinutes} min para cambios sensibles
+          </span>
+        </div>
+
+        <div className="vm-admin-kpi-card">
+          <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+            Bloqueo automático por inactividad
+          </span>
+          <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700 }}>
+            {ps.adminIdleTimeoutMinutes} min
+          </div>
+          <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+            Caducidad máxima de sesión: {Math.round(ps.sessionTimeoutMinutes / 60)} h
+          </span>
+        </div>
+
+        <div className="vm-admin-kpi-card">
+          <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+            Historial de actividad verificable
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.05rem", fontWeight: 700 }}>
+            <CheckCircle2
+              size={19}
+              style={{ color: posture.auditHealth.valid ? "var(--vm-brand-accent)" : "var(--vm-status-danger)" }}
+              aria-hidden="true"
+            />
+            <span>{posture.auditHealth.statusLabel}</span>
+          </div>
+          <span className="vm-mono" style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+            {posture.auditHealth.checkedCount} eventos verificados sin alteraciones
+          </span>
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+          gap: "var(--vm-space-5)",
+        }}
+      >
+        <section className="vm-panel" style={{ display: "grid", gap: "14px", alignContent: "start" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <KeyRound size={18} style={{ color: "var(--vm-brand-accent)" }} aria-hidden="true" />
+              <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Códigos de respaldo y control rápido</h2>
+            </div>
+            <span className="vm-badge vm-mono">{ps.remainingBackupCodes} disponibles</span>
+          </div>
+
+          <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+            Si pierde temporalmente el teléfono con su aplicación de doble verificación, puede acceder con un código de emergencia de un solo uso o bloquear manualmente este puesto antes de ausentarse.
+          </p>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <button
+              type="button"
+              disabled={busyAction}
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              onClick={() => void handleRegenerateBackupCodes()}
+            >
+              <RefreshCw size={15} aria-hidden="true" /> Generar nuevos códigos de respaldo
+            </button>
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={() => void onLockConsole()}
+            >
+              <Lock size={15} aria-hidden="true" /> Bloquear puesto ahora
+            </button>
+          </div>
+
+          {generatedCodes && generatedCodes.length > 0 && (
+            <div
+              style={{
+                padding: "14px",
+                borderRadius: "var(--vm-radius-md)",
+                background: "var(--vm-bg-elevated)",
+                border: "1px solid var(--vm-border-strong)",
+                display: "grid",
+                gap: "8px",
+              }}
+            >
+              <strong style={{ fontSize: "0.875rem" }}>
+                Anote estos {generatedCodes.length} códigos únicos (solo se muestran una vez):
+              </strong>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+                  gap: "6px",
+                }}
+              >
+                {generatedCodes.map((c) => (
+                  <div
+                    key={c}
+                    className="vm-mono"
+                    style={{
+                      padding: "6px 10px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      background: "var(--vm-bg-primary)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      textAlign: "center",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {c}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="vm-panel" style={{ display: "grid", gap: "14px", alignContent: "start" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <Smartphone size={18} style={{ color: "var(--vm-brand-accent)" }} aria-hidden="true" />
+              <h2 style={{ margin: 0, fontSize: "1.125rem" }}>
+                Equipos conectados a su cuenta ({posture.activeAdminSessions.length})
+              </h2>
+            </div>
+            {posture.activeAdminSessions.length > 1 && (
+              <button
+                type="button"
+                disabled={busyAction}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() => void handleRevokeOwnOtherSessions()}
+              >
+                Cerrar demás equipos
+              </button>
+            )}
+          </div>
+
+          <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+            Sesiones activas totales en la tienda: <strong className="vm-mono">{ps.activePlatformSessions}</strong> (de administración:{" "}
+            <strong className="vm-mono">{ps.activeAdminSessions}</strong>).
+          </p>
+
+          <div style={{ display: "grid", gap: "8px" }}>
+            {posture.activeAdminSessions.map((sess) => (
+              <div
+                key={sess.session_token}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "var(--vm-radius-md)",
+                  background: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                    <strong style={{ fontSize: "0.9rem" }}>{describeDeviceFriendly(sess.user_agent)}</strong>
+                    {sess.is_current && <span className="vm-badge vm-badge-accent">Este puesto</span>}
+                  </div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                    Última actividad: {formatDateTimeEs(sess.last_seen_at)} · Expira: {formatDateTimeEs(sess.expires_at)}
+                  </div>
+                </div>
+
+                {!sess.is_current && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost vm-btn-sm"
+                    style={{ color: "var(--vm-status-danger)" }}
+                    onClick={() => void handleRevokeSingleSession(sess.session_token)}
+                  >
+                    Desconectar
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Intentos bloqueados y alertas preventivas recientes</h2>
+            <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+              Accesos denegados automáticamente por contraseña errónea, código MFA inválido o falta de autorización.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="vm-btn vm-btn-ghost vm-btn-sm"
+            onClick={() => void loadPosture()}
+          >
+            Actualizar registro
+          </button>
+        </div>
+
+        {posture.recentAlerts.length === 0 ? (
+          <div style={{ color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+            No constan intentos denegados recientes. Todos los accesos se han verificado con normalidad.
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: "8px" }}>
+            {posture.recentAlerts.map((alert) => (
+              <div
+                key={alert.id}
+                style={{
+                  padding: "10px 14px",
+                  borderRadius: "var(--vm-radius-md)",
+                  background: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                    <span className="vm-badge">{alert.domain_label}</span>
+                    <strong style={{ fontSize: "0.9rem" }}>{alert.summary}</strong>
+                  </div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                    Origen registrado: {alert.actor_label}
+                  </div>
+                </div>
+                <span className="vm-mono" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                  {formatDateTimeEs(alert.created_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

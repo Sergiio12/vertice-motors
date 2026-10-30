@@ -346,6 +346,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     "security_critical": {
         "require_admin_mfa": True,
         "session_timeout_minutes": 480,
+        "admin_idle_timeout_minutes": 30,
         "reauth_window_minutes": 10,
         "password_min_length": 10,
         "login_rate_limit_per_minute": 12,

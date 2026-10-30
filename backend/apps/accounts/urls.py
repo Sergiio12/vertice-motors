@@ -26,6 +26,13 @@ urlpatterns = [
     path("auth/gdpr/export/", views.GdprDataPortabilityExportView.as_view(), name="auth-gdpr-export"),
     path("admin/users/", views.AdminUserListView.as_view(), name="admin-users"),
     path("admin/users/<uuid:public_id>/", views.AdminUserDetailView.as_view(), name="admin-user-detail"),
+    path(
+        "admin/users/<uuid:public_id>/revoke-sessions/",
+        views.AdminRevokeUserSessionsView.as_view(),
+        name="admin-user-revoke-sessions",
+    ),
     path("admin/roles/", views.AdminRoleListCreateView.as_view(), name="admin-roles"),
     path("admin/roles/<slug:slug>/", views.AdminRoleDetailView.as_view(), name="admin-role-detail"),
+    path("admin/security/lock-session/", views.AdminLockSessionView.as_view(), name="admin-security-lock-session"),
+    path("admin/security/posture/", views.AdminSecurityPostureView.as_view(), name="admin-security-posture"),
 ]

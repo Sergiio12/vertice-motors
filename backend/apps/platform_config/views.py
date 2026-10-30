@@ -213,10 +213,33 @@ class AdminConfigSectionDraftView(APIView):
         )
 
 
+def _user_can_edit_any_config_section(user) -> bool:
+    return any(user.has_platform_perm(meta["permission"]) for meta in SECTION_METADATA.values())
+
+
 class AdminConfigPublishView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def post(self, request):
+        if not _user_can_edit_any_config_section(request.user):
+            record_audit_event(
+                domain="config",
+                action="config_publish_denied",
+                summary="Intento denegado de publicar configuración desde cuenta de solo lectura.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "missing_publish_permission",
+                        "message": "Su cuenta tiene acceso de solo lectura y no puede publicar cambios globales.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         summary = str(request.data.get("change_summary", "")).strip() or "Publicación administrativa de configuración."
         state_before = get_or_bootstrap_state()
         pub_before = deep_merge_with_defaults(state_before.published_config)
@@ -226,6 +249,14 @@ class AdminConfigPublishView(APIView):
         for sec_key, meta in SECTION_METADATA.items():
             if pub_before.get(sec_key) != draft_now.get(sec_key):
                 if not request.user.has_platform_perm(meta["permission"]):
+                    record_audit_event(
+                        domain="config",
+                        action="config_publish_denied",
+                        summary=f"Intento denegado de publicar sección '{sec_key}' fuera de alcance.",
+                        actor=request.user,
+                        request=request,
+                        outcome="denied",
+                    )
                     return Response(
                         {
                             "error": {
@@ -269,6 +300,66 @@ class AdminConfigDiscardDraftView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def post(self, request):
+        if not _user_can_edit_any_config_section(request.user):
+            record_audit_event(
+                domain="config",
+                action="config_discard_denied",
+                summary="Intento denegado de descartar borrador desde cuenta de solo lectura.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "discard_forbidden",
+                        "message": "No dispone de permisos de edición para descartar borradores de configuración.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        state_before = get_or_bootstrap_state()
+        pub_before = deep_merge_with_defaults(state_before.published_config)
+        draft_now = deep_merge_with_defaults(state_before.draft_config)
+        changed_sections = [
+            (sec_key, meta)
+            for sec_key, meta in SECTION_METADATA.items()
+            if pub_before.get(sec_key) != draft_now.get(sec_key)
+        ]
+
+        for sec_key, meta in changed_sections:
+            if not request.user.has_platform_perm(meta["permission"]):
+                record_audit_event(
+                    domain="config",
+                    action="config_discard_denied",
+                    summary=f"Intento denegado de descartar borrador con cambios en '{sec_key}'.",
+                    actor=request.user,
+                    request=request,
+                    target_type="PlatformConfigSection",
+                    target_id=sec_key,
+                    outcome="denied",
+                )
+                return Response(
+                    {
+                        "error": {
+                            "code": "discard_forbidden",
+                            "message": f"El borrador contiene cambios en '{meta['title']}' fuera de sus permisos.",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if meta["requires_reauth"] and not is_reauthenticated_recently(request):
+                return Response(
+                    {
+                        "error": {
+                            "code": "reauth_required",
+                            "message": "Confirme su identidad reciente para descartar cambios de seguridad crítica.",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         state = discard_draft(actor=request.user)
         record_audit_event(
             domain="config",
@@ -284,6 +375,25 @@ class AdminConfigRollbackView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def post(self, request, version_number: int):
+        if not _user_can_edit_any_config_section(request.user):
+            record_audit_event(
+                domain="config",
+                action="config_rollback_denied",
+                summary=f"Intento denegado de revertir configuración a v{version_number} desde cuenta de solo lectura.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "missing_publish_permission",
+                        "message": "Su cuenta tiene acceso de solo lectura y no puede restaurar versiones previas.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         state_now = get_or_bootstrap_state()
         target_ver = state_now.versions.filter(version_number=version_number).first()
         if target_ver is None:
@@ -297,6 +407,14 @@ class AdminConfigRollbackView(APIView):
         for sec_key, meta in SECTION_METADATA.items():
             if current_pub.get(sec_key) != target_snap.get(sec_key):
                 if not request.user.has_platform_perm(meta["permission"]):
+                    record_audit_event(
+                        domain="config",
+                        action="config_rollback_denied",
+                        summary=f"Intento denegado de revertir versión v{version_number} con cambios en '{sec_key}'.",
+                        actor=request.user,
+                        request=request,
+                        outcome="denied",
+                    )
                     return Response(
                         {
                             "error": {

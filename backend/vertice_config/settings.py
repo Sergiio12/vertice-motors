@@ -299,6 +299,7 @@ REST_FRAMEWORK = {
         "auth_sensitive": "20/minute",
         "contact_inquiry": "10/minute",
         "upload_media": "30/minute",
+        "admin_mutations": "120/minute",
     },
     "EXCEPTION_HANDLER": "vertice_config.exceptions.safe_exception_handler",
 }

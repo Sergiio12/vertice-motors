@@ -17,6 +17,8 @@ export const ADMIN_SECTION_DESCRIPTIONS_ES: Record<string, string> = {
   seo: "Título y descripción pública con los que la tienda aparece en buscadores y redes sociales.",
   regional: "Tipos orientativos de financiación, tasas de transferencia e impuesto ITP por comunidad.",
   operational: "Avisos informativos globales y límites de fotografías en los anuncios.",
+  security_critical: "Doble verificación obligatoria, bloqueo automático por inactividad y límites de seguridad.",
+  audit: "Conservación del historial de actividad verificable de la plataforma.",
   integrations: "Preferencias de privacidad y consentimiento para medición estadística de visitas.",
 };
 
@@ -199,9 +201,19 @@ export const ADMIN_FIELD_LABELS_ES: Record<string, string> = {
   max_photos_per_listing: "Máximo de fotografías permitidas por anuncio",
   max_upload_size_mb: "Peso máximo permitido por fotografía (MB)",
 
-  // 12. Privacidad de visitas
+  // 12. Privacidad de visitas y políticas de seguridad
   analytics_consent_required: "Solicitar consentimiento de privacidad a los visitantes",
   analytics_enabled: "Activar recuento estadístico de visitas al catálogo",
+  require_admin_mfa: "Exigir doble verificación (MFA) en cuentas de administración",
+  session_timeout_minutes: "Duración máxima de sesión iniciada (minutos)",
+  admin_idle_timeout_minutes: "Bloqueo automático del panel por inactividad (minutos)",
+  reauth_window_minutes: "Duración de la confirmación reforzada de identidad (minutos)",
+  password_min_length: "Longitud mínima obligatoria de contraseñas",
+  login_rate_limit_per_minute: "Intentos máximos de acceso por minuto",
+  contact_rate_limit_per_minute: "Solicitudes máximas de contacto por minuto",
+  audit_logging_enabled: "Mantener activo el registro inmutable de actividad",
+  retention_days: "Días de conservación del registro de actividad",
+  log_admin_reads_on_sensitive_notices: "Registrar consultas al aviso interno exclusivo",
 };
 
 export function humanizeAdminKey(key: string): string {
