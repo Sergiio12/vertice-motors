@@ -54,6 +54,11 @@ class DeveloperLiabilityNotice(models.Model):
                 "current_version": 1,
             },
         )
+        if not created and not settings.IS_PRODUCTION and (not notice.title or not notice.body):
+            notice.title = INITIAL_DEVELOPER_NOTICE_TITLE
+            notice.body = INITIAL_DEVELOPER_NOTICE_BODY
+            notice.legal_review_advisory = INITIAL_LEGAL_REVIEW_ADVISORY
+            notice.save(update_fields=["title", "body", "legal_review_advisory", "updated_at"])
         if created or not notice.versions.exists():
             DeveloperLiabilityNoticeVersion.objects.get_or_create(
                 notice=notice,

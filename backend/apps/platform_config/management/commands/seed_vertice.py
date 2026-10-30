@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import connection
 from django.utils import timezone
 
 from apps.accounts.models import RoleDefinition, User
@@ -26,6 +27,7 @@ from apps.legal_internal.models import DeveloperLiabilityNotice
 from apps.notifications.models import InAppNotification, SavedSearchAlert
 from apps.platform_config.defaults import get_default_config_copy
 from apps.platform_config.services import get_or_bootstrap_state
+from vertice_config.crypto import decrypt_field_value
 
 
 class Command(BaseCommand):
@@ -62,6 +64,18 @@ class Command(BaseCommand):
         cfg_state = get_or_bootstrap_state()
         defaults = get_default_config_copy()
         state_dirty = False
+        if not settings.IS_PRODUCTION:
+            with connection.cursor() as cur:
+                cur.execute(
+                    "SELECT published_config FROM platform_config_platformconfigstate WHERE id = %s",
+                    [cfg_state.pk],
+                )
+                row = cur.fetchone()
+                if row and row[0]:
+                    try:
+                        decrypt_field_value(str(row[0]), context="platform_published_config")
+                    except Exception:  # noqa: BLE001
+                        state_dirty = True
         for sec_key, sec_defaults in defaults.items():
             for payload in (cfg_state.published_config, cfg_state.draft_config):
                 if sec_key not in payload or not isinstance(payload[sec_key], dict):
@@ -357,6 +371,16 @@ class Command(BaseCommand):
                 defaults={"answer": a_txt, "display_order": order, "is_visible": True},
             )
 
+        if not settings.IS_PRODUCTION:
+            for demo_email, demo_secret in (
+                ("superadmin.demo@verticemotors.local", "JBSWY3DPEHPK3PXP"),
+                ("admin.demo@verticemotors.local", "JBSWY3DPEHPK3PXQ"),
+            ):
+                existing_demo = User.objects.filter(email=demo_email).first()
+                if existing_demo and existing_demo.mfa_enabled and not existing_demo.mfa_secret:
+                    existing_demo.mfa_secret = demo_secret
+                    existing_demo.save(update_fields=["mfa_secret", "updated_at"])
+
         if with_demo:
             self._seed_synthetic_demo_data(cat_cars, cat_motos, brand_objs)
             self.stdout.write(self.style.SUCCESS("Estructura base y catálogo sintético local inicializados."))
@@ -401,6 +425,9 @@ class Command(BaseCommand):
                 if user.seller_type != stype:
                     user.seller_type = stype
                     updates.append("seller_type")
+                if mfa_on and not user.mfa_secret:
+                    user.mfa_secret = mfa_sec
+                    updates.append("mfa_secret")
                 if updates:
                     user.save(update_fields=updates)
             users_by_role[alias_key] = user

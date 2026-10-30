@@ -26,7 +26,7 @@ Desde dos ventanas de PowerShell en la raíz del proyecto:
 # Consola 2 — Frontend (sincroniza npm, limpia caché si cambió config y arranca Vite en localhost:5173)
 .\arrancar-frontend.ps1
 ```
-Opciones útiles: `-Pull` (ejecuta `git pull --ff-only`), `-Check` (ejecuta tests/tipado/auditoría antes de levantar), `-ForceInstall` (reinstala paquetes) y `-OpenBrowser` (en frontend).
+Opciones útiles: `-Pull` (ejecuta `git pull --ff-only`), `-ResetLocalDb` (en backend, regenera limpia `db.sqlite3` si cambiaste claves de `.env`), `-Check` (ejecuta tests/tipado/auditoría antes de levantar), `-ForceInstall` (reinstala paquetes) y `-OpenBrowser` (en frontend).
 
 ### 2.1. Backend manual (Django + DRF)
 ```bash

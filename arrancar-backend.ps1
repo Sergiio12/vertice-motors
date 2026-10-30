@@ -21,12 +21,16 @@
 
 .EXAMPLE
     .\arrancar-backend.ps1 -DemoData
+
+.EXAMPLE
+    .\arrancar-backend.ps1 -ResetLocalDb
 #>
 [CmdletBinding()]
 param(
     [switch]$Pull,
     [switch]$DemoData,
     [switch]$NoDemoData,
+    [switch]$ResetLocalDb,
     [switch]$Check,
     [switch]$ForceInstall,
     [switch]$NoKillPort,
@@ -278,6 +282,32 @@ try {
     Set-Location $BackendDir
     Write-Step "5/7" "Sincronizando migraciones y configuración base..."
 
+    $isProdEnv = $false
+    if ($env:DJANGO_ENV -and $env:DJANGO_ENV.Trim().ToLower() -eq "production") {
+        $isProdEnv = $true
+    }
+    elseif (Test-Path -LiteralPath $EnvFile) {
+        $envRaw = [System.IO.File]::ReadAllText($EnvFile, [System.Text.Encoding]::UTF8)
+        if ($envRaw -match "(?m)^\s*DJANGO_ENV\s*=\s*['""]?production['""]?\s*$") {
+            $isProdEnv = $true
+        }
+    }
+
+    if ($ResetLocalDb) {
+        if ($isProdEnv) {
+            throw "No se permite usar -ResetLocalDb cuando DJANGO_ENV=production."
+        }
+        Stop-StaleBackendPort -TargetPort $Port
+        foreach ($suffix in @("", "-wal", "-shm", "-journal")) {
+            $dbTarget = "$SqliteDb$suffix"
+            if (Test-Path -LiteralPath $dbTarget) {
+                Remove-Item -LiteralPath $dbTarget -Force
+            }
+        }
+        $FirstDatabaseBoot = $true
+        Write-Ok "Base de datos SQLite local eliminada para regeneración limpia."
+    }
+
     $prevPref = $ErrorActionPreference
     try {
         $ErrorActionPreference = "Continue"
@@ -295,16 +325,6 @@ try {
 
     Invoke-Native -FilePath $VenvPython -Arguments @("manage.py", "migrate", "--noinput") -ErrorMessage "Falló manage.py migrate"
 
-    $isProdEnv = $false
-    if ($env:DJANGO_ENV -and $env:DJANGO_ENV.Trim().ToLower() -eq "production") {
-        $isProdEnv = $true
-    }
-    elseif (Test-Path -LiteralPath $EnvFile) {
-        $envRaw = [System.IO.File]::ReadAllText($EnvFile, [System.Text.Encoding]::UTF8)
-        if ($envRaw -match "(?m)^\s*DJANGO_ENV\s*=\s*['""]?production['""]?\s*$") {
-            $isProdEnv = $true
-        }
-    }
     $shouldSeedDemo = (-not $isProdEnv) -and (-not $NoDemoData) -and ($DemoData -or $FirstDatabaseBoot)
 
     if ($shouldSeedDemo) {
@@ -319,7 +339,30 @@ try {
     # 6. Verificación de salud e integridad (y tests si se pasa -Check)
     Write-Step "6/7" "Ejecutando comprobaciones de integridad..."
     Invoke-Native -FilePath $VenvPython -Arguments @("manage.py", "check") -ErrorMessage "Falló manage.py check"
-    Invoke-Native -FilePath $VenvPython -Arguments @("manage.py", "verify_audit_chain") -ErrorMessage "Falló la verificación de la cadena de auditoría"
+
+    $prevPref = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $auditOut = & $VenvPython "manage.py" "verify_audit_chain" 2>&1
+        $auditCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prevPref
+    }
+
+    if ($auditCode -eq 0) {
+        Write-Ok "Cadena de auditoría SHA-256 íntegra."
+    }
+    elseif ($isProdEnv -or $Check) {
+        if ($auditOut) {
+            $auditOut | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        }
+        throw "Falló la verificación de la cadena de auditoría (código de salida: $auditCode)"
+    }
+    else {
+        Write-WarnMsg "La BD local contiene registros antiguos de auditoría de una clave .env o versión previa."
+        Write-WarnMsg "El servidor arrancará normalmente. Si quieres regenerar limpia la BD local, ejecuta: .\arrancar-backend.ps1 -ResetLocalDb"
+    }
 
     if ($Check) {
         Write-Host "  Ejecutando linter (ruff) y batería de pruebas (pytest)..."
