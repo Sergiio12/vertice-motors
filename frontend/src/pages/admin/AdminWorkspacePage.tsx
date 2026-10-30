@@ -109,6 +109,8 @@ export const AdminWorkspacePage: React.FC = () => {
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [userSearch, setUserSearch] = useState<string>("");
   const [confirmUserDeleteId, setConfirmUserDeleteId] = useState<string | null>(null);
+  const [confirmAttrDeleteId, setConfirmAttrDeleteId] = useState<number | null>(null);
+  const [confirmBrandDeleteId, setConfirmBrandDeleteId] = useState<number | null>(null);
   const [rolesList, setRolesList] = useState<RoleItem[]>([]);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
   const [cmsFaqs, setCmsFaqs] = useState<FaqItem[]>([]);
@@ -1051,13 +1053,214 @@ export const AdminWorkspacePage: React.FC = () => {
                       </span>
                       <strong>{attr.label}</strong>
                     </span>
-                    <span style={{ color: "var(--vm-text-secondary)" }}>
-                      {typeTitle} {attr.unit ? `(${attr.unit})` : ""} ·{" "}
-                      {attr.is_required ? "Obligatorio al publicar" : "Opcional"}
-                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                      <span style={{ color: "var(--vm-text-secondary)", fontSize: "0.85rem" }}>
+                        {typeTitle} {attr.unit ? `(${attr.unit})` : ""} ·{" "}
+                        {attr.is_required ? "Obligatorio al publicar" : "Opcional"}
+                      </span>
+                      {typeof attr.id === "number" && (
+                        <>
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-ghost vm-btn-sm"
+                            style={{ minHeight: "32px", padding: "3px 10px", fontSize: "0.78rem" }}
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/v1/admin/catalog/attributes/${attr.id}/`, {
+                                  method: "PATCH",
+                                  body: { is_required: !attr.is_required },
+                                });
+                                await refreshCatalogMetadata();
+                                setFeedback({
+                                  ok: true,
+                                  text: `Característica «${attr.label}» actualizada.`,
+                                });
+                              } catch (err) {
+                                setFeedback({
+                                  ok: false,
+                                  text:
+                                    err instanceof ApiRequestError
+                                      ? err.message
+                                      : "No se pudo actualizar la característica.",
+                                });
+                              }
+                            }}
+                          >
+                            {attr.is_required ? "Hacer opcional" : "Hacer obligatorio"}
+                          </button>
+
+                          {confirmAttrDeleteId !== attr.id ? (
+                            <button
+                              type="button"
+                              aria-label={`Retirar característica ${attr.label}`}
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{
+                                minHeight: "32px",
+                                padding: "3px 10px",
+                                fontSize: "0.78rem",
+                                color: "var(--vm-status-danger)",
+                              }}
+                              onClick={() => setConfirmAttrDeleteId(attr.id)}
+                            >
+                              Retirar
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={`Confirmar retirada de ${attr.label}`}
+                                className="vm-btn vm-btn-secondary vm-btn-sm"
+                                style={{
+                                  minHeight: "32px",
+                                  padding: "3px 10px",
+                                  fontSize: "0.78rem",
+                                  borderColor: "var(--vm-status-danger)",
+                                  color: "var(--vm-status-danger)",
+                                }}
+                                onClick={async () => {
+                                  try {
+                                    await apiRequest(`/api/v1/admin/catalog/attributes/${attr.id}/`, {
+                                      method: "DELETE",
+                                    });
+                                    setConfirmAttrDeleteId(null);
+                                    await refreshCatalogMetadata();
+                                    setFeedback({
+                                      ok: true,
+                                      text: `Característica «${attr.label}» retirada de las fichas.`,
+                                    });
+                                  } catch (err) {
+                                    setConfirmAttrDeleteId(null);
+                                    setFeedback({
+                                      ok: false,
+                                      text:
+                                        err instanceof ApiRequestError
+                                          ? err.message
+                                          : "No se pudo retirar la característica.",
+                                    });
+                                  }
+                                }}
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                className="vm-btn vm-btn-ghost vm-btn-sm"
+                                style={{ minHeight: "32px", padding: "3px 10px", fontSize: "0.78rem" }}
+                                onClick={() => setConfirmAttrDeleteId(null)}
+                              >
+                                Cancelar
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}
+            </div>
+          </section>
+
+          <section className="vm-panel">
+            <h3 style={{ marginTop: 0 }}>Marcas oficiales registradas</h3>
+            <div style={{ display: "grid", gap: "8px" }}>
+              {(metadata?.brands ?? []).map((br) => (
+                <div
+                  key={br.slug}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    paddingBottom: "8px",
+                    borderBottom: "1px solid var(--vm-border-subtle)",
+                    fontSize: "0.9375rem",
+                  }}
+                >
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                    <strong>{br.name}</strong>
+                    {br.country_origin && (
+                      <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                        ({br.country_origin})
+                      </span>
+                    )}
+                    {(br.category_slugs ?? []).map((cs) => (
+                      <span key={cs} className="vm-badge" style={{ fontSize: "0.75rem" }}>
+                        {categoryNameBySlug[cs] ?? cs}
+                      </span>
+                    ))}
+                  </div>
+
+                  {typeof br.id === "number" && (
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      {confirmBrandDeleteId !== br.id ? (
+                        <button
+                          type="button"
+                          aria-label={`Retirar marca ${br.name}`}
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          style={{
+                            minHeight: "32px",
+                            padding: "3px 10px",
+                            fontSize: "0.78rem",
+                            color: "var(--vm-status-danger)",
+                          }}
+                          onClick={() => setConfirmBrandDeleteId(br.id)}
+                        >
+                          Retirar
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`Confirmar retirada de ${br.name}`}
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            style={{
+                              minHeight: "32px",
+                              padding: "3px 10px",
+                              fontSize: "0.78rem",
+                              borderColor: "var(--vm-status-danger)",
+                              color: "var(--vm-status-danger)",
+                            }}
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/v1/admin/catalog/brands/${br.id}/`, {
+                                  method: "DELETE",
+                                });
+                                setConfirmBrandDeleteId(null);
+                                await refreshCatalogMetadata();
+                                setFeedback({
+                                  ok: true,
+                                  text: `Marca «${br.name}» retirada del catálogo.`,
+                                });
+                              } catch (err) {
+                                setConfirmBrandDeleteId(null);
+                                setFeedback({
+                                  ok: false,
+                                  text:
+                                    err instanceof ApiRequestError
+                                      ? err.message
+                                      : "No se pudo retirar la marca porque tiene vehículos asociados.",
+                                });
+                              }
+                            }}
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-ghost vm-btn-sm"
+                            style={{ minHeight: "32px", padding: "3px 10px", fontSize: "0.78rem" }}
+                            onClick={() => setConfirmBrandDeleteId(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </section>
         </div>

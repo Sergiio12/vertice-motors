@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { RotateCcw, SlidersHorizontal, X } from "lucide-react";
-import { apiRequest } from "../api/client";
+import { BellPlus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import type { PaginatedResponse, VehicleListing } from "../types/domain";
@@ -13,7 +13,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export const CatalogPage: React.FC = () => {
-  const { config, metadata, formatPrice, formatMileage, uiLabel } = usePlatform();
+  const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -24,6 +24,10 @@ export const CatalogPage: React.FC = () => {
   const [filtersExpanded, setFiltersExpanded] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 900
   );
+  const [alertFormOpen, setAlertFormOpen] = useState(false);
+  const [alertName, setAlertName] = useState("");
+  const [alertSaving, setAlertSaving] = useState(false);
+  const [alertFeedback, setAlertFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
@@ -519,6 +523,133 @@ export const CatalogPage: React.FC = () => {
             <RotateCcw size={14} aria-hidden="true" />
             <span>Restablecer filtros</span>
           </button>
+
+          {isFeatureEnabled("saved_search_alerts") && !alertFormOpen && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary"
+              style={{ minHeight: "36px", padding: "4px 12px", fontSize: "0.8rem" }}
+              onClick={() => {
+                if (!user) {
+                  navigate(`/acceso?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`);
+                  return;
+                }
+                const suggested = activeFilterChips
+                  .map((c) => c.label.replace(/^[^:]+:\s*/, ""))
+                  .slice(0, 3)
+                  .join(" · ");
+                setAlertName(suggested || "Mi alerta de catálogo");
+                setAlertFeedback(null);
+                setAlertFormOpen(true);
+              }}
+            >
+              <BellPlus size={14} aria-hidden="true" />
+              <span>Guardar alerta de búsqueda</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {hasActiveFilters && isFeatureEnabled("saved_search_alerts") && alertFormOpen && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const trimmed = alertName.trim();
+            if (trimmed.length < 2) return;
+            setAlertSaving(true);
+            setAlertFeedback(null);
+            try {
+              const dynamicFiltersPayload: Record<string, string> = {};
+              searchParams.forEach((val, key) => {
+                if (key.startsWith("attr_") && val) {
+                  dynamicFiltersPayload[key.slice(5)] = val;
+                }
+              });
+              await apiRequest("/api/v1/alerts/saved-searches/", {
+                method: "POST",
+                body: {
+                  name: trimmed,
+                  category_slug: category,
+                  brand_slug: brand,
+                  query_text: q,
+                  fuel_type: fuelType,
+                  transmission,
+                  max_price: maxPrice ? Number(maxPrice) : null,
+                  min_year: minYear ? Number(minYear) : null,
+                  max_mileage: maxMileage ? Number(maxMileage) : null,
+                  dynamic_filters: dynamicFiltersPayload,
+                },
+              });
+              setAlertFormOpen(false);
+              setAlertFeedback({
+                ok: true,
+                text: "Alerta guardada. Puedes consultarla o pausarla en Mi cuenta → Guardados.",
+              });
+            } catch (err) {
+              setAlertFeedback({
+                ok: false,
+                text:
+                  err instanceof ApiRequestError
+                    ? err.message
+                    : "No se pudo guardar la alerta de búsqueda.",
+              });
+            } finally {
+              setAlertSaving(false);
+            }
+          }}
+          className="vm-card"
+          style={{
+            padding: "12px 16px",
+            marginBottom: "16px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <label
+            htmlFor="vm-alert-name-input"
+            style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--vm-text-primary)" }}
+          >
+            Nombre de la alerta
+          </label>
+          <input
+            id="vm-alert-name-input"
+            type="text"
+            required
+            minLength={2}
+            maxLength={120}
+            className="vm-input"
+            value={alertName}
+            onChange={(e) => setAlertName(e.target.value)}
+            style={{ flex: "1 1 220px", minHeight: "38px" }}
+          />
+          <button
+            type="submit"
+            disabled={alertSaving}
+            className="vm-btn vm-btn-primary"
+            style={{ minHeight: "38px", padding: "6px 14px", fontSize: "0.84rem" }}
+          >
+            {alertSaving ? "Guardando..." : "Confirmar alerta"}
+          </button>
+          <button
+            type="button"
+            className="vm-btn vm-btn-ghost"
+            style={{ minHeight: "38px", padding: "6px 12px", fontSize: "0.84rem" }}
+            onClick={() => setAlertFormOpen(false)}
+          >
+            Cancelar
+          </button>
+        </form>
+      )}
+
+      {alertFeedback && (
+        <div
+          role="status"
+          className={`vm-alert ${alertFeedback.ok ? "vm-alert-success" : "vm-alert-error"}`}
+          style={{ marginBottom: "16px" }}
+        >
+          {alertFeedback.text}
         </div>
       )}
 

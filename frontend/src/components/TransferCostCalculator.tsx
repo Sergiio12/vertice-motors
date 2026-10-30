@@ -35,9 +35,15 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   const startRegion = initialRegions.includes(defaultRegion) ? defaultRegion : initialRegions[0] ?? "Madrid";
 
   const [selectedRegion, setSelectedRegion] = useState<string>(startRegion);
-  const [saleMode, setSaleMode] = useState<"private" | "professional">("private");
+  const [saleMode, setSaleMode] = useState<"private" | "professional">(
+    sellerType === "professional" ? "professional" : "private"
+  );
   const [quote, setQuote] = useState<ServerVehicleQuoteResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    setSaleMode(sellerType === "professional" ? "professional" : "private");
+  }, [slug, sellerType]);
 
   useEffect(() => {
     if (!slug) return;

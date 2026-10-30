@@ -5,7 +5,7 @@ import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
 
-type AuthMode = "login" | "register" | "recover" | "mfa";
+type AuthMode = "login" | "register" | "recover" | "reset_confirm" | "mfa";
 
 function resolveSafeNextPath(rawNext: string | null, fallback = "/mi-cuenta"): string {
   if (!rawNext) return fallback;
@@ -22,16 +22,21 @@ export const AuthPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextPath = resolveSafeNextPath(searchParams.get("next"), "/mi-cuenta");
+  const initialResetToken = (searchParams.get("reset_token") ?? "").trim();
 
-  const [mode, setMode] = useState<AuthMode>("login");
+  const [mode, setMode] = useState<AuthMode>(() =>
+    initialResetToken ? "reset_confirm" : "login"
+  );
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  // Login / MFA
+  // Login / MFA / Reset
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [resetToken, setResetToken] = useState(initialResetToken);
+  const [newPassword, setNewPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [mfaManualKey, setMfaManualKey] = useState("");
@@ -134,6 +139,30 @@ export const AuthPage: React.FC = () => {
       setInfoMessage(res.message);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "No se pudo solicitar la recuperación.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSubmitting(true);
+    try {
+      const res = await apiRequest<{ message: string }>("/api/v1/auth/password-reset/confirm/", {
+        method: "POST",
+        body: { token: resetToken.trim(), new_password: newPassword },
+      });
+      setInfoMessage(res.message || "Contraseña actualizada correctamente.");
+      setNewPassword("");
+      setResetToken("");
+      setMode("login");
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudo restablecer la contraseña con el código indicado."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -491,6 +520,62 @@ export const AuthPage: React.FC = () => {
               </div>
               <button type="submit" disabled={submitting} className="vm-btn vm-btn-primary">
                 Enviar instrucciones
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("reset_confirm")}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                Ya tengo un código de recuperación
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("login")}
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+              >
+                Volver a iniciar sesión
+              </button>
+            </form>
+          )}
+
+          {mode === "reset_confirm" && (
+            <form onSubmit={handleResetConfirm} style={{ display: "grid", gap: "16px" }}>
+              <h1 style={{ fontSize: "1.5rem", marginBottom: "4px" }}>Establecer nueva contraseña</h1>
+              <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
+                Confirma el código temporal de restablecimiento y define una nueva contraseña segura.
+              </p>
+              {!initialResetToken && (
+                <div className="vm-field">
+                  <label htmlFor="reset-token-input" className="vm-label">
+                    Código de recuperación
+                  </label>
+                  <input
+                    id="reset-token-input"
+                    type="text"
+                    required
+                    className="vm-input"
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
+                  />
+                </div>
+              )}
+              <div className="vm-field">
+                <label htmlFor="reset-new-password" className="vm-label">
+                  Nueva contraseña (mínimo 10 caracteres)
+                </label>
+                <input
+                  id="reset-new-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={10}
+                  autoComplete="new-password"
+                  className="vm-input"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+              <button type="submit" disabled={submitting} className="vm-btn vm-btn-primary">
+                {submitting ? "Actualizando..." : "Guardar nueva contraseña"}
               </button>
               <button
                 type="button"

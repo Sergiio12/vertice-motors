@@ -60,6 +60,25 @@ interface AppointmentItem {
   created_at: string;
 }
 
+interface SavedSearchAlertItem {
+  public_id: string;
+  name: string;
+  criteria_summary_es: string;
+  live_matches_count: number;
+  catalog_url: string;
+  is_active: boolean;
+}
+
+interface NotificationItem {
+  public_id: string;
+  category: string;
+  title: string;
+  body: string;
+  action_url?: string;
+  is_read: boolean;
+  created_at: string;
+}
+
 const STATUS_BADGES: Record<string, { label: string; color: string }> = {
   published: { label: "Publicado", color: "var(--vm-brand-accent)" },
   paused: { label: "Pausado", color: "#E5B24A" },
@@ -121,7 +140,12 @@ export const AccountPortalPage: React.FC = () => {
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
+  const [savedAlerts, setSavedAlerts] = useState<SavedSearchAlertItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [backupCodesRemaining, setBackupCodesRemaining] = useState<number | null>(null);
+  const [generatedBackupCodes, setGeneratedBackupCodes] = useState<string[]>([]);
   const [sentInquiries, setSentInquiries] = useState<InquiryItem[]>([]);
   const [receivedInquiries, setReceivedInquiries] = useState<InquiryItem[]>([]);
   const [myAppointments, setMyAppointments] = useState<AppointmentItem[]>([]);
@@ -201,16 +225,40 @@ export const AccountPortalPage: React.FC = () => {
   const loadFavorites = useCallback(async () => {
     setLoadingTab(true);
     try {
-      const res = await apiRequest<{ results: VehicleListing[] }>("/api/v1/favorites/", {
-        bypassCache: true,
-      });
-      setFavorites(Array.isArray(res?.results) ? res.results : []);
-    } catch {
-      setFavorites([]);
+      const [favRes, alertsRes] = await Promise.all([
+        apiRequest<{ results: VehicleListing[] }>("/api/v1/favorites/", {
+          bypassCache: true,
+        }).catch(() => ({ results: [] })),
+        isFeatureEnabled("saved_search_alerts")
+          ? apiRequest<{ results?: SavedSearchAlertItem[] }>("/api/v1/alerts/saved-searches/", {
+              bypassCache: true,
+            }).catch(() => ({ results: [] }))
+          : Promise.resolve({ results: [] }),
+      ]);
+      setFavorites(Array.isArray(favRes?.results) ? favRes.results : []);
+      setSavedAlerts(Array.isArray(alertsRes?.results) ? alertsRes.results : []);
     } finally {
       setLoadingTab(false);
     }
-  }, []);
+  }, [isFeatureEnabled]);
+
+  const loadNotifications = useCallback(async () => {
+    if (!isFeatureEnabled("notifications_center")) return;
+    try {
+      const res = await apiRequest<{ unread_count?: number; results?: NotificationItem[] }>(
+        "/api/v1/notifications/",
+        { bypassCache: true }
+      );
+      if (Array.isArray(res?.results)) {
+        setNotifications(res.results);
+      }
+      if (typeof res?.unread_count === "number") {
+        setUnreadCount(res.unread_count);
+      }
+    } catch {
+      // Silencioso en mocks parciales
+    }
+  }, [isFeatureEnabled]);
 
   const loadInquiriesAndAppointments = useCallback(async () => {
     setLoadingTab(true);
@@ -228,6 +276,7 @@ export const AccountPortalPage: React.FC = () => {
         apiRequest<{ results?: AppointmentItem[] }>("/api/v1/seller/appointments/", {
           bypassCache: true,
         }).catch(() => ({ results: [] })),
+        loadNotifications(),
       ]);
       setSentInquiries(Array.isArray(sentInq?.results) ? sentInq.results : []);
       setMyAppointments(Array.isArray(myAppt?.results) ? myAppt.results : []);
@@ -236,24 +285,39 @@ export const AccountPortalPage: React.FC = () => {
     } finally {
       setLoadingTab(false);
     }
-  }, []);
+  }, [loadNotifications]);
 
   const loadSecurity = useCallback(async () => {
     try {
-      const res = await apiRequest<{ sessions?: SessionItem[]; results?: SessionItem[] }>(
-        "/api/v1/auth/sessions/",
-        { bypassCache: true }
-      );
+      const [res, backupRes] = await Promise.all([
+        apiRequest<{ sessions?: SessionItem[]; results?: SessionItem[] }>(
+          "/api/v1/auth/sessions/",
+          { bypassCache: true }
+        ).catch(() => ({ sessions: [] as SessionItem[], results: [] as SessionItem[] })),
+        user?.mfa_enabled
+          ? apiRequest<{ remaining_count?: number }>("/api/v1/auth/mfa/backup-codes/", {
+              bypassCache: true,
+            }).catch(() => ({ remaining_count: undefined }))
+          : Promise.resolve({ remaining_count: undefined }),
+      ]);
       const list = Array.isArray(res?.sessions)
         ? res.sessions
         : Array.isArray(res?.results)
         ? res.results
         : [];
       setSessions(list);
+      if (typeof backupRes?.remaining_count === "number") {
+        setBackupCodesRemaining(backupRes.remaining_count);
+      }
     } catch {
       setSessions([]);
     }
-  }, []);
+  }, [user?.mfa_enabled]);
+
+  useEffect(() => {
+    if (!user) return;
+    void loadNotifications();
+  }, [user, loadNotifications]);
 
   useEffect(() => {
     if (!user) return;
@@ -535,6 +599,79 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const executeRegenerateBackupCodes = async () => {
+    const res = await apiRequest<{ backup_codes?: string[]; remaining_count?: number }>(
+      "/api/v1/auth/mfa/backup-codes/regenerate/",
+      { method: "POST" }
+    );
+    if (Array.isArray(res?.backup_codes)) {
+      setGeneratedBackupCodes(res.backup_codes);
+    }
+    if (typeof res?.remaining_count === "number") {
+      setBackupCodesRemaining(res.remaining_count);
+    }
+    setProfileMsg("Nuevos códigos MFA de respaldo generados. Guárdalos en un lugar seguro.");
+  };
+
+  const handleRegenerateBackupCodes = async () => {
+    setProfileMsg("");
+    try {
+      await executeRegenerateBackupCodes();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingSensitiveOp(() => executeRegenerateBackupCodes);
+        setReauthOpen(true);
+        return;
+      }
+      setProfileMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudieron regenerar los códigos de respaldo."
+      );
+    }
+  };
+
+  const handleToggleAlertActive = async (alert: SavedSearchAlertItem) => {
+    try {
+      await apiRequest(`/api/v1/alerts/saved-searches/${alert.public_id}/`, {
+        method: "PATCH",
+        body: { is_active: !alert.is_active },
+      });
+      await loadFavorites();
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const handleDeleteAlert = async (publicId: string) => {
+    try {
+      await apiRequest(`/api/v1/alerts/saved-searches/${publicId}/`, {
+        method: "DELETE",
+      });
+      await loadFavorites();
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await apiRequest("/api/v1/notifications/read-all/", { method: "POST" });
+      await loadNotifications();
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const handleMarkNotificationRead = async (publicId: string) => {
+    try {
+      await apiRequest(`/api/v1/notifications/${publicId}/read/`, { method: "POST" });
+      await loadNotifications();
+    } catch {
+      // Silencioso
+    }
+  };
+
   const handleRevokeSession = async (sessionToken: string) => {
     try {
       await apiRequest(`/api/v1/auth/sessions/${encodeURIComponent(sessionToken)}/revoke/`, {
@@ -698,7 +835,9 @@ export const AccountPortalPage: React.FC = () => {
           </button>
         )}
 
-        {(isFeatureEnabled("seller_contact") || isFeatureEnabled("appointment_booking")) && (
+        {(isFeatureEnabled("seller_contact") ||
+          isFeatureEnabled("appointment_booking") ||
+          isFeatureEnabled("notifications_center")) && (
           <button
             type="button"
             role="tab"
@@ -707,7 +846,9 @@ export const AccountPortalPage: React.FC = () => {
             onClick={() => setTab("inquiries")}
           >
             <MessageSquare size={16} aria-hidden="true" />
-            <span>Consultas y citas</span>
+            <span>
+              Consultas y citas{unreadCount > 0 ? ` (${unreadCount})` : ""}
+            </span>
           </button>
         )}
 
@@ -1318,37 +1459,188 @@ export const AccountPortalPage: React.FC = () => {
         </section>
       )}
 
-      {/* Pestaña 3: Vehículos guardados */}
+      {/* Pestaña 3: Vehículos guardados y alertas de búsqueda */}
       {activeTab === "favorites" && (
-        <section>
-          {loadingTab ? (
-            <div className="vm-skeleton" style={{ height: "200px" }} />
-          ) : favorites.length === 0 ? (
-            <div className="vm-card" style={{ padding: "28px", textAlign: "center" }}>
-              <p style={{ margin: "0 auto 14px", color: "var(--vm-text-secondary)" }}>
-                Aún no tienes vehículos guardados.
-              </p>
-              <Link to="/catalogo" className="vm-btn vm-btn-secondary">
-                Explorar catálogo
-              </Link>
-            </div>
-          ) : (
-            <div className="vm-catalog-grid">
-              {favorites.map((veh) => (
-                <VehicleCard
-                  key={veh.public_id}
-                  vehicle={veh}
-                  onToggleFavorite={handleToggleFavorite}
-                />
-              ))}
-            </div>
+        <div style={{ display: "grid", gap: "20px" }}>
+          <section>
+            {loadingTab ? (
+              <div className="vm-skeleton" style={{ height: "200px" }} />
+            ) : favorites.length === 0 ? (
+              <div className="vm-card" style={{ padding: "28px", textAlign: "center" }}>
+                <p style={{ margin: "0 auto 14px", color: "var(--vm-text-secondary)" }}>
+                  Aún no tienes vehículos guardados.
+                </p>
+                <Link to="/catalogo" className="vm-btn vm-btn-secondary">
+                  Explorar catálogo
+                </Link>
+              </div>
+            ) : (
+              <div className="vm-catalog-grid">
+                {favorites.map((veh) => (
+                  <VehicleCard
+                    key={veh.public_id}
+                    vehicle={veh}
+                    onToggleFavorite={handleToggleFavorite}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {isFeatureEnabled("saved_search_alerts") && savedAlerts.length > 0 && (
+            <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Alertas de búsqueda guardadas</h2>
+              <div style={{ display: "grid", gap: "10px" }}>
+                {savedAlerts.map((alert) => (
+                  <div
+                    key={alert.public_id}
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                        <strong style={{ fontSize: "0.95rem" }}>{alert.name}</strong>
+                        <span
+                          className={`vm-badge ${alert.is_active ? "vm-badge-accent" : ""}`}
+                          style={{ fontSize: "0.75rem" }}
+                        >
+                          {alert.is_active ? "Activa" : "Pausada"}
+                        </span>
+                        <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                          {alert.live_matches_count} disponibles
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                        {alert.criteria_summary_es}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                      <Link
+                        to={alert.catalog_url || "/catalogo"}
+                        className="vm-btn vm-btn-secondary"
+                        style={{ minHeight: "36px", padding: "4px 12px", fontSize: "0.8rem" }}
+                      >
+                        Ver resultados
+                      </Link>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-ghost"
+                        style={{ minHeight: "36px", padding: "4px 10px", fontSize: "0.8rem" }}
+                        onClick={() => void handleToggleAlertActive(alert)}
+                      >
+                        {alert.is_active ? "Pausar" : "Activar"}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Eliminar alerta ${alert.name}`}
+                        className="vm-btn vm-btn-ghost"
+                        style={{
+                          minHeight: "36px",
+                          padding: "4px 10px",
+                          fontSize: "0.8rem",
+                          color: "var(--vm-status-danger)",
+                        }}
+                        onClick={() => void handleDeleteAlert(alert.public_id)}
+                      >
+                        Eliminar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
-        </section>
+        </div>
       )}
 
-      {/* Pestaña 4: Bandeja de consultas y citas (enviadas y recibidas) */}
+      {/* Pestaña 4: Bandeja de consultas, citas y avisos */}
       {activeTab === "inquiries" && (
         <div style={{ display: "grid", gap: "20px" }}>
+          {isFeatureEnabled("notifications_center") && notifications.length > 0 && (
+            <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Avisos recientes</h2>
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary"
+                    style={{ minHeight: "36px", padding: "4px 12px", fontSize: "0.8rem" }}
+                    onClick={() => void handleMarkAllNotificationsRead()}
+                  >
+                    Marcar todos como leídos
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: "grid", gap: "10px" }}>
+                {notifications.map((notif) => (
+                  <div
+                    key={notif.public_id}
+                    style={{
+                      padding: "12px 16px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: `1px solid ${notif.is_read ? "var(--vm-border-subtle)" : "var(--vm-border-emerald)"}`,
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: notif.is_read ? 600 : 700, fontSize: "0.92rem" }}>
+                        {notif.title}
+                      </div>
+                      <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                        {notif.body}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      {notif.action_url && (
+                        <Link
+                          to={notif.action_url}
+                          className="vm-btn vm-btn-secondary"
+                          style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+                        >
+                          Abrir
+                        </Link>
+                      )}
+                      {!notif.is_read && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+                          onClick={() => void handleMarkNotificationRead(notif.public_id)}
+                        >
+                          Marcar leído
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
             <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Mis citas programadas</h2>
             {loadingTab ? (
@@ -1772,6 +2064,80 @@ export const AccountPortalPage: React.FC = () => {
                 })
               )}
             </div>
+
+            {user.mfa_enabled && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  paddingTop: "14px",
+                  borderTop: "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>
+                      Códigos MFA de respaldo
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                      {backupCodesRemaining !== null
+                        ? `${backupCodesRemaining} disponibles para acceso de emergencia`
+                        : "Códigos de un solo uso para recuperar el acceso"}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary"
+                    style={{ minHeight: "38px", padding: "4px 12px", fontSize: "0.8rem" }}
+                    onClick={() => void handleRegenerateBackupCodes()}
+                  >
+                    Regenerar códigos de respaldo
+                  </button>
+                </div>
+
+                {generatedBackupCodes.length > 0 && (
+                  <div
+                    style={{
+                      padding: "12px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-emerald)",
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))",
+                      gap: "8px",
+                    }}
+                  >
+                    {generatedBackupCodes.map((code) => (
+                      <code
+                        key={code}
+                        className="vm-mono"
+                        style={{
+                          fontSize: "0.84rem",
+                          fontWeight: 700,
+                          color: "var(--vm-accent-ink)",
+                          textAlign: "center",
+                          padding: "4px 6px",
+                          backgroundColor: "var(--vm-bg-surface)",
+                          borderRadius: "var(--vm-radius-sm)",
+                        }}
+                      >
+                        {code}
+                      </code>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         </div>
       )}

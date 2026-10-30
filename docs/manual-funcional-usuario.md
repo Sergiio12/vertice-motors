@@ -97,9 +97,9 @@ En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cinco apartados c
 
 1. **Mis solicitudes:** consulta el estado de los vehículos enviados a revisión (*Pendiente de aprobación*, *Publicado*, *Vendido*, *Retirado* o *Rechazado*), permite editar en línea precio, kilometraje o descripción (reenviando a revisión si procede), marcar como vendido o retirar un anuncio, y exportar su listado en CSV.
 2. **Solicitar publicación:** formulario estructurado con filtrado automático de marcas y modelos por segmento (**Coche** o **Motocicleta**), color exterior y carga de fotografía (limpiando metadatos EXIF de ubicación automáticamente).
-3. **Guardados:** listado privado de vehículos marcados como favoritos para consultarlos o retirarlos con un clic.
-4. **Consultas y citas:** bandeja unificada para consultar respuestas recibidas, cancelar citas programadas en un clic o atender las consultas y visitas solicitadas sobre sus propios anuncios.
-5. **Perfil y seguridad:** edición de datos personales, cierre individual o masivo de sesiones activas en otros dispositivos, **descarga inmediata de datos personales en formato JSON (portabilidad RGPD)** y solicitud voluntaria de baja con anonimización de cuenta.
+3. **Guardados:** listado privado de vehículos marcados como favoritos y gestión de **alertas de búsqueda guardadas** (activar/pausar, abrir resultados o eliminar con un clic).
+4. **Consultas y citas:** bandeja unificada con avisos recientes de la cuenta, respuestas recibidas, cancelación de citas programadas en un clic y gestión de consultas/visitas solicitadas sobre anuncios propios.
+5. **Perfil y seguridad:** edición de datos personales, cierre individual o masivo de sesiones activas en otros dispositivos, gestión de **códigos MFA de respaldo**, **descarga inmediata de datos personales en formato JSON (portabilidad RGPD)** y solicitud voluntaria de baja con anonimización de cuenta.
 
 ---
 

@@ -1,12 +1,15 @@
-import React, { useContext, useMemo, useState } from "react";
+import React, { useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
+import { apiRequest } from "../api/client";
+import type { FaqItem } from "../types/domain";
 import {
   Bell,
   Calculator,
   Calendar,
   Car,
   CheckCircle2,
+  HelpCircle,
   Lock,
   Scale,
   Search,
@@ -137,12 +140,12 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Toda la comunicación viaja cifrada y tienes control total sobre tus dispositivos abiertos y tus datos personales.",
     steps: [
       "Tus búsquedas, filtros, mensajes, teléfonos y datos sensibles viajan protegidos mediante canal cifrado extremo a extremo y se guardan cifrados en base de datos.",
-      "En «Mi cuenta → Perfil y sesiones» puedes ver desde qué ordenadores o móviles tienes sesión abierta y cerrarlos con un solo clic.",
-      "Desde esa misma pestaña puedes descargar una copia completa de tus datos (derecho RGPD) o dar de baja tu cuenta cuando quieras.",
-      "Si detectas cualquier anuncio sospechoso, pulsa «Reportar incidencia en anuncio» dentro de su ficha para que moderación lo revise de inmediato.",
+      "En «Mi cuenta → Perfil y seguridad» puedes ver desde qué ordenadores o móviles tienes sesión abierta y cerrarlos con un solo clic.",
+      "Desde esa misma pestaña puedes descargar una copia completa de tus datos (derecho RGPD), gestionar tus códigos MFA de respaldo o dar de baja tu cuenta cuando quieras.",
+      "Si detectas cualquier anuncio con datos erróneos, pulsa «Reportar incidencia en este anuncio» dentro de su ficha para que administración lo revise de inmediato.",
     ],
     ctaLabel: "Revisar seguridad de mi cuenta",
-    ctaHref: "/mi-cuenta?tab=security",
+    ctaHref: "/mi-cuenta?tab=profile",
     icon: <Lock size={20} aria-hidden="true" />,
   },
   {
@@ -197,6 +200,31 @@ export const HelpManualPage: React.FC = () => {
   const isLoggedIn = Boolean(auth?.user);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("todos");
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void apiRequest<{ results?: FaqItem[] }>("/api/v1/cms/faqs/")
+      .then((res) => {
+        if (active && Array.isArray(res?.results)) {
+          setFaqs(res.results.filter((f) => f.is_visible !== false));
+        }
+      })
+      .catch(() => {
+        // Silencioso en entornos sin FAQs configuradas
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredFaqs = useMemo(() => {
+    const cleanQ = query.trim().toLowerCase();
+    if (!cleanQ) return faqs;
+    return faqs.filter(
+      (f) => f.question.toLowerCase().includes(cleanQ) || f.answer.toLowerCase().includes(cleanQ)
+    );
+  }, [faqs, query]);
 
   const filteredTopics = useMemo(() => {
     const cleanQ = query.trim().toLowerCase();
@@ -371,6 +399,53 @@ export const HelpManualPage: React.FC = () => {
             </article>
           ))}
         </div>
+      )}
+
+      {filteredFaqs.length > 0 && (
+        <section
+          aria-label="Preguntas frecuentes"
+          className="vm-panel"
+          style={{ marginTop: "var(--vm-space-6)", display: "grid", gap: "14px" }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <HelpCircle size={20} style={{ color: "var(--vm-accent-ink)" }} aria-hidden="true" />
+            <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Preguntas frecuentes</h2>
+          </div>
+          <div style={{ display: "grid", gap: "10px" }}>
+            {filteredFaqs.map((faq) => (
+              <details
+                key={faq.id}
+                style={{
+                  padding: "12px 16px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <summary
+                  style={{
+                    cursor: "pointer",
+                    fontWeight: 600,
+                    fontSize: "0.95rem",
+                    color: "var(--vm-text-primary)",
+                  }}
+                >
+                  {faq.question}
+                </summary>
+                <p
+                  style={{
+                    margin: "8px 0 0",
+                    fontSize: "0.9rem",
+                    color: "var(--vm-text-secondary)",
+                    lineHeight: 1.6,
+                  }}
+                >
+                  {faq.answer}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
       )}
 
       <section
