@@ -19,6 +19,12 @@ let activeChannel: ActiveCryptoChannel | null = null;
 let pendingHandshake: Promise<ActiveCryptoChannel | null> | null = null;
 let channelUnavailableInMockEnv = false;
 
+const inflightGetRequests = new Map<string, Promise<unknown>>();
+
+export function clearApiMemoryCache(): void {
+  inflightGetRequests.clear();
+}
+
 export function setCsrfToken(token: string): void {
   if (token) {
     inMemoryCsrfToken = token;
@@ -30,6 +36,7 @@ export function resetCryptoChannelForTests(): void {
   pendingHandshake = null;
   channelUnavailableInMockEnv = false;
   inMemoryCsrfToken = "";
+  clearApiMemoryCache();
 }
 
 /**
@@ -362,6 +369,42 @@ export async function apiRequest<T>(
     body?: unknown;
     isFormData?: boolean;
     idempotencyKey?: string;
+    bypassCache?: boolean;
+    _retriedChannel?: boolean;
+  } = {}
+): Promise<T> {
+  const method = options.method ?? "GET";
+
+  if (method !== "GET") {
+    clearApiMemoryCache();
+    return executeApiRequest<T>(path, options);
+  }
+
+  if (!options.bypassCache) {
+    const existingInflight = inflightGetRequests.get(path);
+    if (existingInflight) {
+      return existingInflight as Promise<T>;
+    }
+  }
+
+  const requestPromise = executeApiRequest<T>(path, options).finally(() => {
+    inflightGetRequests.delete(path);
+  });
+
+  if (!options.bypassCache) {
+    inflightGetRequests.set(path, requestPromise);
+  }
+  return requestPromise;
+}
+
+async function executeApiRequest<T>(
+  path: string,
+  options: {
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    body?: unknown;
+    isFormData?: boolean;
+    idempotencyKey?: string;
+    bypassCache?: boolean;
     _retriedChannel?: boolean;
   } = {}
 ): Promise<T> {
@@ -512,7 +555,7 @@ export async function apiRequest<T>(
       !options._retriedChannel
     ) {
       activeChannel = null;
-      return apiRequest<T>(path, { ...options, _retriedChannel: true });
+      return executeApiRequest<T>(path, { ...options, _retriedChannel: true });
     }
 
     throw new ApiRequestError(

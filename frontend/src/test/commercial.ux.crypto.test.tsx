@@ -277,16 +277,23 @@ describe("VÉRTICE Motors — Cifrado E2E WebCrypto, 0% Cálculo Frontend, UX Co
 
     const { container } = renderWithProviders("/vehiculo/bmw-m3-touring");
 
+    const openFinanceBtn = await screen.findByRole("button", { name: /Calcular cuota orientativa/i });
+    fireEvent.click(openFinanceBtn);
+
     await waitFor(() => {
       expect(quoteEndpointCalled).toBe(true);
     });
 
-    // Verifica que los valores exactos provienen del backend (5.376 €, 117.431 €, 1.751 €/mes, TAE 7.29%)
+    // Verifica que los valores exactos provienen del backend (1.751 €/mes, TAE 7.29%)
     await waitFor(() => {
       expect(screen.getByText(/7\.29%|7,29%/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/117\.431|117431/i)).toBeInTheDocument();
     expect(screen.getByText(/1\.751|1751/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Calcular gastos de transferencia/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/117\.431|117431/i)).toBeInTheDocument();
+    });
 
     await expectZeroAxeViolations(container);
   });

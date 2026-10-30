@@ -132,7 +132,7 @@ def test_seller_listing_quality_score_coach_computed_100_percent_on_backend(clie
     call_command("seed_vertice", "--with-demo-data")
     listing = VehicleListing.objects.select_related("owner").first()
     assert listing is not None
-    other_buyer = User.objects.filter(role_slug="buyer").first()
+    other_buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert other_buyer is not None
 
     # Un tercero jamás puede consultar el diagnóstico privado del anuncio del vendedor

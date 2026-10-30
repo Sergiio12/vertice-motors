@@ -88,9 +88,8 @@ describe("TDD Tier 14 — Mejora integral UI/UX, claridad comercial y accesibili
       </MemoryRouter>
     );
 
-    expect(screen.getByText("DGT CERO Emisiones")).toBeInTheDocument();
     expect(screen.getByText(/6\.200 km/)).toBeInTheDocument();
-    expect(screen.getByText(/1\.170/)).toBeInTheDocument();
+    expect(screen.getByText(/109\.500/)).toBeInTheDocument();
     expect(screen.getByText("Comparar")).toBeInTheDocument();
 
     const compareBtn = screen.getByRole("button", { name: /Añadir .* al comparador/i });

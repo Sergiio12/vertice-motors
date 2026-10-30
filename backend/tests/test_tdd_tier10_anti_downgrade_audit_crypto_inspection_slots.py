@@ -63,7 +63,7 @@ def _handshake(client):
 def test_strict_anti_downgrade_body_and_response_plus_encrypted_audit_log(client):
     cache.clear()
     call_command("seed_vertice", "--with-demo-data")
-    buyer = User.objects.filter(role_slug="buyer").first()
+    buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert buyer is not None
 
     entry = record_audit_event(

@@ -32,7 +32,11 @@ export interface PublicConfigPayload {
       font_display: string;
       font_body: string;
       font_mono: string;
-      radius_profile: "sharp" | "precision" | "soft";
+      radius_profile: "sharp" | "precision" | "soft" | "pill";
+      button_style?: "solid" | "outline" | "pill";
+      border_style?: "subtle" | "defined" | "none";
+      shadow_style?: "none" | "soft" | "deep";
+      container_width?: "compact" | "standard" | "wide";
       card_density: string;
       ui_labels: Record<string, string>;
     };
@@ -45,6 +49,8 @@ export interface PublicConfigPayload {
       hero_secondary_cta_label: string;
       hero_secondary_cta_href: string;
       show_quick_search: boolean;
+      featured_section_title?: string;
+      featured_section_subtitle?: string;
       promo_banner_enabled: boolean;
       promo_banner_title: string;
       promo_banner_body: string;
@@ -133,6 +139,8 @@ export interface UserProfile {
   role_slug: string;
   role_name: string;
   account_status: string;
+  sanction_reason?: string;
+  sanctioned_at?: string | null;
   email_verified: boolean;
   mfa_enabled: boolean;
   requires_mfa: boolean;

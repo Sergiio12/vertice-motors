@@ -21,10 +21,14 @@ DANGEROUS_PATTERNS = (
     "__import__",
 )
 
-ALLOWED_DISPLAY_FONTS = {"Sora", "Outfit", "Manrope"}
-ALLOWED_BODY_FONTS = {"Manrope", "DM Sans"}
-ALLOWED_MONO_FONTS = {"IBM Plex Mono"}
-ALLOWED_RADIUS_PROFILES = {"sharp", "precision", "soft"}
+ALLOWED_DISPLAY_FONTS = {"Sora", "Outfit", "Manrope", "Plus Jakarta Sans"}
+ALLOWED_BODY_FONTS = {"Manrope", "DM Sans", "Plus Jakarta Sans", "Inter"}
+ALLOWED_MONO_FONTS = {"IBM Plex Mono", "JetBrains Mono"}
+ALLOWED_RADIUS_PROFILES = {"sharp", "precision", "soft", "pill"}
+ALLOWED_BUTTON_STYLES = {"solid", "outline", "pill"}
+ALLOWED_BORDER_STYLES = {"subtle", "defined", "none"}
+ALLOWED_SHADOW_STYLES = {"none", "soft", "deep"}
+ALLOWED_CONTAINER_WIDTHS = {"compact", "standard", "wide"}
 ALLOWED_THEME_MODES = {"dark", "light"}
 
 # Dependencias funcionales: clave -> lista de módulos de los que depende
@@ -165,6 +169,14 @@ def _validate_visual_identity(vis: dict[str, Any]) -> None:
         raise ValidationError({"visual_identity.font_mono": "Tipografía técnica no admitida por el sistema."})
     if vis.get("radius_profile") not in ALLOWED_RADIUS_PROFILES:
         raise ValidationError({"visual_identity.radius_profile": "Perfil de radios no válido."})
+    if vis.get("button_style", "solid") not in ALLOWED_BUTTON_STYLES:
+        raise ValidationError({"visual_identity.button_style": "Estilo de botones no válido."})
+    if vis.get("border_style", "subtle") not in ALLOWED_BORDER_STYLES:
+        raise ValidationError({"visual_identity.border_style": "Estilo de bordes no válido."})
+    if vis.get("shadow_style", "soft") not in ALLOWED_SHADOW_STYLES:
+        raise ValidationError({"visual_identity.shadow_style": "Estilo de sombras no válido."})
+    if vis.get("container_width", "standard") not in ALLOWED_CONTAINER_WIDTHS:
+        raise ValidationError({"visual_identity.container_width": "Anchura de contenedor no válida."})
     if vis.get("theme_mode") not in ALLOWED_THEME_MODES:
         raise ValidationError({"visual_identity.theme_mode": "Modo de tema no válido."})
 

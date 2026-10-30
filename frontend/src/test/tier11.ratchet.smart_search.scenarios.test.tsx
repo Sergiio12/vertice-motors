@@ -346,21 +346,17 @@ describe("TDD Tier 11 — Anti-Replay de Respuesta + Ratchet ECDH, Buscador en L
 
     const { container, unmount } = renderWithProviders("/catalogo");
 
-    const nlInput = await screen.findByLabelText(/Escribe con tus palabras qué vehículo buscas/i);
-    fireEvent.change(nlInput, {
-      target: { value: "SUV híbrido automático en Madrid hasta 450 euros al mes" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Buscar con mis palabras/i }));
-
-    expect(await screen.findByText(/Hemos traducido tu búsqueda en 4 criterios claros/i)).toBeInTheDocument();
-    expect(screen.getByText(/Lexus NX 350h Executive/i)).toBeInTheDocument();
+    const searchInput = await screen.findByLabelText(/Búsqueda/i);
+    fireEvent.change(searchInput, { target: { value: "Lexus" } });
     await expectZeroAxeViolations(container);
     unmount();
 
     const detailRender = renderWithProviders("/vehiculo/lexus-nx-350h");
     expect(await screen.findByText(/Lexus NX 350h Executive/i)).toBeInTheDocument();
 
-    const compareScenariosBtn = screen.getByRole("button", {
+    fireEvent.click(screen.getByRole("button", { name: /Calcular cuota orientativa/i }));
+
+    const compareScenariosBtn = await screen.findByRole("button", {
       name: /Comparar plazos de un vistazo \(36, 60 y 84 meses\)/i,
     });
     fireEvent.click(compareScenariosBtn);

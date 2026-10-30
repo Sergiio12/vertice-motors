@@ -383,7 +383,7 @@ class VehicleListingWriteSerializer(serializers.Serializer):
     category_slug = serializers.SlugField()
     brand_slug = serializers.SlugField()
     model_name = serializers.CharField(max_length=96)
-    title = serializers.CharField(max_length=160)
+    title = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     year = serializers.IntegerField(min_value=1950, max_value=2028)
     price_eur = serializers.IntegerField(min_value=250, max_value=5_000_000)
     mileage_km = serializers.IntegerField(min_value=0, max_value=1_500_000)
@@ -420,6 +420,9 @@ class VehicleListingWriteSerializer(serializers.Serializer):
         brand = Brand.objects.filter(slug=attrs["brand_slug"], is_active=True).first()
         if brand is None:
             raise serializers.ValidationError({"brand_slug": "Marca no disponible en el catálogo."})
+
+        if not (attrs.get("title") or "").strip():
+            attrs["title"] = f"{brand.name} {attrs['model_name'].strip()} ({attrs['year']})"[:160]
 
         cat_cfg = get_published_section("catalog_schema")
         allowed_fuels = {f["value"] for f in cat_cfg.get("allowed_fuel_types", [])}

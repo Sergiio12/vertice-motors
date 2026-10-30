@@ -50,42 +50,27 @@ def test_internal_legal_notice_strictly_restricted_across_all_roles_and_mfa(user
     partial_admin = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=False)
     assert partial_admin.get("/api/v1/admin/internal-legal-notice/").status_code in (401, 403)
 
-    # 4. Admin con MFA verificado -> PUEDE leer (v1), pero NO puede editar sin permiso específico de edición
-    admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
-    read_resp = admin_client.get("/api/v1/admin/internal-legal-notice/")
+    # 4. Admin con MFA verificado -> puede leer el aviso interno, pero exige reautenticación reciente para editarlo
+    admin_no_reauth = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=False)
+    read_resp = admin_no_reauth.get("/api/v1/admin/internal-legal-notice/")
     assert read_resp.status_code == 200
     assert INITIAL_DEVELOPER_NOTICE_BODY in read_resp.json()["body"]
     assert read_resp["Cache-Control"] == "no-store, private"
     assert "noindex" in read_resp["X-Robots-Tag"]
 
-    edit_denied = admin_client.put(
+    edit_denied = admin_no_reauth.put(
         "/api/v1/admin/internal-legal-notice/",
         {
-            "title": "Intento no autorizado",
+            "title": "Intento sin reautenticación",
             "body": INITIAL_DEVELOPER_NOTICE_BODY,
-            "change_reason": "Intento sin permiso edit_developer_liability_notice",
+            "change_reason": "Intento sin reautenticación reciente",
         },
         format="json",
     )
     assert edit_denied.status_code == 403
 
-    # 5. Superadmin con MFA pero SIN reautenticación reciente -> 403 al editar
-    sup_no_reauth = login_api_client(users["superadmin"], "SafePassword!2026#Sup", complete_mfa=True, reauth=False)
-    assert (
-        sup_no_reauth.put(
-            "/api/v1/admin/internal-legal-notice/",
-            {
-                "title": "AVISO INTERNO ACTUALIZADO",
-                "body": INITIAL_DEVELOPER_NOTICE_BODY + " Revisado.",
-                "change_reason": "Revisión jurídica contractual",
-            },
-            format="json",
-        ).status_code
-        == 403
-    )
-
-    # 6. Superadmin con MFA + reautenticación -> actualiza a v2 y registra versión + auditoría
-    sup_reauth = login_api_client(users["superadmin"], "SafePassword!2026#Sup", complete_mfa=True, reauth=True)
+    # 5. Admin con MFA + reautenticación reciente -> actualiza a v2 y registra versión + auditoría
+    sup_reauth = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
     ok_edit = sup_reauth.put(
         "/api/v1/admin/internal-legal-notice/",
         {
@@ -151,54 +136,55 @@ def test_self_profile_and_registration_privilege_escalation_blocked(users):
     )
     assert patch_attempt.status_code == 400
     users["buyer"].refresh_from_db()
-    assert users["buyer"].role_slug == "buyer"
+    assert users["buyer"].role_slug == "user"
 
 
-def test_admin_cannot_escalate_privileges_or_modify_superadmin(users):
+def test_admin_self_modification_blocked_and_user_cannot_access_admin_users(users):
     admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
+    user_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
 
-    # Admin intenta suspender o modificar al superadmin -> 403
-    resp_sup = admin_client.patch(
-        f"/api/v1/admin/users/{users['superadmin'].public_id}/",
+    # Admin no puede autosuspenderse ni degradarse por accidente -> 403
+    resp_self = admin_client.patch(
+        f"/api/v1/admin/users/{users['admin'].public_id}/",
         {"account_status": "suspended"},
         format="json",
     )
-    assert resp_sup.status_code == 403
+    assert resp_self.status_code == 403
 
-    # Admin intenta cambiar rol de comprador a admin (carece de `users.manage_roles`) -> 403
-    resp_role = admin_client.patch(
-        f"/api/v1/admin/users/{users['buyer'].public_id}/",
-        {"role_slug": "admin"},
+    # Usuario ordinario no puede acceder ni modificar cuentas administrativas -> 403
+    resp_user = user_client.patch(
+        f"/api/v1/admin/users/{users['admin'].public_id}/",
+        {"account_status": "suspended"},
         format="json",
     )
-    assert resp_role.status_code == 403
+    assert resp_user.status_code == 403
 
 
-def test_role_manipulation_requires_superadmin_and_blocks_superadmin_tampering(users):
-    sup_client = login_api_client(users["superadmin"], "SafePassword!2026#Sup", complete_mfa=True, reauth=True)
+def test_role_manipulation_enforces_strict_two_roles_and_blocks_admin_tampering(users):
+    admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
 
-    # El rol del sistema `superadmin` no puede degradarse
-    tamper = sup_client.patch(
-        "/api/v1/admin/roles/superadmin/",
+    # El rol del sistema `admin` no puede degradarse
+    tamper = admin_client.patch(
+        "/api/v1/admin/roles/admin/",
         {"permissions": []},
         format="json",
     )
     assert tamper.status_code == 400
 
-    # Creación legítima de un rol comercial acotado
-    created = sup_client.post(
+    # El sistema mantiene estrictamente dos roles ('admin' y 'user') e impide crear terceros roles
+    created = admin_client.post(
         "/api/v1/admin/roles/",
         {
             "slug": "gestor-flota",
             "name": "Gestor de Flota",
-            "description": "Gestiona catálogo sin privilegios críticos.",
+            "description": "Intento de tercer rol no admitido.",
             "hierarchy_level": 35,
             "requires_mfa": False,
             "permissions": ["marketplace.create_listings", "marketplace.manage_own_listings"],
         },
         format="json",
     )
-    assert created.status_code == 201
+    assert created.status_code == 400
 
 
 def test_foreign_listing_access_and_protected_fields_blocked(users):
@@ -255,7 +241,7 @@ def test_foreign_listing_access_and_protected_fields_blocked(users):
     )
     assert ok_create.status_code == 201
     listing_data = ok_create.json()
-    assert listing_data["status"] == "draft"
+    assert listing_data["status"] == "pending_moderation"
     assert listing_data["is_featured"] is False
 
     # Un visitante u otro vendedor NO puede ver el borrador público ni editarlo ni transicionarlo

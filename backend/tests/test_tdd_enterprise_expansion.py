@@ -61,7 +61,7 @@ def test_saved_search_alerts_crud_and_ownership_isolation(users):
 def test_publication_triggers_saved_search_match_notification_and_outbox(users):
     buyer_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
     seller_client = login_api_client(users["seller_a"], "SafePassword!2026#SelA")
-    mod_client = login_api_client(users["moderator"], "SafePassword!2026#Mod")
+    mod_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
 
     # El comprador suscribe una alerta específica para coches Porsche <= 180.000 €
     r_alert = buyer_client.post(
@@ -147,7 +147,7 @@ def test_publication_triggers_saved_search_match_notification_and_outbox(users):
 def test_price_drop_on_favorited_vehicle_notifies_watchers_and_records_price_history(users):
     buyer_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
     seller_client = login_api_client(users["seller_a"], "SafePassword!2026#SelA")
-    mod_client = login_api_client(users["moderator"], "SafePassword!2026#Mod")
+    mod_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
 
     r_car = seller_client.post(
         "/api/v1/seller/listings/",
@@ -203,7 +203,7 @@ def test_price_drop_on_favorited_vehicle_notifies_watchers_and_records_price_his
 def test_notifications_mark_read_and_two_way_inquiry_reply(users):
     buyer_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
     seller_client = login_api_client(users["seller_a"], "SafePassword!2026#SelA")
-    mod_client = login_api_client(users["moderator"], "SafePassword!2026#Mod")
+    mod_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
 
     r_car = seller_client.post(
         "/api/v1/seller/listings/",

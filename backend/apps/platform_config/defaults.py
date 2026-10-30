@@ -105,36 +105,6 @@ SECTION_METADATA: dict[str, dict[str, Any]] = {
     },
 }
 
-# Secciones y claves estrictamente técnicas gobernadas internamente por el servidor (inaccesibles para administración funcional)
-TECHNICAL_ONLY_SECTIONS: frozenset[str] = frozenset({"security_critical", "audit"})
-
-TECHNICAL_INTERNAL_CONFIG_KEYS: dict[str, frozenset[str]] = {
-    "visual_identity": frozenset({"favicon_url", "font_mono"}),
-    "homepage": frozenset({"sections_order"}),
-    "seo": frozenset({"enable_vehicle_jsonld", "disallow_private_routes_indexing"}),
-    "regional": frozenset(
-        {
-            "default_locale",
-            "supported_locales",
-            "currency_code",
-            "supported_currencies",
-            "timezone",
-            "timezone_display",
-            "market_country",
-        }
-    ),
-    "operational": frozenset({"cache_ttl_seconds"}),
-    "integrations": frozenset(
-        {"media_storage_mode", "external_cdn_domain"}
-    ),
-}
-
-
-def strip_technical_config_for_admin(section_key: str, values: dict[str, Any]) -> dict[str, Any]:
-    """Filtra claves técnicas internas para exponer únicamente parámetros funcionales al área de administración."""
-    hidden = TECHNICAL_INTERNAL_CONFIG_KEYS.get(section_key, frozenset())
-    return {k: copy.deepcopy(v) for k, v in values.items() if k not in hidden}
-
 DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     "visual_identity": {
         "brand_name": "VÉRTICE Motors",
@@ -161,45 +131,57 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "font_body": "Manrope",
         "font_mono": "IBM Plex Mono",
         "radius_profile": "precision",
+        "button_style": "solid",
+        "border_style": "subtle",
+        "shadow_style": "soft",
+        "container_width": "standard",
         "card_density": "balanced",
         "ui_labels": {
             "cta_explore": "Explorar catálogo",
-            "cta_sell": "Vender vehículo",
-            "cta_contact_seller": "Solicitar información al vendedor",
-            "search_placeholder": "Ej. 911, Taycan, Madrid",
+            "cta_sell": "Solicitar publicación",
+            "cta_compare": "Comparador",
+            "cta_login": "Acceder",
+            "cta_account": "Mi cuenta",
+            "cta_admin": "Administración",
+            "cta_contact_seller": "Solicitar información",
+            "search_placeholder": "Marca, modelo o ciudad...",
+            "catalog_title": "Catálogo de vehículos",
+            "catalog_subtitle": "Coches y motocicletas publicados disponibles en España.",
+            "comparator_title": "Comparador de vehículos",
+            "comparator_subtitle": "Compara especificaciones y costes de transferencia sin salir de tu búsqueda.",
+            "footer_summary": "Compraventa especializada de coches y motocicletas con especificaciones verificadas.",
             "empty_catalog_title": "No hay vehículos que coincidan con estos criterios",
             "empty_catalog_action": "Restablecer filtros",
         },
     },
     "homepage": {
-        "hero_title": "Coches de altas prestaciones y motocicletas con historial transparente",
-        "hero_subtitle": "Especificaciones contrastadas, precios llave en mano y contacto directo con propietarios y especialistas seleccionados en toda España.",
+        "hero_title": "Coches y motocicletas seleccionados con historial transparente",
+        "hero_subtitle": "Especificaciones contrastadas, costes de transferencia claros y solicitud directa en toda España.",
         "hero_image_url": "/media/vehicles/porsche-911-gt.jpg",
-        "hero_primary_cta_label": "Ver inventario disponible",
+        "hero_primary_cta_label": "Ver catálogo disponible",
         "hero_primary_cta_href": "/catalogo",
-        "hero_secondary_cta_label": "Publicar mi vehículo",
+        "hero_secondary_cta_label": "",
         "hero_secondary_cta_href": "/mi-cuenta",
         "show_quick_search": True,
+        "featured_section_title": "Vehículos publicados destacados",
+        "featured_section_subtitle": "Unidades revisadas listas para consulta y comparación inmediata.",
         "promo_banner_enabled": True,
-        "promo_banner_title": "Programa Selección VÉRTICE",
-        "promo_banner_body": "Publicación guiada con revisión fotográfica y comparador llave en mano integrado para compradores exigentes.",
-        "promo_banner_cta_label": "Explorar catálogo completo",
-        "promo_banner_cta_href": "/catalogo",
+        "promo_banner_title": "¿Deseas publicar tu coche o motocicleta?",
+        "promo_banner_body": "Envía tu solicitud desde tu cuenta de usuario para revisión y aprobación por el administrador.",
+        "promo_banner_cta_label": "Enviar solicitud de publicación",
+        "promo_banner_cta_href": "/mi-cuenta",
         "sections_order": [
             "hero",
             "featured_vehicles",
-            "categories_showcase",
-            "value_pillars",
             "promo_banner",
-            "faq_section",
         ],
         "sections_visibility": {
             "hero": True,
             "featured_vehicles": True,
-            "categories_showcase": True,
-            "value_pillars": True,
+            "categories_showcase": False,
+            "value_pillars": False,
             "promo_banner": True,
-            "faq_section": True,
+            "faq_section": False,
         },
     },
     "content_pages": {
@@ -272,7 +254,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     "users_permissions": {
         "max_active_listings_seller": 12,
         "max_active_listings_professional": 80,
-        "default_new_user_role": "buyer",
+        "default_new_user_role": "user",
         "auto_suspend_after_rejected_count": 5,
         "auto_quarantine_reports_threshold": 3,
     },

@@ -43,7 +43,8 @@ class Command(BaseCommand):
         if with_demo and settings.IS_PRODUCTION:
             raise CommandError("No se permite cargar cuentas o datos sintéticos de demostración en producción.")
 
-        # 1. Roles base del sistema
+        # 1. Roles base del sistema (exclusivamente dos roles: admin y user)
+        RoleDefinition.objects.exclude(slug__in=["admin", "user"]).delete()
         for rdef in DEFAULT_ROLE_DEFINITIONS:
             RoleDefinition.objects.update_or_create(
                 slug=rdef["slug"],
@@ -365,14 +366,14 @@ class Command(BaseCommand):
     def _seed_synthetic_demo_data(self, cat_cars, cat_motos, brand_objs):
         # Cuentas sintéticas EXCLUSIVAMENTE para desarrollo/pruebas locales (nunca en producción)
         demo_accounts = [
-            ("superadmin.demo@verticemotors.local", "VerticeDemo!2026#Sup", "Elena Vázquez (Superadmin)", "superadmin", "professional", "VÉRTICE Dirección Técnica", "Madrid", True, "JBSWY3DPEHPK3PXP"),
-            ("admin.demo@verticemotors.local", "VerticeDemo!2026#Adm", "Carlos Mendoza (Admin)", "admin", "professional", "VÉRTICE Operaciones", "Madrid", True, "JBSWY3DPEHPK3PXQ"),
-            ("moderador.demo@verticemotors.local", "VerticeDemo!2026#Mod", "Laura Salas (Moderación)", "moderator", "private", "", "Cáceres", False, ""),
-            ("vendedor.demo@verticemotors.local", "VerticeDemo!2026#Sel", "Javier Ortega", "seller", "professional", "Vértice Selección Madrid Norte", "Madrid", False, ""),
-            ("comprador.demo@verticemotors.local", "VerticeDemo!2026#Buy", "Marta Domínguez", "buyer", "private", "", "Cáceres", False, ""),
+            ("superadmin.demo@verticemotors.local", "VerticeDemo!2026#Sup", "Elena Vázquez (Administración)", "admin", "professional", "VÉRTICE Dirección", "Madrid", True, "JBSWY3DPEHPK3PXP", "superadmin"),
+            ("admin.demo@verticemotors.local", "VerticeDemo!2026#Adm", "Carlos Mendoza (Administrador)", "admin", "professional", "VÉRTICE Operaciones", "Madrid", True, "JBSWY3DPEHPK3PXQ", "admin"),
+            ("moderador.demo@verticemotors.local", "VerticeDemo!2026#Mod", "Laura Salas", "user", "private", "", "Cáceres", False, "", "moderator"),
+            ("vendedor.demo@verticemotors.local", "VerticeDemo!2026#Sel", "Javier Ortega", "user", "professional", "Vértice Selección Madrid Norte", "Madrid", False, "", "seller"),
+            ("comprador.demo@verticemotors.local", "VerticeDemo!2026#Buy", "Marta Domínguez", "user", "private", "", "Cáceres", False, "", "buyer"),
         ]
         users_by_role = {}
-        for email, pwd, fname, role, stype, comp, city, mfa_on, mfa_sec in demo_accounts:
+        for email, pwd, fname, role, stype, comp, city, mfa_on, mfa_sec, alias_key in demo_accounts:
             user, created = User.objects.get_or_create(
                 email=email,
                 defaults={
@@ -385,17 +386,24 @@ class Command(BaseCommand):
                     "email_verified": True,
                     "mfa_enabled": mfa_on,
                     "mfa_secret": mfa_sec,
-                    "is_staff": role in ("admin", "superadmin"),
-                    "is_superuser": role == "superadmin",
+                    "is_staff": role == "admin",
+                    "is_superuser": alias_key == "superadmin",
                 },
             )
             if created:
                 user.set_password(pwd)
                 user.save()
-            elif user.seller_type != stype:
-                user.seller_type = stype
-                user.save(update_fields=["seller_type"])
-            users_by_role[role] = user
+            else:
+                updates = []
+                if user.role_slug != role:
+                    user.role_slug = role
+                    updates.append("role_slug")
+                if user.seller_type != stype:
+                    user.seller_type = stype
+                    updates.append("seller_type")
+                if updates:
+                    user.save(update_fields=updates)
+            users_by_role[alias_key] = user
 
         seller = users_by_role["seller"]
 

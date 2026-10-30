@@ -92,7 +92,7 @@ describe("Tier 20 — Eliminación completa de Concesionarios y Certificaciones 
 
   it("no muestra enlaces ni secciones de Concesionarios ni Certificaciones en portada, cabecera, pie ni páginas informativas", async () => {
     const homeView = renderApp("/");
-    expect(await screen.findByText(/10 unidades activas/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
 
     expect(screen.queryByText(/concesionarios/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/certificaci[oó]n/i)).not.toBeInTheDocument();

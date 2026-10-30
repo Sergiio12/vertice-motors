@@ -10,4 +10,5 @@ urlpatterns = [
     path("admin/config/discard/", views.AdminConfigDiscardDraftView.as_view(), name="admin-config-discard"),
     path("admin/config/rollback/<int:version_number>/", views.AdminConfigRollbackView.as_view(), name="admin-config-rollback"),
     path("admin/config/sections/<str:section_key>/", views.AdminConfigSectionDraftView.as_view(), name="admin-config-section"),
+    path("admin/status-ribbon/", views.AdminStatusRibbonView.as_view(), name="admin-status-ribbon"),
 ]

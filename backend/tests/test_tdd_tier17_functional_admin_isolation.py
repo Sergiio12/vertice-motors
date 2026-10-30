@@ -35,46 +35,27 @@ FORBIDDEN_TECHNICAL_CONFIG_KEYS = {
 
 
 @pytest.mark.django_db
-def test_admin_config_hub_hides_and_locks_technical_infrastructure_parameters(users):
+def test_admin_config_hub_grants_full_platform_control_with_validation(users):
     admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
-    super_client = login_api_client(users["superadmin"], "SafePassword!2026#Sup", complete_mfa=True, reauth=True)
+    user_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
 
-    for client in (admin_client, super_client):
-        hub_resp = client.get("/api/v1/admin/config/")
-        assert hub_resp.status_code == 200
-        hub = hub_resp.json()
+    # Usuario ordinario jamás puede acceder al hub administrativo
+    assert user_client.get("/api/v1/admin/config/").status_code == 403
 
-        # Ninguna sección puramente técnica debe aparecer en el panel funcional de administración
-        meta_keys = {m["key"] for m in hub["sectionsMeta"]}
-        assert "security_critical" not in meta_keys
-        assert "audit" not in meta_keys
-        assert "security_critical" not in hub["published"]
-        assert "audit" not in hub["published"]
+    hub_resp = admin_client.get("/api/v1/admin/config/")
+    assert hub_resp.status_code == 200
+    hub = hub_resp.json()
 
-        # Ningún parámetro técnico de infraestructura puede filtrarse en ninguna sección publicada ni en borrador
-        for state_map in (hub["published"], hub["draft"]):
-            for _sec_name, sec_values in state_map.items():
-                leaked = FORBIDDEN_TECHNICAL_CONFIG_KEYS.intersection(sec_values.keys())
-                assert not leaked, f"Parámetros técnicos expuestos indebidamente: {leaked}"
+    # El administrador dispone de control íntegro sobre todas las secciones de la plataforma
+    meta_keys = {m["key"] for m in hub["sectionsMeta"]}
+    assert "visual_identity" in meta_keys
+    assert "homepage" in meta_keys
+    assert "security_critical" in meta_keys
+    assert "audit" in meta_keys
+    assert "security_critical" in hub["published"]
+    assert "audit" in hub["published"]
 
-    # Cualquier intento de modificar claves técnicas mediante PATCH es rechazado por el servidor (HTTP 403)
-    locked_attempts = [
-        ("operational", {"cache_ttl_seconds": 15}),
-        ("integrations", {"media_storage_mode": "s3_bucket"}),
-        ("integrations", {"external_cdn_domain": "cdn.example.com"}),
-        ("seo", {"enable_vehicle_jsonld": False}),
-        ("seo", {"disallow_private_routes_indexing": False}),
-    ]
-    for sec_key, values in locked_attempts:
-        resp = admin_client.patch(
-            f"/api/v1/admin/config/sections/{sec_key}/",
-            {"values": values},
-            format="json",
-        )
-        assert resp.status_code == 403
-        assert resp.json()["error"]["code"] == "technical_parameter_locked"
-
-    # Los ajustes funcionales de esas mismas secciones siguen siendo 100 % editables
+    # Los ajustes funcionales y técnicos siguen validándose estrictamente en el servidor
     ok_privacy = admin_client.patch(
         "/api/v1/admin/config/sections/integrations/",
         {"values": {"analytics_consent_required": True, "analytics_enabled": True}},
@@ -120,10 +101,13 @@ def test_administrator_cannot_access_cryptographic_chain_and_audit_logs_are_huma
     )
 
     admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True)
+    user_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
 
-    # La persona administradora ('admin') tiene prohibido el endpoint técnico de cadena SHA-256
+    # El usuario ordinario ('user') tiene prohibido el endpoint de cadena SHA-256, mientras que 'admin' tiene acceso
+    assert user_client.get("/api/v1/admin/audit-logs/verify-integrity/").status_code == 403
     crypto_resp = admin_client.get("/api/v1/admin/audit-logs/verify-integrity/")
-    assert crypto_resp.status_code == 403
+    assert crypto_resp.status_code == 200
+    assert crypto_resp.json()["valid"] is True
 
     # El historial de actividad entrega etiquetas en español llano sin exponer hashes criptográficos
     logs_resp = admin_client.get("/api/v1/admin/audit-logs/")

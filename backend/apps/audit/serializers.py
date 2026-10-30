@@ -93,11 +93,8 @@ ACTION_LABELS_ES: dict[str, str] = {
 }
 
 ROLE_LABELS_ES: dict[str, str] = {
-    "superadmin": "Dirección general",
-    "admin": "Administración comercial",
-    "moderator": "Revisión de anuncios",
-    "seller": "Vendedor",
-    "buyer": "Comprador",
+    "admin": "Administrador",
+    "user": "Usuario",
     "visitor": "Visitante",
     "system": "Plataforma",
 }

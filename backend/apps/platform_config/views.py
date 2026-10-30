@@ -19,9 +19,6 @@ from apps.accounts.permissions import (
 from apps.audit.services import record_audit_event
 from apps.platform_config.defaults import (
     SECTION_METADATA,
-    TECHNICAL_INTERNAL_CONFIG_KEYS,
-    TECHNICAL_ONLY_SECTIONS,
-    strip_technical_config_for_admin,
 )
 from apps.platform_config.services import (
     build_public_payload,
@@ -92,8 +89,6 @@ class AdminConfigHubView(APIView):
 
         functional_order = 0
         for sec_key, meta in sorted(SECTION_METADATA.items(), key=lambda x: x[1]["order"]):
-            if sec_key in TECHNICAL_ONLY_SECTIONS:
-                continue
             req_perm = meta["permission"]
             if user.has_platform_perm(req_perm):
                 functional_order += 1
@@ -106,12 +101,8 @@ class AdminConfigHubView(APIView):
                         "requiresReauth": meta["requires_reauth"],
                     }
                 )
-                filtered_published[sec_key] = strip_technical_config_for_admin(
-                    sec_key, published.get(sec_key, {})
-                )
-                filtered_draft[sec_key] = strip_technical_config_for_admin(
-                    sec_key, draft.get(sec_key, {})
-                )
+                filtered_published[sec_key] = published.get(sec_key, {})
+                filtered_draft[sec_key] = draft.get(sec_key, {})
 
         versions = [
             {
@@ -176,37 +167,6 @@ class AdminConfigSectionDraftView(APIView):
                 {"error": {"code": "invalid_payload", "message": "Formato de configuración inválido."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        current_state = get_or_bootstrap_state()
-        current_sec = deep_merge_with_defaults(current_state.draft_config).get(section_key, {})
-        technical_keys = TECHNICAL_INTERNAL_CONFIG_KEYS.get(section_key, frozenset())
-        mutated_locked_keys = {
-            k for k in technical_keys.intersection(updates.keys()) if updates.get(k) != current_sec.get(k)
-        }
-        if mutated_locked_keys:
-            record_audit_event(
-                domain="security",
-                action="technical_config_edit_blocked",
-                summary=f"Intento bloqueado de modificar parámetros técnicos internos en '{section_key}'.",
-                actor=user,
-                request=request,
-                target_type="PlatformConfigSection",
-                target_id=section_key,
-                outcome="denied",
-            )
-            return Response(
-                {
-                    "error": {
-                        "code": "technical_parameter_locked",
-                        "message": (
-                            "Los parámetros técnicos de infraestructura los gestiona automáticamente "
-                            "el sistema y no son accesibles desde administración."
-                        ),
-                    }
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        updates = {k: v for k, v in updates.items() if k not in technical_keys}
 
         if meta["requires_reauth"] and not is_reauthenticated_recently(request):
             return Response(
@@ -395,26 +355,109 @@ class AdminConfigDiffView(APIView):
         allowed_sections = {
             sec_key
             for sec_key, meta in SECTION_METADATA.items()
-            if sec_key not in TECHNICAL_ONLY_SECTIONS and request.user.has_platform_perm(meta["permission"])
+            if request.user.has_platform_perm(meta["permission"])
         }
         raw_changes = compute_config_diff(source_a, source_b, allowed_sections=allowed_sections)
-        changes = []
-        for ch in raw_changes:
-            sec = ch.get("section", "")
-            fld = ch.get("field", "")
-            if fld in TECHNICAL_INTERNAL_CONFIG_KEYS.get(sec, frozenset()):
-                continue
-            changes.append(
-                {
-                    **ch,
-                    "section_title": SECTION_METADATA.get(sec, {}).get("title", sec),
-                }
-            )
+        changes = [
+            {
+                **ch,
+                "section_title": SECTION_METADATA.get(ch.get("section", ""), {}).get("title", ch.get("section", "")),
+            }
+            for ch in raw_changes
+        ]
         return Response(
             {
                 "from": from_spec,
                 "to": to_spec,
                 "totalChanges": len(changes),
                 "changes": changes,
+            }
+        )
+
+
+class AdminStatusRibbonView(APIView):
+    """Telemetría técnica y funcional exclusivamente informativa para la cinta superior de administración."""
+
+    permission_classes = [make_permission_class("config.view_admin")]
+
+    def get(self, request):
+        import platform
+        import time
+
+        import django
+        import rest_framework
+        from django.core.cache import cache
+        from django.db import connection
+        from django.db.models import Count
+
+        from apps.accounts.models import User, UserSession
+        from apps.audit.services import verify_audit_chain_integrity
+        from apps.catalog.models import ListingAbuseReport, VehicleListing
+
+        t0 = time.perf_counter()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        db_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        state = get_or_bootstrap_state()
+        published_cfg = deep_merge_with_defaults(state.published_config)
+        ops_cfg = published_cfg.get("operational", {})
+
+        status_map = dict(
+            VehicleListing.objects.values_list("status").annotate(total=Count("id"))
+        )
+        user_status_map = dict(
+            User.objects.values_list("account_status").annotate(total=Count("id"))
+        )
+        active_sessions = UserSession.objects.filter(
+            is_revoked=False,
+            expires_at__gt=django.utils.timezone.now(),
+        ).count()
+        open_reports = ListingAbuseReport.objects.filter(status="open").count()
+
+        # Cachear verificación pesada de cadena SHA-256 durante 30s para mantener respuesta instantánea (<5ms)
+        audit_summary = cache.get("vertice:admin_ribbon_audit:v1")
+        if not isinstance(audit_summary, dict):
+            audit_summary = verify_audit_chain_integrity()
+            cache.set("vertice:admin_ribbon_audit:v1", audit_summary, timeout=30)
+
+        read_only = bool(ops_cfg.get("read_only_marketplace", False))
+        maintenance = bool(ops_cfg.get("maintenance_banner_active", False))
+        if maintenance:
+            platform_mode = "Mantenimiento activo"
+        elif read_only:
+            platform_mode = "Modo solo lectura"
+        else:
+            platform_mode = "Operativa"
+
+        db_vendor = connection.vendor.upper()
+        return Response(
+            {
+                "technical": {
+                    "django_version": django.get_version(),
+                    "drf_version": getattr(rest_framework, "__version__", "3.x"),
+                    "python_version": platform.python_version(),
+                    "db_engine": db_vendor,
+                    "db_latency_ms": db_latency_ms,
+                    "cache_status": "Activa (RAM)",
+                    "crypto_channel": "ECDH P-256 · AES-256-GCM",
+                    "audit_chain_valid": bool(audit_summary.get("valid", True)),
+                    "audit_events_count": int(audit_summary.get("checked_count", 0)),
+                    "config_version": state.published_version,
+                    "has_unpublished_draft": state.has_unpublished_changes,
+                },
+                "functional": {
+                    "platform_mode": platform_mode,
+                    "read_only": read_only,
+                    "maintenance_active": maintenance,
+                    "published_listings": int(status_map.get("published", 0)),
+                    "draft_listings": int(status_map.get("draft", 0)),
+                    "pending_requests": int(status_map.get("pending_moderation", 0)),
+                    "active_users": int(user_status_map.get("active", 0)),
+                    "sanctioned_users": int(user_status_map.get("suspended", 0)),
+                    "active_sessions": active_sessions,
+                    "open_reports": open_reports,
+                },
             }
         )

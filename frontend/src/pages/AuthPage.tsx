@@ -29,9 +29,6 @@ export const AuthPage: React.FC = () => {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
-  const [accountKind, setAccountKind] = useState<"buyer" | "seller">("buyer");
-  const [sellerType, setSellerType] = useState<"private" | "professional">("private");
-  const [companyName, setCompanyName] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
 
   const formsCfg = config.sections.forms_workflows;
@@ -101,9 +98,6 @@ export const AuthPage: React.FC = () => {
           full_name: fullName,
           phone,
           city,
-          account_kind: accountKind,
-          seller_type: sellerType,
-          company_name: companyName,
           accept_terms: acceptTerms,
         },
       });
@@ -445,57 +439,6 @@ export const AuthPage: React.FC = () => {
                   />
                 </div>
               </div>
-
-              {formsCfg.allow_seller_self_registration && (
-                <div className="vm-field">
-                  <label htmlFor="reg-kind" className="vm-label">
-                    Finalidad principal de la cuenta
-                  </label>
-                  <select
-                    id="reg-kind"
-                    className="vm-select"
-                    value={accountKind}
-                    onChange={(e) => setAccountKind(e.target.value as "buyer" | "seller")}
-                  >
-                    <option value="buyer">Comprar y guardar favoritos</option>
-                    <option value="seller">Publicar y vender vehículos</option>
-                  </select>
-                </div>
-              )}
-
-              {accountKind === "seller" && (
-                <div style={{ display: "grid", gap: "12px" }}>
-                  <div className="vm-field">
-                    <label htmlFor="reg-seller-type" className="vm-label">
-                      Tipo de anunciante
-                    </label>
-                    <select
-                      id="reg-seller-type"
-                      className="vm-select"
-                      value={sellerType}
-                      onChange={(e) => setSellerType(e.target.value as "private" | "professional")}
-                    >
-                      <option value="private">Propietario particular</option>
-                      <option value="professional">Vendedor profesional / Empresa</option>
-                    </select>
-                  </div>
-                  {sellerType === "professional" && (
-                    <div className="vm-field">
-                      <label htmlFor="reg-company" className="vm-label">
-                        Nombre comercial o empresa
-                      </label>
-                      <input
-                        id="reg-company"
-                        type="text"
-                        required
-                        className="vm-input"
-                        value={companyName}
-                        onChange={(e) => setCompanyName(e.target.value)}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
 
               <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", fontSize: "0.875rem" }}>
                 <input

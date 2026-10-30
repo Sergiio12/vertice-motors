@@ -199,18 +199,10 @@ describe("TDD Tier 16 — Orden Móvil Semántico, Comprobador ZBE 100 % Backend
     );
 
     const h1 = await screen.findByRole("heading", { level: 1, name: /Porsche Taycan 4S Batería Performance Plus/i });
-    const specsH2 = screen.getByRole("heading", { level: 2, name: /Especificaciones técnicas/i });
+    const specsH2 = screen.getByRole("heading", { level: 2, name: /Descripción y especificaciones/i });
 
-    // El título y precio deben preceder a Especificaciones técnicas en el flujo DOM para móvil y lectores de pantalla
+    // El título y precio deben preceder a las secciones h2 en el flujo DOM para móvil y lectores de pantalla
     expect(h1.compareDocumentPosition(specsH2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    const zbeBtn = screen.getByRole("button", { name: /Comprobar ZBE y ahorro en mi ciudad/i });
-    fireEvent.click(zbeBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Acceso libre total en Madrid y parquímetro gratuito/i)).toBeInTheDocument();
-      expect(screen.getByText(/651\s*€\/año/i)).toBeInTheDocument();
-    });
 
     const axeRes = await axe.run(container, {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
@@ -289,8 +281,8 @@ describe("TDD Tier 16 — Orden Móvil Semántico, Comprobador ZBE 100 % Backend
       expect(mockedApiRequest).toHaveBeenCalledWith("/api/v1/seller/listings/export-csv/?enc_csv=1");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Nuevo anuncio/i }));
-    expect(await screen.findByLabelText(/^Puertas$/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Solicitar publicación/i }));
+    expect(await screen.findByLabelText(/Tipo de vehículo/i)).toBeInTheDocument();
     expect(screen.queryByText(/Puertas\s*\(puertas\)/i)).not.toBeInTheDocument();
 
     const axeRes = await axe.run(container, {

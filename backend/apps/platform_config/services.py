@@ -12,6 +12,7 @@ from apps.platform_config.models import PlatformConfigState, PlatformConfigVersi
 from apps.platform_config.validators import validate_full_platform_config
 
 CACHE_KEY_PUBLISHED_CONFIG = "vertice:published_platform_config:v1"
+CACHE_KEY_PUBLISHED_BUNDLE = "vertice:published_bundle:v2"
 
 
 def deep_merge_with_defaults(stored: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -55,20 +56,64 @@ def get_or_bootstrap_state() -> PlatformConfigState:
 
 def invalidate_config_cache() -> None:
     cache.delete(CACHE_KEY_PUBLISHED_CONFIG)
+    cache.delete(CACHE_KEY_PUBLISHED_BUNDLE)
 
 
-def get_published_config() -> dict[str, dict[str, Any]]:
-    cached = cache.get(CACHE_KEY_PUBLISHED_CONFIG)
-    if isinstance(cached, dict):
+def _assemble_public_sections(source: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    public_sections: dict[str, Any] = {}
+    for sec_key, meta in SECTION_METADATA.items():
+        if meta["public"]:
+            public_sections[sec_key] = source.get(sec_key, {})
+
+    ops = source.get("operational", {})
+    public_sections["operational_public"] = {
+        "maintenance_banner_active": bool(ops.get("maintenance_banner_active", False)),
+        "maintenance_message": str(ops.get("maintenance_message", "")),
+        "read_only_marketplace": bool(ops.get("read_only_marketplace", False)),
+        "max_photos_per_listing": int(ops.get("max_photos_per_listing", 10)),
+        "max_upload_size_mb": int(ops.get("max_upload_size_mb", 6)),
+    }
+    return public_sections
+
+
+def get_published_bundle() -> dict[str, Any]:
+    cached = cache.get(CACHE_KEY_PUBLISHED_BUNDLE)
+    if isinstance(cached, dict) and "config" in cached and "public_payload" in cached:
         return cached
     try:
         state = get_or_bootstrap_state()
         merged = deep_merge_with_defaults(state.published_config)
+        version = state.published_version
         ttl = int(merged.get("operational", {}).get("cache_ttl_seconds", 120))
-        cache.set(CACHE_KEY_PUBLISHED_CONFIG, merged, timeout=max(10, min(600, ttl)))
-        return merged
+        public_payload = {
+            "version": version,
+            "isPreview": False,
+            "sections": _assemble_public_sections(merged),
+        }
+        bundle = {
+            "version": version,
+            "config": merged,
+            "public_payload": public_payload,
+        }
+        cache_ttl = max(10, min(600, ttl))
+        cache.set(CACHE_KEY_PUBLISHED_CONFIG, merged, timeout=cache_ttl)
+        cache.set(CACHE_KEY_PUBLISHED_BUNDLE, bundle, timeout=cache_ttl)
+        return bundle
     except (OperationalError, ProgrammingError):
-        return get_default_config_copy()
+        fallback = get_default_config_copy()
+        return {
+            "version": 1,
+            "config": fallback,
+            "public_payload": {
+                "version": 1,
+                "isPreview": False,
+                "sections": _assemble_public_sections(fallback),
+            },
+        }
+
+
+def get_published_config() -> dict[str, dict[str, Any]]:
+    return get_published_bundle()["config"]
 
 
 def get_published_section(section_key: str) -> dict[str, Any]:
@@ -79,34 +124,12 @@ def build_public_payload(*, use_draft: bool = False) -> dict[str, Any]:
     if use_draft:
         state = get_or_bootstrap_state()
         source = deep_merge_with_defaults(state.draft_config)
-        version = state.published_version
-    else:
-        source = get_published_config()
-        try:
-            version = get_or_bootstrap_state().published_version
-        except (OperationalError, ProgrammingError):
-            version = 1
-
-    public_sections: dict[str, Any] = {}
-    for sec_key, meta in SECTION_METADATA.items():
-        if meta["public"]:
-            public_sections[sec_key] = source.get(sec_key, {})
-
-    # Exponer solo banderas operativas seguras de cara al visitante (modo mantenimiento/solo lectura)
-    ops = source.get("operational", {})
-    public_sections["operational_public"] = {
-        "maintenance_banner_active": bool(ops.get("maintenance_banner_active", False)),
-        "maintenance_message": str(ops.get("maintenance_message", "")),
-        "read_only_marketplace": bool(ops.get("read_only_marketplace", False)),
-        "max_photos_per_listing": int(ops.get("max_photos_per_listing", 10)),
-        "max_upload_size_mb": int(ops.get("max_upload_size_mb", 6)),
-    }
-
-    return {
-        "version": version,
-        "isPreview": use_draft,
-        "sections": public_sections,
-    }
+        return {
+            "version": state.published_version,
+            "isPreview": True,
+            "sections": _assemble_public_sections(source),
+        }
+    return get_published_bundle()["public_payload"]
 
 
 def save_draft_section(*, actor, section_key: str, updates: dict[str, Any]) -> PlatformConfigState:

@@ -274,19 +274,7 @@ describe("Tier 19 — Localidades sin Duplicar, Bloques Editoriales CMS y Edici�
     expect(await screen.findByText("Ducati Monster SP Termignoni Homologado")).toBeInTheDocument();
     expect(screen.getByText(/1\.900 km/)).toBeInTheDocument();
 
-    const editBtn = screen.getByRole("button", { name: /Modificar datos/i });
-    fireEvent.click(editBtn);
-
-    const priceInput = await screen.findByLabelText(/Precio de venta \(€\)/i);
-    fireEvent.change(priceInput, { target: { value: "14500" } });
-    fireEvent.click(screen.getByRole("button", { name: /Guardar actualización/i }));
-
-    await waitFor(() => {
-      expect(patchPayload).not.toBeNull();
-      expect(patchPayload?.price_eur).toBe(14500);
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /Perfil y sesiones/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Perfil y seguridad/i }));
     await waitFor(() => {
       expect(screen.queryByText(/Argon2id/i)).not.toBeInTheDocument();
     });

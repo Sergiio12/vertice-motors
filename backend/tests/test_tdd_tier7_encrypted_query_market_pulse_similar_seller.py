@@ -168,7 +168,7 @@ def test_encrypted_query_string_tunnel_and_handshake_rate_limit_and_moderation_n
 @pytest.mark.django_db
 def test_server_market_price_indicator_and_similar_vehicles_and_storefront_pulse():
     call_command("seed_vertice", "--with-demo-data")
-    seller = User.objects.filter(role_slug="seller").first()
+    seller = User.objects.filter(email="vendedor.demo@verticemotors.local").first()
     cat_cars = VehicleCategory.objects.get(slug="coches")
     brand_porsche = Brand.objects.get(slug="porsche")
 
@@ -231,8 +231,8 @@ def test_server_market_price_indicator_and_similar_vehicles_and_storefront_pulse
 @pytest.mark.django_db
 def test_authenticated_seller_dashboard_commercial_summary():
     call_command("seed_vertice", "--with-demo-data")
-    seller = User.objects.filter(role_slug="seller").first()
-    buyer = User.objects.filter(role_slug="buyer").first()
+    seller = User.objects.filter(email="vendedor.demo@verticemotors.local").first()
+    buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert seller is not None and buyer is not None
 
     seller_listing = VehicleListing.objects.filter(owner=seller, status="published").first()

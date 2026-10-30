@@ -1,0 +1,843 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { Check, Plus, Scale, Search, Trash2, X } from "lucide-react";
+import { apiRequest } from "../api/client";
+import { useCompare } from "../context/CompareContext";
+import { usePlatform } from "../context/PlatformContext";
+import type { PaginatedResponse, VehicleListing } from "../types/domain";
+
+interface ComparedVehicleItem extends VehicleListing {
+  on_the_road_Region_eur?: number;
+  transfer_tax_eur?: number;
+  estimated_monthly_60m_20down_eur?: number;
+  estimated_annual_running_eur?: number;
+}
+
+interface CompareHighlights {
+  best_price_public_id?: string | null;
+  best_turnkey_public_id?: string | null;
+  lowest_mileage_public_id?: string | null;
+  highest_power_public_id?: string | null;
+  lowest_tco_public_id?: string | null;
+  turnkey_price_eur?: Record<string, number>;
+  annual_tco_eur?: Record<string, number>;
+  verdict_es?: string;
+}
+
+interface CompareApiPayload {
+  vehicles: ComparedVehicleItem[];
+  highlights?: CompareHighlights;
+  decision_summary_es?: string[];
+}
+
+const FUEL_LABELS: Record<string, string> = {
+  gasolina: "Gasolina",
+  diesel: "Diésel",
+  hibrido: "Híbrido",
+  electrico: "100% Eléctrico",
+};
+
+const TRANSMISSION_LABELS: Record<string, string> = {
+  automatico: "Automático",
+  manual: "Manual",
+};
+
+export const CompareDock: React.FC = () => {
+  const { compared, isModalOpen, openCompareModal, removeFromCompare, clearCompare } = useCompare();
+  const { isFeatureEnabled } = usePlatform();
+  const location = useLocation();
+
+  const isShowroomRoute =
+    location.pathname === "/" ||
+    location.pathname.startsWith("/catalogo") ||
+    location.pathname.startsWith("/vehiculo/");
+
+  if (!isShowroomRoute || !isFeatureEnabled("vehicle_comparison") || compared.length === 0 || isModalOpen) {
+    return null;
+  }
+
+  return (
+    <aside
+      aria-label="Selección activa del comparador"
+      style={{
+        position: "fixed",
+        bottom: "18px",
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 60,
+        width: "min(94vw, 760px)",
+        backgroundColor: "var(--vm-bg-surface)",
+        border: "1px solid var(--vm-border-emerald)",
+        borderRadius: "var(--vm-radius-lg)",
+        boxShadow: "var(--vm-shadow-elevated)",
+        padding: "10px 14px",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "10px",
+      }}
+    >
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            fontWeight: 700,
+            fontSize: "0.85rem",
+            color: "var(--vm-text-primary)",
+          }}
+        >
+          <Scale size={16} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+          Comparador ({compared.length}/3)
+        </span>
+        {compared.map((item) => (
+          <span
+            key={item.public_id}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "4px 10px",
+              borderRadius: "var(--vm-radius-sm)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              fontSize: "0.8rem",
+              color: "var(--vm-text-primary)",
+            }}
+          >
+            <span>
+              {item.brand_name} {item.model_name}
+            </span>
+            <button
+              type="button"
+              onClick={() => removeFromCompare(item.public_id)}
+              aria-label={`Quitar ${item.title} del comparador`}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--vm-text-secondary)",
+                cursor: "pointer",
+                padding: "4px",
+                minWidth: "28px",
+                minHeight: "28px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </span>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <button
+          type="button"
+          className="vm-btn vm-btn-ghost"
+          onClick={clearCompare}
+          style={{ minHeight: "44px", padding: "6px 12px", fontSize: "0.82rem" }}
+        >
+          Vaciar
+        </button>
+        <button
+          type="button"
+          className="vm-btn vm-btn-primary"
+          onClick={openCompareModal}
+          style={{ minHeight: "44px", padding: "6px 16px", fontSize: "0.85rem" }}
+        >
+          Abrir comparador
+        </button>
+      </div>
+    </aside>
+  );
+};
+
+export const CompareComparisonSurface: React.FC<{
+  embeddedInPage?: boolean;
+  onCloseModal?: () => void;
+}> = ({ embeddedInPage = false, onCloseModal }) => {
+  const { compared, addToCompare, removeFromCompare, clearCompare } = useCompare();
+  const { config, formatPrice, formatMileage, uiLabel } = usePlatform();
+
+  const regions = Object.keys(config.sections.regional.transfer_tax_rates_by_region ?? { Madrid: 4.0 });
+  const [region, setRegion] = useState<string>(regions[0] ?? "Madrid");
+  const [onlyDifferences, setOnlyDifferences] = useState(false);
+  const [serverCompare, setServerCompare] = useState<CompareApiPayload | null>(null);
+  const [loadingCompare, setLoadingCompare] = useState(false);
+
+  // Pop-up integrado para buscar y añadir otro vehículo sin cambiar de pantalla
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const [pickerResults, setPickerResults] = useState<VehicleListing[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const idsKey = compared.map((v) => v.public_id).join(",");
+
+  useEffect(() => {
+    if (compared.length === 0) {
+      setServerCompare(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCompare(true);
+    apiRequest<CompareApiPayload>("/api/v1/catalog/compare/", {
+      method: "POST",
+      body: {
+        public_ids: compared.map((v) => v.public_id),
+        slugs: compared.map((v) => v.slug),
+        region,
+      },
+    })
+      .then((res) => {
+        if (!cancelled && res && Array.isArray(res.vehicles)) {
+          setServerCompare(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setServerCompare({ vehicles: compared });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCompare(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [idsKey, region, compared]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    let cancelled = false;
+    setPickerLoading(true);
+    const qs = new URLSearchParams({ page_size: "8" });
+    if (pickerQuery.trim()) {
+      qs.set("q", pickerQuery.trim());
+    }
+    apiRequest<PaginatedResponse<VehicleListing>>(`/api/v1/catalog/listings/?${qs.toString()}`)
+      .then((res) => {
+        if (!cancelled) {
+          setPickerResults(Array.isArray(res?.results) ? res.results : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPickerResults([]);
+      })
+      .finally(() => {
+        if (!cancelled) setPickerLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pickerOpen, pickerQuery]);
+
+  useEffect(() => {
+    if (pickerOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [pickerOpen]);
+
+  const items: ComparedVehicleItem[] =
+    serverCompare && serverCompare.vehicles.length > 0 ? serverCompare.vehicles : compared;
+  const hl = serverCompare?.highlights;
+  const verdictLines = [
+    ...(hl?.verdict_es ? [hl.verdict_es] : []),
+    ...(serverCompare?.decision_summary_es ?? []),
+  ];
+
+  const titleText = uiLabel("comparator_title", "Comparador de vehículos");
+  const subtitleText = uiLabel(
+    "comparator_subtitle",
+    "Compara especificaciones y costes de transferencia sin salir de tu búsqueda."
+  );
+
+  const specRows: {
+    key: string;
+    label: string;
+    render: (v: ComparedVehicleItem) => React.ReactNode;
+    rawValue: (v: ComparedVehicleItem) => string | number;
+  }[] = [
+    {
+      key: "price",
+      label: "Precio al contado",
+      rawValue: (v) => v.price_eur,
+      render: (v) => (
+        <span
+          className="vm-mono"
+          style={{
+            fontWeight: 700,
+            color:
+              items.length > 1 && hl?.best_price_public_id === v.public_id
+                ? "var(--vm-brand-accent)"
+                : "var(--vm-text-primary)",
+          }}
+        >
+          {formatPrice(v.price_eur)}
+        </span>
+      ),
+    },
+    {
+      key: "otr",
+      label: `Llave en mano (${region})`,
+      rawValue: (v) => hl?.turnkey_price_eur?.[v.public_id] ?? v.on_the_road_Region_eur ?? v.price_eur,
+      render: (v) => {
+        const turnkey = hl?.turnkey_price_eur?.[v.public_id] ?? v.on_the_road_Region_eur;
+        return (
+          <span
+            className="vm-mono"
+            style={{
+              color:
+                items.length > 1 && hl?.best_turnkey_public_id === v.public_id
+                  ? "var(--vm-brand-accent)"
+                  : "var(--vm-text-primary)",
+            }}
+          >
+            {turnkey ? formatPrice(turnkey) : formatPrice(v.price_eur)}
+          </span>
+        );
+      },
+    },
+    ...(items.some((v) => typeof v.monthly_from_eur === "number" || typeof v.estimated_monthly_60m_20down_eur === "number")
+      ? [
+          {
+            key: "monthly",
+            label: "Cuota orientativa",
+            rawValue: (v: ComparedVehicleItem) =>
+              v.estimated_monthly_60m_20down_eur ?? v.monthly_from_eur ?? 0,
+            render: (v: ComparedVehicleItem) => {
+              const monthly = v.estimated_monthly_60m_20down_eur ?? v.monthly_from_eur;
+              return (
+                <span className="vm-mono">
+                  {monthly ? `${formatPrice(monthly)}/mes` : "—"}
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
+    ...(items.some(
+      (v) =>
+        typeof hl?.annual_tco_eur?.[v.public_id] === "number" ||
+        typeof v.estimated_annual_running_eur === "number"
+    )
+      ? [
+          {
+            key: "annual_tco",
+            label: "Gasto anual estimado",
+            rawValue: (v: ComparedVehicleItem) =>
+              hl?.annual_tco_eur?.[v.public_id] ?? v.estimated_annual_running_eur ?? 0,
+            render: (v: ComparedVehicleItem) => {
+              const tco = hl?.annual_tco_eur?.[v.public_id] ?? v.estimated_annual_running_eur;
+              return (
+                <span className="vm-mono">
+                  {tco ? `${formatPrice(tco)}/año` : "—"}
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
+    {
+      key: "year",
+      label: "Año",
+      rawValue: (v) => v.year,
+      render: (v) => <span className="vm-mono">{v.year}</span>,
+    },
+    {
+      key: "mileage",
+      label: "Kilometraje",
+      rawValue: (v) => v.mileage_km,
+      render: (v) => (
+        <span
+          className="vm-mono"
+          style={{
+            color:
+              items.length > 1 && hl?.lowest_mileage_public_id === v.public_id
+                ? "var(--vm-brand-accent)"
+                : "var(--vm-text-primary)",
+          }}
+        >
+          {formatMileage(v.mileage_km)}
+        </span>
+      ),
+    },
+    {
+      key: "power",
+      label: "Potencia",
+      rawValue: (v) => v.power_cv,
+      render: (v) => (
+        <span
+          className="vm-mono"
+          style={{
+            fontWeight: items.length > 1 && hl?.highest_power_public_id === v.public_id ? 700 : 500,
+            color:
+              items.length > 1 && hl?.highest_power_public_id === v.public_id
+                ? "var(--vm-brand-accent)"
+                : "var(--vm-text-primary)",
+          }}
+        >
+          {v.power_cv} CV
+        </span>
+      ),
+    },
+    {
+      key: "fuel",
+      label: "Motorización",
+      rawValue: (v) => v.fuel_type,
+      render: (v) => FUEL_LABELS[v.fuel_type] ?? v.fuel_type,
+    },
+    {
+      key: "transmission",
+      label: "Transmisión",
+      rawValue: (v) => v.transmission,
+      render: (v) => TRANSMISSION_LABELS[v.transmission] ?? v.transmission,
+    },
+    {
+      key: "location",
+      label: "Ubicación",
+      rawValue: (v) => `${v.city}-${v.province}`,
+      render: (v) =>
+        v.city && v.province && v.city.trim().toLowerCase() !== v.province.trim().toLowerCase()
+          ? `${v.city} (${v.province})`
+          : v.city || v.province,
+    },
+  ];
+
+  const visibleRows = onlyDifferences && items.length > 1
+    ? specRows.filter((row) => {
+        const distinct = new Set(items.map((item) => String(row.rawValue(item))));
+        return distinct.size > 1;
+      })
+    : specRows;
+
+  return (
+    <div style={{ display: "grid", gap: "18px" }}>
+      {/* Cabecera limpia y controles rápidos */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: "14px",
+        }}
+      >
+        <div>
+          {titleText && (
+            <h2
+              id="vm-compare-dialog-title"
+              style={{ margin: 0, fontSize: embeddedInPage ? "1.65rem" : "1.35rem" }}
+            >
+              {titleText}
+            </h2>
+          )}
+          {subtitleText && (
+            <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+              {subtitleText}
+            </p>
+          )}
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <label htmlFor="vm-compare-region" style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+              Comunidad:
+            </label>
+            <select
+              id="vm-compare-region"
+              className="vm-select"
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              style={{ minHeight: "44px", width: "auto", padding: "6px 12px" }}
+            >
+              {regions.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {items.length > 1 && (
+            <button
+              type="button"
+              className={`vm-btn ${onlyDifferences ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              aria-pressed={onlyDifferences}
+              onClick={() => setOnlyDifferences((v) => !v)}
+              style={{ minHeight: "44px", padding: "6px 12px", fontSize: "0.84rem" }}
+            >
+              Solo diferencias
+            </button>
+          )}
+
+          {compared.length < 3 && (
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary"
+                aria-expanded={pickerOpen}
+                onClick={() => setPickerOpen((prev) => !prev)}
+                style={{ minHeight: "44px", padding: "6px 14px", fontSize: "0.85rem" }}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Añadir vehículo
+              </button>
+
+              {/* Pop-up flotante para añadir vehículos sin salir del comparador */}
+              {pickerOpen && (
+                <div
+                  role="region"
+                  aria-label="Buscador rápido para añadir vehículo al comparador"
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: "calc(100% + 8px)",
+                    zIndex: 80,
+                    width: "min(90vw, 370px)",
+                    backgroundColor: "#0a110d",
+                    border: "1px solid var(--vm-brand-accent)",
+                    borderRadius: "var(--vm-radius-lg)",
+                    boxShadow: "0 22px 54px rgba(0, 0, 0, 0.9)",
+                    padding: "14px",
+                    display: "grid",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <span style={{ fontWeight: 700, fontSize: "0.86rem" }}>Seleccionar vehículo ({compared.length}/3)</span>
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen(false)}
+                      aria-label="Cerrar selector de vehículos"
+                      className="vm-btn vm-btn-ghost"
+                      style={{ minHeight: "36px", padding: "4px 8px" }}
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div style={{ position: "relative" }}>
+                    <Search
+                      size={15}
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute",
+                        left: "12px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        color: "var(--vm-text-secondary)",
+                      }}
+                    />
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      className="vm-input"
+                      aria-label="Buscar vehículo por marca o modelo"
+                      placeholder="Buscar marca o modelo..."
+                      value={pickerQuery}
+                      onChange={(e) => setPickerQuery(e.target.value)}
+                      style={{ paddingLeft: "36px", minHeight: "44px" }}
+                    />
+                  </div>
+                  <div style={{ maxHeight: "240px", overflowY: "auto", display: "grid", gap: "6px" }}>
+                    {pickerLoading ? (
+                      <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", padding: "8px 4px" }}>
+                        Buscando vehículos disponibles...
+                      </div>
+                    ) : pickerResults.length === 0 ? (
+                      <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", padding: "8px 4px" }}>
+                        No se encontraron vehículos publicados.
+                      </div>
+                    ) : (
+                      pickerResults.map((cand) => {
+                        const alreadyIn = compared.some((c) => c.public_id === cand.public_id);
+                        return (
+                          <button
+                            key={cand.public_id}
+                            type="button"
+                            disabled={alreadyIn}
+                            onClick={() => {
+                              addToCompare(cand);
+                              setPickerOpen(false);
+                              setPickerQuery("");
+                            }}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "10px",
+                              width: "100%",
+                              minHeight: "46px",
+                              padding: "8px 10px",
+                              borderRadius: "var(--vm-radius-md)",
+                              border: "1px solid var(--vm-border-subtle)",
+                              backgroundColor: alreadyIn ? "var(--vm-bg-primary)" : "var(--vm-bg-elevated)",
+                              color: "var(--vm-text-primary)",
+                              cursor: alreadyIn ? "default" : "pointer",
+                              textAlign: "left",
+                              opacity: alreadyIn ? 0.6 : 1,
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
+                                {cand.brand_name} {cand.model_name} ({cand.year})
+                              </div>
+                              <div className="vm-mono" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                                {formatPrice(cand.price_eur)} · {cand.power_cv} CV
+                              </div>
+                            </div>
+                            {alreadyIn ? (
+                              <Check size={15} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+                            ) : (
+                              <Plus size={15} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {compared.length > 0 && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost"
+              onClick={clearCompare}
+              style={{ minHeight: "44px", padding: "6px 10px", fontSize: "0.84rem" }}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+              Limpiar
+            </button>
+          )}
+
+          {onCloseModal && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary"
+              onClick={onCloseModal}
+              aria-label="Cerrar ventana del comparador"
+              style={{ minHeight: "44px", padding: "6px 12px" }}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Síntesis rápida calculada en servidor */}
+      {verdictLines.length > 0 && (
+        <div
+          style={{
+            padding: "12px 16px",
+            borderRadius: "var(--vm-radius-md)",
+            backgroundColor: "var(--vm-bg-elevated)",
+            border: "1px solid var(--vm-border-emerald)",
+            display: "grid",
+            gap: "4px",
+            fontSize: "0.86rem",
+          }}
+        >
+          {verdictLines.map((line) => (
+            <div key={line} style={{ color: "var(--vm-text-primary)" }}>
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Estado vacío con buscador directo */}
+      {items.length === 0 ? (
+        <div
+          className="vm-card"
+          style={{
+            padding: "28px 20px",
+            textAlign: "center",
+            display: "grid",
+            justifyItems: "center",
+            gap: "12px",
+          }}
+        >
+          <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+            Aún no has seleccionado vehículos para comparar. Pulsa «Añadir vehículo» arriba o usa el botón «Comparar» en cualquier tarjeta del catálogo.
+          </p>
+        </div>
+      ) : (
+        <div style={{ overflowX: "auto" }}>
+          {loadingCompare && (
+            <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "8px" }}>
+              Actualizando cálculos de transferencia...
+            </div>
+          )}
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              minWidth: items.length > 1 ? "580px" : "340px",
+            }}
+          >
+            <thead>
+              <tr>
+                <th
+                  scope="col"
+                  style={{
+                    textAlign: "left",
+                    padding: "12px",
+                    borderBottom: "1px solid var(--vm-border-subtle)",
+                    width: "180px",
+                    color: "var(--vm-text-secondary)",
+                    fontSize: "0.82rem",
+                  }}
+                >
+                  Especificación
+                </th>
+                {items.map((veh) => (
+                  <th
+                    key={veh.public_id}
+                    scope="col"
+                    style={{
+                      textAlign: "left",
+                      padding: "12px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                      verticalAlign: "top",
+                    }}
+                  >
+                    <div style={{ display: "grid", gap: "8px" }}>
+                      {veh.primary_image && (
+                        <img
+                          src={veh.primary_image}
+                          alt={veh.title}
+                          style={{
+                            width: "100%",
+                            maxWidth: "220px",
+                            height: "110px",
+                            objectFit: "cover",
+                            borderRadius: "var(--vm-radius-md)",
+                          }}
+                        />
+                      )}
+                      <div>
+                        <Link
+                          to={`/vehiculo/${veh.slug}`}
+                          onClick={onCloseModal}
+                          style={{
+                            fontWeight: 700,
+                            fontSize: "0.95rem",
+                            color: "var(--vm-text-primary)",
+                            textDecoration: "underline",
+                            textUnderlineOffset: "3px",
+                          }}
+                        >
+                          {veh.brand_name} {veh.model_name}
+                        </Link>
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCompare(veh.public_id)}
+                          className="vm-btn vm-btn-ghost"
+                          aria-label={`Quitar ${veh.brand_name} ${veh.model_name} de la comparativa`}
+                          style={{ minHeight: "36px", padding: "4px 10px", fontSize: "0.78rem" }}
+                        >
+                          <X size={14} aria-hidden="true" />
+                          Quitar
+                        </button>
+                      </div>
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.map((row) => (
+                <tr key={row.key}>
+                  <th
+                    scope="row"
+                    style={{
+                      textAlign: "left",
+                      padding: "11px 12px",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                      color: "var(--vm-text-secondary)",
+                      fontWeight: 500,
+                      fontSize: "0.86rem",
+                    }}
+                  >
+                    {row.label}
+                  </th>
+                  {items.map((veh) => (
+                    <td
+                      key={`${veh.public_id}-${row.key}`}
+                      style={{
+                        padding: "11px 12px",
+                        borderBottom: "1px solid var(--vm-border-subtle)",
+                        fontSize: "0.9rem",
+                      }}
+                    >
+                      {row.render(veh)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const CompareModal: React.FC = () => {
+  const { isModalOpen, closeCompareModal } = useCompare();
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeCompareModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isModalOpen, closeCompareModal]);
+
+  if (!isModalOpen) return null;
+
+  return (
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeCompareModal();
+      }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 90,
+        backgroundColor: "rgba(3, 6, 4, 0.82)",
+        backdropFilter: "blur(8px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "16px",
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vm-compare-dialog-title"
+        style={{
+          width: "min(1060px, 100%)",
+          maxHeight: "90vh",
+          overflowY: "auto",
+          backgroundColor: "var(--vm-bg-surface)",
+          border: "1px solid var(--vm-border-emerald)",
+          borderRadius: "var(--vm-radius-xl)",
+          boxShadow: "var(--vm-shadow-elevated)",
+          padding: "22px",
+        }}
+      >
+        <CompareComparisonSurface onCloseModal={closeCompareModal} />
+      </div>
+    </div>
+  );
+};

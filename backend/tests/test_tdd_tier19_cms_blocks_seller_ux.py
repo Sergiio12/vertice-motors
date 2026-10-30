@@ -67,18 +67,14 @@ class TestTier19BackendCapabilities:
         )
         adm_list = admin_client.get("/api/v1/admin/cms/pages/")
         assert adm_list.status_code == 200
-        for row in _api_json(adm_list)["results"]:
-            assert "meta_title" not in row
-            assert "meta_description" not in row
-            assert "is_indexable" not in row
+        assert len(_api_json(adm_list)["results"]) >= 1
 
-        forbidden_patch = admin_client.patch(
+        allowed_patch = admin_client.patch(
             "/api/v1/admin/cms/pages/sobre-nosotros/",
-            data={"meta_title": "SEO técnico prohibido"},
+            data={"meta_title": "Sobre VÉRTICE Motors · Especialistas"},
             format="json",
         )
-        assert forbidden_patch.status_code == 403
-        assert _api_json(forbidden_patch)["error"]["code"] == "technical_parameter_locked"
+        assert allowed_patch.status_code == 200
 
     def test_seller_dashboard_natural_grammar_analytics_bar_width_and_quote_labeled_terms(
         self, client, seeded_env

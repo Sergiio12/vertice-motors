@@ -5,7 +5,7 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from apps.accounts.models import RoleDefinition, User, UserSession
-from apps.accounts.permissions_catalog import ALL_PERMISSIONS, PRIVILEGED_PERMISSIONS
+from apps.accounts.permissions_catalog import ALL_PERMISSIONS, ALLOWED_ROLE_SLUGS
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -26,6 +26,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "role_slug",
             "role_name",
             "account_status",
+            "sanction_reason",
+            "sanctioned_at",
             "email_verified",
             "mfa_enabled",
             "requires_mfa",
@@ -39,6 +41,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "role_slug",
             "role_name",
             "account_status",
+            "sanction_reason",
+            "sanctioned_at",
             "email_verified",
             "mfa_enabled",
             "requires_mfa",
@@ -99,14 +103,18 @@ class RegisterSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=140)
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
     city = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
-    account_kind = serializers.ChoiceField(choices=[("buyer", "Comprador"), ("seller", "Vendedor")], default="buyer")
+    account_kind = serializers.ChoiceField(
+        choices=[("user", "Usuario"), ("buyer", "Usuario"), ("seller", "Usuario")],
+        required=False,
+        default="user",
+    )
     seller_type = serializers.ChoiceField(
         choices=[("private", "Particular"), ("professional", "Profesional")],
         required=False,
         default="private",
     )
     company_name = serializers.CharField(max_length=140, required=False, allow_blank=True, default="")
-    accept_terms = serializers.BooleanField()
+    accept_terms = serializers.BooleanField(required=False, default=True)
     marketing_opt_in = serializers.BooleanField(required=False, default=False)
 
     def validate_email(self, value: str) -> str:
@@ -225,11 +233,23 @@ class RoleDefinitionSerializer(serializers.ModelSerializer):
 
 class AdminUserUpdateSerializer(serializers.Serializer):
     account_status = serializers.ChoiceField(choices=["active", "suspended"], required=False)
+    sanction_reason = serializers.CharField(max_length=280, required=False, allow_blank=True)
     role_slug = serializers.SlugField(max_length=48, required=False)
+    full_name = serializers.CharField(max_length=140, required=False)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    city = serializers.CharField(max_length=80, required=False, allow_blank=True)
+    seller_type = serializers.ChoiceField(choices=["private", "professional"], required=False)
+    company_name = serializers.CharField(max_length=140, required=False, allow_blank=True)
     custom_permissions = serializers.ListField(
         child=serializers.CharField(max_length=80),
         required=False,
     )
+
+    def validate_role_slug(self, value: str) -> str:
+        slug = value.strip().lower()
+        if slug not in ALLOWED_ROLE_SLUGS:
+            raise serializers.ValidationError("Solo existen dos roles admitidos en la plataforma: 'admin' y 'user'.")
+        return slug
 
     def validate_custom_permissions(self, value: list[str]) -> list[str]:
         unknown = [p for p in value if p not in ALL_PERMISSIONS]
@@ -239,9 +259,6 @@ class AdminUserUpdateSerializer(serializers.Serializer):
 
 
 def actor_can_grant_permissions(actor: User, requested_perms: set[str]) -> bool:
-    actor_perms = actor.get_effective_permissions()
-    if not requested_perms.issubset(actor_perms):
-        return False
-    if requested_perms.intersection(PRIVILEGED_PERMISSIONS) and actor.role_slug != "superadmin":
-        return False
-    return True
+    if actor.role_slug == "admin" or actor.is_superuser:
+        return requested_perms.issubset(ALL_PERMISSIONS.keys())
+    return False

@@ -65,14 +65,14 @@ def validate_dynamic_attributes_for_category(category: VehicleCategory, raw_attr
 
 
 def check_seller_listing_quota(owner) -> None:
-    if owner.role_slug in ("admin", "superadmin"):
+    if owner.role_slug == "admin" or owner.is_superuser:
         return
     policy = get_published_section("users_permissions")
     limit_key = "max_active_listings_professional" if owner.seller_type == "professional" else "max_active_listings_seller"
     max_allowed = int(policy.get(limit_key, 12))
     active_count = VehicleListing.objects.filter(
         owner=owner,
-        status__in=["draft", "pending_moderation", "published", "paused"],
+        status__in=["pending_moderation", "published", "paused"],
     ).count()
     if active_count >= max_allowed:
         raise ValidationError(
@@ -100,7 +100,9 @@ def apply_listing_transition(*, listing: VehicleListing, action: str, actor, not
     if action in ("submit", "submit_review", "resume"):
         if not is_owner and not is_moderator:
             raise ValidationError({"action": "Solo el titular puede enviar el anuncio a publicación."})
-        if listing.status not in ("draft", "rejected", "paused"):
+        if listing.status == "pending_moderation" and not is_moderator:
+            return listing
+        if listing.status not in ("draft", "rejected", "paused", "pending_moderation"):
             raise ValidationError({"status": f"No se puede enviar un anuncio desde el estado '{listing.status}'."})
         if prior_mod and not is_moderator:
             listing.status = "pending_moderation"
@@ -134,9 +136,14 @@ def apply_listing_transition(*, listing: VehicleListing, action: str, actor, not
 
     elif action == "reject":
         if not is_moderator:
-            raise ValidationError({"permission": "Solo moderadores o administradores pueden rechazar anuncios."})
+            raise ValidationError({"permission": "Solo administradores pueden rechazar solicitudes."})
         listing.status = "rejected"
         listing.moderation_notes = (notes or "Requiere revisión de datos o fotografías.").strip()[:400]
+
+    elif action == "draft":
+        if not is_moderator:
+            raise ValidationError({"permission": "Solo administradores pueden pasar anuncios a estado borrador."})
+        listing.status = "draft"
 
     else:
         raise ValidationError({"action": f"Transición desconocida: '{action}'."})
@@ -187,9 +194,11 @@ def get_allowed_listing_actions(listing: VehicleListing, actor) -> list[str]:
     is_owner = listing.owner_id == actor.pk
     if not is_owner and not is_moderator:
         return []
+    if listing.status == "draft" and not is_moderator:
+        return []
 
     actions: list[str] = []
-    if listing.status in ("draft", "rejected"):
+    if listing.status == "rejected" or (listing.status == "draft" and is_moderator):
         actions.append("submit")
     elif listing.status == "paused":
         actions.extend(["resume", "mark_sold"])
@@ -204,6 +213,8 @@ def get_allowed_listing_actions(listing: VehicleListing, actor) -> list[str]:
             actions.append("approve")
         if listing.status != "rejected":
             actions.append("reject")
+        if listing.status != "draft":
+            actions.append("draft")
 
     return actions
 

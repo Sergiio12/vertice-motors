@@ -60,24 +60,39 @@ def _user_favorited_ids(request) -> set[int]:
     return set()
 
 
+CATALOG_METADATA_CACHE_KEY = "vertice:catalog_metadata:v2"
+
+
+def invalidate_catalog_metadata_cache() -> None:
+    from django.core.cache import cache
+
+    cache.delete(CATALOG_METADATA_CACHE_KEY)
+
+
 class CatalogMetadataView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        from django.core.cache import cache
+
+        cached = cache.get(CATALOG_METADATA_CACHE_KEY)
+        if isinstance(cached, dict):
+            return Response(cached)
+
         categories = VehicleCategory.objects.filter(is_active=True)
         brands = Brand.objects.filter(is_active=True).prefetch_related("categories")
         models_qs = VehicleModel.objects.filter(is_active=True).select_related("brand", "category")
         attrs = DynamicAttributeDefinition.objects.filter(is_active=True, category__is_active=True).select_related(
             "category"
         )
-        return Response(
-            {
-                "categories": VehicleCategorySerializer(categories, many=True).data,
-                "brands": BrandSerializer(brands, many=True).data,
-                "models": VehicleModelSerializer(models_qs, many=True).data,
-                "dynamicAttributes": DynamicAttributeDefinitionSerializer(attrs, many=True).data,
-            }
-        )
+        payload = {
+            "categories": VehicleCategorySerializer(categories, many=True).data,
+            "brands": BrandSerializer(brands, many=True).data,
+            "models": VehicleModelSerializer(models_qs, many=True).data,
+            "dynamicAttributes": DynamicAttributeDefinitionSerializer(attrs, many=True).data,
+        }
+        cache.set(CATALOG_METADATA_CACHE_KEY, payload, timeout=300)
+        return Response(payload)
 
 
 class PublicListingCollectionView(APIView):
@@ -326,15 +341,16 @@ class PublicListingDetailView(APIView):
             ),
             slug=slug,
         )
-        is_owner = bool(request.user and request.user.is_authenticated and request.user.pk == listing.owner_id)
-        is_mod = bool(
+        is_admin = bool(
             request.user
             and request.user.is_authenticated
             and request.user.has_platform_perm("moderation.review_listings")
         )
+        cat_cfg = get_published_section("catalog_schema")
+        visible_statuses = ("published", "sold") if cat_cfg.get("show_sold_in_catalog", True) else ("published",)
 
-        # Control estricto de visibilidad según estado y titularidad
-        if listing.status not in ("published", "sold") and not (is_owner or is_mod):
+        # Ningún usuario ordinario ni visitante puede consultar borradores ni anuncios no publicados
+        if not is_admin and listing.status not in visible_statuses:
             return Response(
                 {"error": {"code": "not_found", "message": "El vehículo solicitado no está disponible públicamente."}},
                 status=status.HTTP_404_NOT_FOUND,
@@ -351,12 +367,15 @@ class SellerListingListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = (
-            VehicleListing.objects.filter(owner=request.user)
-            .select_related("category", "brand", "owner")
-            .prefetch_related("images")
-            .order_by("-updated_at")
-        )
+        is_admin = request.user.has_platform_perm("moderation.review_listings")
+        base_qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images")
+        if is_admin and str(request.query_params.get("scope", "")).strip() == "all":
+            qs = base_qs.order_by("-updated_at")[:150]
+        elif is_admin:
+            qs = base_qs.filter(owner=request.user).order_by("-updated_at")
+        else:
+            qs = base_qs.filter(owner=request.user).exclude(status="draft").order_by("-updated_at")
+
         return Response(
             {
                 "results": VehicleListingDetailSerializer(
@@ -373,20 +392,21 @@ class SellerListingListCreateView(APIView):
                 {
                     "error": {
                         "code": "seller_permission_required",
-                        "message": "Su cuenta debe tener perfil de vendedor autorizado para publicar anuncios.",
+                        "message": "Su cuenta no dispone de permisos para enviar solicitudes de publicación.",
                     }
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        is_admin = request.user.has_platform_perm("moderation.review_listings")
         mods = get_published_section("modules_features")
         ops = get_published_section("operational")
-        if not mods.get("user_listing_publication", True) or ops.get("read_only_marketplace", False):
+        if not is_admin and (not mods.get("user_listing_publication", True) or ops.get("read_only_marketplace", False)):
             return Response(
                 {
                     "error": {
                         "code": "publication_disabled",
-                        "message": "La creación de nuevos anuncios está temporalmente deshabilitada por configuración.",
+                        "message": "La recepción de solicitudes de publicación está temporalmente deshabilitada.",
                     }
                 },
                 status=status.HTTP_403_FORBIDDEN,
@@ -397,6 +417,23 @@ class SellerListingListCreateView(APIView):
         ser = VehicleListingWriteSerializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
         v = ser.validated_data
+
+        if is_admin:
+            requested_status = str(request.data.get("status", "published")).strip()
+            target_status = (
+                requested_status
+                if requested_status in ("draft", "published", "pending_moderation", "paused")
+                else "published"
+            )
+            published_ts = timezone.now() if target_status == "published" else None
+            is_featured = bool(request.data.get("is_featured", False))
+            cover_url = str(request.data.get("cover_image_url", "") or "").strip()[:280]
+        else:
+            # Todo envío de un usuario ordinario se registra como solicitud pendiente de revisión administrativa
+            target_status = "pending_moderation"
+            published_ts = None
+            is_featured = False
+            cover_url = ""
 
         with transaction.atomic():
             listing = VehicleListing.objects.create(
@@ -417,12 +454,15 @@ class SellerListingListCreateView(APIView):
                 description=v["description"],
                 commercial_tags=v["commercial_tags"],
                 dynamic_attributes=v["dynamic_attributes"],
-                status="draft",
+                cover_image_url=cover_url,
+                is_featured=is_featured,
+                status=target_status,
+                published_at=published_ts,
             )
             record_audit_event(
                 domain="catalog",
                 action="listing_created",
-                summary=f"Anuncio borrador '{listing.title}' creado.",
+                summary=f"Vehículo '{listing.title}' registrado en estado '{target_status}'.",
                 actor=request.user,
                 request=request,
                 target_type="VehicleListing",
@@ -438,10 +478,12 @@ class SellerListingListCreateView(APIView):
 class SellerListingDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def _get_authorized_listing(self, request, public_id: str) -> VehicleListing | None:
+    def _get_authorized_listing(self, request, public_id: str) -> tuple[VehicleListing | None, str | None]:
         listing = get_object_or_404(VehicleListing, public_id=public_id)
         is_owner = listing.owner_id == request.user.pk
         is_mod = request.user.has_platform_perm("moderation.review_listings")
+        if listing.status == "draft" and not is_mod:
+            return None, "draft_hidden"
         if not is_owner and not is_mod:
             record_audit_event(
                 domain="security",
@@ -453,11 +495,16 @@ class SellerListingDetailView(APIView):
                 target_id=str(listing.public_id),
                 outcome="denied",
             )
-            return None
-        return listing
+            return None, "forbidden"
+        return listing, None
 
     def patch(self, request, public_id: str):
-        listing = self._get_authorized_listing(request, public_id)
+        listing, err_reason = self._get_authorized_listing(request, public_id)
+        if err_reason == "draft_hidden":
+            return Response(
+                {"error": {"code": "not_found", "message": "El vehículo solicitado no existe."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         if listing is None:
             return Response(
                 {"error": {"code": "forbidden_not_owner", "message": "No puede modificar anuncios de otros usuarios."}},
@@ -514,15 +561,25 @@ class SellerListingDetailView(APIView):
         listing.commercial_tags = v["commercial_tags"]
         listing.dynamic_attributes = v["dynamic_attributes"]
 
-        # Si cambian campos editoriales en un anuncio publicado con moderación previa activa, vuelve a revisión
-        mods = get_published_section("modules_features")
-        if (
-            editorial_changed
-            and listing.status == "published"
-            and mods.get("prior_moderation", True)
-            and not request.user.has_platform_perm("moderation.review_listings")
-        ):
-            listing.status = "pending_moderation"
+        is_admin = request.user.has_platform_perm("moderation.review_listings")
+        if is_admin:
+            if "status" in request.data:
+                req_status = str(request.data["status"]).strip()
+                if req_status in ("draft", "pending_moderation", "published", "paused", "sold", "rejected", "withdrawn"):
+                    listing.status = req_status
+                    if req_status == "published" and not listing.published_at:
+                        listing.published_at = timezone.now()
+            if "is_featured" in request.data:
+                listing.is_featured = bool(request.data["is_featured"])
+            if "cover_image_url" in request.data:
+                listing.cover_image_url = str(request.data["cover_image_url"] or "").strip()[:280]
+            if "moderation_notes" in request.data:
+                listing.moderation_notes = str(request.data["moderation_notes"] or "").strip()[:400]
+        else:
+            # Si un usuario ordinario modifica campos editoriales o reenvía un anuncio rechazado, pasa a revisión del administrador
+            mods = get_published_section("modules_features")
+            if mods.get("prior_moderation", True) and (editorial_changed or listing.status == "rejected"):
+                listing.status = "pending_moderation"
 
         with transaction.atomic():
             listing.save()
@@ -552,6 +609,33 @@ class SellerListingDetailView(APIView):
             target_id=str(listing.public_id),
         )
         return Response(VehicleListingDetailSerializer(listing, context={"request": request}).data)
+
+    def delete(self, request, public_id: str):
+        listing, err_reason = self._get_authorized_listing(request, public_id)
+        if err_reason == "draft_hidden":
+            return Response(
+                {"error": {"code": "not_found", "message": "El vehículo solicitado no existe."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if listing is None:
+            return Response(
+                {"error": {"code": "forbidden_not_owner", "message": "No puede eliminar anuncios de otros usuarios."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        listing_title = listing.title
+        listing_pub_id = str(listing.public_id)
+        with transaction.atomic():
+            listing.delete()
+            record_audit_event(
+                domain="catalog",
+                action="listing_deleted",
+                summary=f"Vehículo '{listing_title}' eliminado.",
+                actor=request.user,
+                request=request,
+                target_type="VehicleListing",
+                target_id=listing_pub_id,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class SellerListingTransitionView(APIView):
@@ -868,6 +952,7 @@ class AdminModerationQueueView(APIView):
             {
                 "results": serialized,
                 "counts": {
+                    "draft": VehicleListing.objects.filter(status="draft").count(),
                     "pending_moderation": VehicleListing.objects.filter(status="pending_moderation").count(),
                     "published": VehicleListing.objects.filter(status="published").count(),
                     "paused": VehicleListing.objects.filter(status="paused").count(),
@@ -876,6 +961,26 @@ class AdminModerationQueueView(APIView):
                 },
             }
         )
+
+
+class AdminModerationDecisionView(APIView):
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def post(self, request, public_id: str):
+        listing = get_object_or_404(VehicleListing, public_id=public_id)
+        action = str(request.data.get("action", "")).strip()
+        notes = str(request.data.get("notes", "")).strip()
+        updated = apply_listing_transition(listing=listing, action=action, actor=request.user, notes=notes)
+        record_audit_event(
+            domain="moderation",
+            action=f"listing_{action}",
+            summary=f"Decisión administrativa '{action}' aplicada a '{updated.title}'.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleListing",
+            target_id=str(updated.public_id),
+        )
+        return Response(VehicleListingDetailSerializer(updated, context={"request": request}).data)
 
 
 class AdminToggleFeaturedListingView(APIView):
@@ -907,6 +1012,7 @@ class AdminCategoryManageView(APIView):
         ser = VehicleCategorySerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         cat = ser.save()
+        invalidate_catalog_metadata_cache()
         record_audit_event(
             domain="catalog",
             action="category_created",
@@ -917,6 +1023,57 @@ class AdminCategoryManageView(APIView):
             target_id=cat.slug,
         )
         return Response(VehicleCategorySerializer(cat).data, status=status.HTTP_201_CREATED)
+
+
+class AdminCategoryDetailView(APIView):
+    permission_classes = [make_permission_class("catalog.manage_schema")]
+
+    def patch(self, request, pk: int):
+        cat = get_object_or_404(VehicleCategory, pk=pk)
+        ser = VehicleCategorySerializer(instance=cat, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        cat = ser.save()
+        invalidate_catalog_metadata_cache()
+        record_audit_event(
+            domain="catalog",
+            action="category_updated",
+            summary=f"Categoría '{cat.name}' actualizada.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleCategory",
+            target_id=cat.slug,
+        )
+        return Response(VehicleCategorySerializer(cat).data)
+
+    def delete(self, request, pk: int):
+        from django.db.models import ProtectedError
+
+        cat = get_object_or_404(VehicleCategory, pk=pk)
+        slug = cat.slug
+        name = cat.name
+        try:
+            cat.delete()
+        except ProtectedError:
+            return Response(
+                {
+                    "error": {
+                        "code": "category_in_use",
+                        "message": "No puede eliminar una categoría con vehículos asociados; reasigne o elimine antes dichos vehículos.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        invalidate_catalog_metadata_cache()
+        record_audit_event(
+            domain="catalog",
+            action="category_deleted",
+            summary=f"Categoría '{name}' eliminada.",
+            actor=request.user,
+            request=request,
+            target_type="VehicleCategory",
+            target_id=slug,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AdminBrandManageView(APIView):
@@ -932,6 +1089,7 @@ class AdminBrandManageView(APIView):
         cat_slugs = request.data.get("category_slugs", [])
         if isinstance(cat_slugs, list) and cat_slugs:
             brand.categories.set(VehicleCategory.objects.filter(slug__in=cat_slugs))
+        invalidate_catalog_metadata_cache()
         record_audit_event(
             domain="catalog",
             action="brand_created",
@@ -942,6 +1100,60 @@ class AdminBrandManageView(APIView):
             target_id=brand.slug,
         )
         return Response(BrandSerializer(brand).data, status=status.HTTP_201_CREATED)
+
+
+class AdminBrandDetailView(APIView):
+    permission_classes = [make_permission_class("catalog.manage_schema")]
+
+    def patch(self, request, pk: int):
+        brand = get_object_or_404(Brand, pk=pk)
+        ser = BrandSerializer(instance=brand, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        brand = ser.save()
+        cat_slugs = request.data.get("category_slugs")
+        if isinstance(cat_slugs, list):
+            brand.categories.set(VehicleCategory.objects.filter(slug__in=cat_slugs))
+        invalidate_catalog_metadata_cache()
+        record_audit_event(
+            domain="catalog",
+            action="brand_updated",
+            summary=f"Marca '{brand.name}' actualizada.",
+            actor=request.user,
+            request=request,
+            target_type="Brand",
+            target_id=brand.slug,
+        )
+        return Response(BrandSerializer(brand).data)
+
+    def delete(self, request, pk: int):
+        from django.db.models import ProtectedError
+
+        brand = get_object_or_404(Brand, pk=pk)
+        slug = brand.slug
+        name = brand.name
+        try:
+            brand.delete()
+        except ProtectedError:
+            return Response(
+                {
+                    "error": {
+                        "code": "brand_in_use",
+                        "message": "No puede eliminar una marca con vehículos asociados; reasigne o elimine antes dichos vehículos.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        invalidate_catalog_metadata_cache()
+        record_audit_event(
+            domain="catalog",
+            action="brand_deleted",
+            summary=f"Marca '{name}' eliminada.",
+            actor=request.user,
+            request=request,
+            target_type="Brand",
+            target_id=slug,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AdminDynamicAttributeManageView(APIView):
@@ -955,6 +1167,7 @@ class AdminDynamicAttributeManageView(APIView):
         ser = DynamicAttributeDefinitionSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         attr = ser.save()
+        invalidate_catalog_metadata_cache()
         record_audit_event(
             domain="catalog",
             action="dynamic_attribute_created",
@@ -975,6 +1188,7 @@ class AdminDynamicAttributeDetailView(APIView):
         ser = DynamicAttributeDefinitionSerializer(instance=attr, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         attr = ser.save()
+        invalidate_catalog_metadata_cache()
         record_audit_event(
             domain="catalog",
             action="dynamic_attribute_updated",
@@ -985,6 +1199,23 @@ class AdminDynamicAttributeDetailView(APIView):
             target_id=str(attr.pk),
         )
         return Response(DynamicAttributeDefinitionSerializer(attr).data)
+
+    def delete(self, request, pk: int):
+        attr = get_object_or_404(DynamicAttributeDefinition, pk=pk)
+        attr_id = str(attr.pk)
+        attr_key = f"{attr.category.slug}.{attr.key}"
+        attr.delete()
+        invalidate_catalog_metadata_cache()
+        record_audit_event(
+            domain="catalog",
+            action="dynamic_attribute_deleted",
+            summary=f"Atributo dinámico '{attr_key}' eliminado.",
+            actor=request.user,
+            request=request,
+            target_type="DynamicAttributeDefinition",
+            target_id=attr_id,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 def _neutralize_csv_formula_input(raw: str) -> str:
@@ -1284,11 +1515,18 @@ class AdminAnalyticsOverviewView(APIView):
                     "completed": appt_agg["completed"] or 0,
                 },
                 "community": {
+                    "activeUsers": User.objects.filter(
+                        role_slug="user", account_status="active", is_active=True
+                    ).count(),
+                    "activeAdmins": User.objects.filter(
+                        role_slug="admin", account_status="active", is_active=True
+                    ).count(),
+                    "sanctionedUsers": User.objects.filter(account_status="suspended").count(),
                     "activeBuyers": User.objects.filter(
-                        role_slug="buyer", account_status="active", is_active=True
+                        role_slug="user", account_status="active", is_active=True
                     ).count(),
                     "activeSellers": User.objects.filter(
-                        role_slug="seller", account_status="active", is_active=True
+                        role_slug="user", account_status="active", is_active=True
                     ).count(),
                     "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
                     "resolvedAbuseReports": ListingAbuseReport.objects.exclude(status="open").count(),

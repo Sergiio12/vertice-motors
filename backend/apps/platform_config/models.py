@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import models
 
 from apps.platform_config.defaults import get_default_config_copy
 from vertice_config.crypto import EncryptedJSONField, EncryptedTextField
+
+PUBLISHED_CONFIG_CACHE_KEYS = ("vertice:published_platform_config:v1", "vertice:published_bundle:v2")
 
 
 class PlatformConfigState(models.Model):
@@ -27,6 +30,17 @@ class PlatformConfigState(models.Model):
         on_delete=models.SET_NULL,
     )
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        for key in PUBLISHED_CONFIG_CACHE_KEYS:
+            cache.delete(key)
+
+    def delete(self, *args, **kwargs):
+        res = super().delete(*args, **kwargs)
+        for key in PUBLISHED_CONFIG_CACHE_KEYS:
+            cache.delete(key)
+        return res
 
 
 class PlatformConfigVersion(models.Model):

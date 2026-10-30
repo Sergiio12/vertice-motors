@@ -22,8 +22,8 @@ body {
   min-height: 100vh;
   background-color: var(--vm-bg-primary);
   background-image:
-    radial-gradient(ellipse 90% 45% at 50% -10%, rgba(16, 61, 43, 0.34), transparent 70%),
-    linear-gradient(180deg, #050706 0%, #070B09 55%, #050706 100%);
+    radial-gradient(ellipse 90% 45% at 50% -10%, rgba(16, 61, 43, 0.28), transparent 70%),
+    linear-gradient(180deg, var(--vm-bg-primary) 0%, var(--vm-bg-surface) 55%, var(--vm-bg-primary) 100%);
   color: var(--vm-text-primary);
   overflow-x: hidden;
 }
@@ -165,14 +165,14 @@ img {
 }
 
 .vm-btn-primary {
-  background: linear-gradient(180deg, #3BD381 0%, #35C879 100%);
+  background: var(--vm-brand-accent);
   color: var(--vm-text-on-accent);
-  border-color: rgba(53, 200, 121, 0.6);
+  border-color: var(--vm-brand-accent);
 }
 
 .vm-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #47DC8C 0%, #35C879 100%);
-  box-shadow: 0 8px 24px rgba(53, 200, 121, 0.22);
+  filter: brightness(1.06);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
 }
 
 .vm-btn-secondary {
@@ -282,6 +282,81 @@ img {
   padding-block: 14px;
 }
 
+/* Cabecera principal ejecutiva Black Emerald */
+.vm-luxury-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background-color: rgba(5, 8, 7, 0.9);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--vm-border-subtle);
+}
+
+.vm-luxury-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 70px;
+  padding-block: 10px;
+}
+
+.vm-desktop-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vm-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--vm-radius-md);
+  border: 1px solid transparent;
+  font-size: 0.88rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--vm-text-secondary);
+  text-decoration: none;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.vm-nav-link:hover,
+.vm-nav-link.is-active {
+  color: var(--vm-text-primary);
+  background-color: rgba(16, 61, 43, 0.35);
+  border-color: rgba(53, 200, 121, 0.25);
+}
+
+.vm-desktop-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.vm-desktop-actions .vm-btn {
+  white-space: nowrap;
+}
+
+.vm-mobile-menu-toggle {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .vm-desktop-nav,
+  .vm-desktop-actions {
+    display: none;
+  }
+
+  .vm-mobile-menu-toggle {
+    display: inline-flex;
+  }
+}
+
+.vm-catalog-grid,
 .vm-vehicle-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(305px, 1fr));
@@ -289,6 +364,7 @@ img {
 }
 
 @media (max-width: 420px) {
+  .vm-catalog-grid,
   .vm-vehicle-grid {
     grid-template-columns: 1fr;
   }
@@ -629,6 +705,76 @@ img {
     backdrop-filter: blur(14px);
     border-top: 1px solid rgba(53, 200, 121, 0.28);
   }
+}
+
+/* Perfiles configurables de formas, bordes, sombras y anchura desde Administración */
+[data-radius="sharp"] {
+  --vm-radius-sm: 0px;
+  --vm-radius-md: 2px;
+  --vm-radius-lg: 4px;
+  --vm-radius-xl: 6px;
+}
+
+[data-radius="precision"] {
+  --vm-radius-sm: 6px;
+  --vm-radius-md: 10px;
+  --vm-radius-lg: 14px;
+  --vm-radius-xl: 20px;
+}
+
+[data-radius="soft"] {
+  --vm-radius-sm: 10px;
+  --vm-radius-md: 14px;
+  --vm-radius-lg: 22px;
+  --vm-radius-xl: 28px;
+}
+
+[data-radius="pill"] {
+  --vm-radius-sm: 999px;
+  --vm-radius-md: 999px;
+  --vm-radius-lg: 24px;
+  --vm-radius-xl: 32px;
+}
+
+[data-button-style="pill"] .vm-btn {
+  border-radius: 999px;
+}
+
+[data-button-style="outline"] .vm-btn-primary {
+  background: transparent;
+  color: var(--vm-brand-accent);
+  border-color: var(--vm-brand-accent);
+}
+
+[data-border-style="defined"] {
+  --vm-border-strong: var(--vm-brand-accent);
+}
+
+[data-border-style="none"] {
+  --vm-border-subtle: transparent;
+  --vm-border-strong: transparent;
+}
+
+[data-shadow-style="none"] {
+  --vm-shadow-elevated: none;
+  --vm-shadow-card: none;
+}
+
+[data-shadow-style="deep"] {
+  --vm-shadow-elevated: 0 28px 68px rgba(0, 0, 0, 0.78);
+  --vm-shadow-card: 0 18px 46px rgba(0, 0, 0, 0.65);
+}
+
+[data-container="compact"] {
+  --vm-container-max: 1140px;
+}
+
+[data-container="standard"] {
+  --vm-container-max: 1320px;
+}
+
+[data-container="wide"] {
+  --vm-container-max: 1520px;
 }
 
 @media (prefers-reduced-motion: reduce) {

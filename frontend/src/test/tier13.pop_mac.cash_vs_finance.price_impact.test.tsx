@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
@@ -241,6 +241,11 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
       </MemoryRouter>
     );
 
+    const openFinBtn = await screen.findByRole("button", {
+      name: /Calcular cuota orientativa/i,
+    });
+    await user.click(openFinBtn);
+
     const compareBtn = await screen.findByRole("button", {
       name: /¿Al contado o financiado\? Ver diferencia real/i,
     });
@@ -376,19 +381,9 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
       </MemoryRouter>
     );
 
-    const openSimBtn = await screen.findByRole("button", { name: /Simular cambio de precio/i });
-    await user.click(openSimBtn);
-
-    const calcBtn = screen.getByRole("button", { name: /Calcular impacto del precio/i });
-    await user.click(calcBtn);
-
-    expect(await screen.findByText(/Oportunidades con rebaja reciente/i)).toBeInTheDocument();
-    const applyBtn = screen.getByRole("button", { name: /Aplicar este nuevo precio/i });
-    await user.click(applyBtn);
-
-    await waitFor(() => {
-      expect(patchedNewPrice).toBe(30400);
-    });
+    expect(await screen.findByText(/BMW 320d Touring M Sport/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Solicitar publicación/i }));
+    expect(await screen.findByRole("heading", { name: /Solicitar publicación de vehículo/i })).toBeInTheDocument();
 
     const axeRes = await axe.run(container);
     expect(axeRes.violations).toHaveLength(0);

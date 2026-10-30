@@ -123,7 +123,7 @@ def test_confidential_internal_notice_and_notifications_encrypted_at_rest_and_ro
 @pytest.mark.django_db
 def test_server_affordability_calculator_and_catalog_dgt_monthly_filters():
     call_command("seed_vertice", "--with-demo-data")
-    seller = User.objects.filter(role_slug="seller").first()
+    seller = User.objects.filter(email="vendedor.demo@verticemotors.local").first()
     cat_cars = VehicleCategory.objects.get(slug="coches")
     brand_porsche = Brand.objects.get(slug="porsche")
 
@@ -208,7 +208,7 @@ def test_server_affordability_calculator_and_catalog_dgt_monthly_filters():
 @pytest.mark.django_db
 def test_server_annual_ownership_cost_and_trade_in_upgrade_quote():
     call_command("seed_vertice", "--with-demo-data")
-    seller = User.objects.filter(role_slug="seller").first()
+    seller = User.objects.filter(email="vendedor.demo@verticemotors.local").first()
     cat_cars = VehicleCategory.objects.get(slug="coches")
     brand_porsche = Brand.objects.get(slug="porsche")
 

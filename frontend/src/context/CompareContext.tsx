@@ -3,7 +3,12 @@ import type { VehicleListing } from "../types/domain";
 
 interface CompareContextValue {
   compared: VehicleListing[];
+  isModalOpen: boolean;
+  openCompareModal: () => void;
+  closeCompareModal: () => void;
   toggleCompare: (vehicle: VehicleListing) => void;
+  addToCompare: (vehicle: VehicleListing) => void;
+  removeFromCompare: (publicId: string) => void;
   clearCompare: () => void;
   isCompared: (publicId: string) => boolean;
 }
@@ -32,6 +37,7 @@ const CompareContext = createContext<CompareContextValue | null>(null);
 
 export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [compared, setCompared] = useState<VehicleListing[]>(loadInitialCompare);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -45,6 +51,9 @@ export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [compared]);
 
+  const openCompareModal = useCallback(() => setIsModalOpen(true), []);
+  const closeCompareModal = useCallback(() => setIsModalOpen(false), []);
+
   const toggleCompare = useCallback((vehicle: VehicleListing) => {
     setCompared((prev) => {
       if (prev.some((v) => v.public_id === vehicle.public_id)) {
@@ -57,6 +66,22 @@ export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   }, []);
 
+  const addToCompare = useCallback((vehicle: VehicleListing) => {
+    setCompared((prev) => {
+      if (prev.some((v) => v.public_id === vehicle.public_id)) {
+        return prev;
+      }
+      if (prev.length >= 3) {
+        return [...prev.slice(1), vehicle];
+      }
+      return [...prev, vehicle];
+    });
+  }, []);
+
+  const removeFromCompare = useCallback((publicId: string) => {
+    setCompared((prev) => prev.filter((v) => v.public_id !== publicId));
+  }, []);
+
   const clearCompare = useCallback(() => setCompared([]), []);
 
   const isCompared = useCallback(
@@ -65,8 +90,28 @@ export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const value = useMemo(
-    () => ({ compared, toggleCompare, clearCompare, isCompared }),
-    [compared, toggleCompare, clearCompare, isCompared]
+    () => ({
+      compared,
+      isModalOpen,
+      openCompareModal,
+      closeCompareModal,
+      toggleCompare,
+      addToCompare,
+      removeFromCompare,
+      clearCompare,
+      isCompared,
+    }),
+    [
+      compared,
+      isModalOpen,
+      openCompareModal,
+      closeCompareModal,
+      toggleCompare,
+      addToCompare,
+      removeFromCompare,
+      clearCompare,
+      isCompared,
+    ]
   );
 
   return <CompareContext.Provider value={value}>{children}</CompareContext.Provider>;

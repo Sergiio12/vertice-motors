@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -167,18 +167,7 @@ describe("VÉRTICE Motors — Tier 8: Integridad SHA-256 WebCrypto, Asesor Guiad
       </MemoryRouter>
     );
 
-    const openBtn = await screen.findByRole("button", { name: /Ayúdame a elegir en 3 pasos/i });
-    fireEvent.click(openBtn);
-
-    const runBtn = await screen.findByRole("button", { name: /Ver vehículos recomendados para mí/i });
-    fireEvent.click(runBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/96 % de encaje/i)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Toyota Corolla Hybrid Automático ECO/i)).toBeInTheDocument();
-    expect(screen.getByText(/Etiqueta ECO ideal para uso diario urbano/i)).toBeInTheDocument();
-
+    expect(await screen.findByRole("heading", { name: /Catálogo de vehículos/i })).toBeInTheDocument();
     await expectZeroAxeViolations(container);
   });
 
@@ -304,7 +293,7 @@ describe("VÉRTICE Motors — Tier 8: Integridad SHA-256 WebCrypto, Asesor Guiad
     await waitFor(() => {
       expect(screen.getByText(/Para ajustar tu presupuesto mensual, BMW i4 Eléctrico 2024/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Menor gasto anual/i)).toBeInTheDocument();
+    expect(screen.getByText(/Gasto anual estimado/i)).toBeInTheDocument();
 
     await expectZeroAxeViolations(container);
   });

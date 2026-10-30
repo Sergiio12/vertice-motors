@@ -10,15 +10,14 @@
 
 | Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
 | :--- | :--- | :--- |
-| **Suite Backend (TDD, Criptografía, Negocio, Colecciones Curadas, Distancia Haversine, WLTP/Diferencial, Aislamiento Admin y Limpieza de Código Muerto)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **84 / 84 pruebas superadas** (`0` fallos) |
-| **Suite Frontend (TDD, Black Emerald Luxury, 12 Secciones Portada, 15 Filtros Catálogo, Asistente 8 Pasos, Centro Control Lateral, Comparador WLTP, WCAG)** | `vitest` + Testing Library + `axe-core` | **53 / 53 pruebas superadas** (`21/21` suites · **137/137 total**) |
-| **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia en 480 ms** (`0` errores TypeScript) |
-| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo (`/`, `/catalogo`, `/vehiculo/:slug`, `/comparar`, `/ayuda`, `/acceso`) | **`0` anti-patrones** |
-| **Accesibilidad WCAG 2.2 AA e Identidad Black Emerald Luxury** | `axe-core` inyectado en Chromium sobre las 19 vistas auditadas (`#050706`..`#35C879`, cero fondos blancos) | **`0` violaciones WCAG** · contraste AAA (`>= 7.1:1`) |
-| **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
-| **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en todas las vistas auditadas |
-| **Seguridad E2E, Cookies, Aislamiento Legal y Aislamiento Técnico Admin** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`100 %` de peticiones API firmadas (`X-Vertice-Request-MAC`) y cifradas (`AES-256-GCM`), `0` fugas técnicas al administrador, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
-| **Análisis Estático y Auditoría de Dependencias** | `ruff`, `bandit -ll`, `pip-audit`, `npm audit --omit=dev`, `manage.py verify_audit_chain` | **`0` hallazgos SAST · `0` vulnerabilidades conocidas · Cadena SHA-256 íntegra** |
+| **Suite Backend (TDD Tier 22: 2 Roles `admin`/`user`, Aislamiento `draft`, Cinta XenForo, Sanciones, Presupuesto SQL 0-Query/O(1) y Personalización 100 %)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **89 / 89 pruebas superadas** (`23/23` módulos · `0` fallos) |
+| **Suite Frontend (TDD Tier 22: Cinta XenForo 100 % informativa, Navbar sin Favoritos, Comparador Modal + Pop-up, Solicitudes Usuario y WCAG)** | `vitest` + Testing Library + `axe-core` | **56 / 56 pruebas superadas** (`22/22` suites · **145/145 total**) |
+| **Compilación de Producción y Rendimiento de Carga Inicial** | `tsc -b && vite build` (Code-Splitting con `React.lazy`) | **Compilación limpia en 461 ms** (`0` errores TS · bundle inicial **`58.46 kB` / `14.36 kB` gzip**) |
+| **Auditoría de Anti-patrones UI** | `npx impeccable detect src` | **`0` anti-patrones** en los 54 archivos auditados |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` sobre Chromium (`1440×920` y `390×844`: invitado, `usuario`, `administrador` y modal comparador) | **`0` violaciones WCAG** en las 14 vistas/modales auditados en vivo |
+| **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, `naturalWidth`) | **`0` errores consola · `0` imágenes rotas · `0` fugas de «Concesionarios» o «Certificaciones»** |
+| **Control de Roles (`admin` / `user`) y Cinta Superior XenForo** | Verificación E2E Chromium + Backend API | **Cinta negra (`rgb(0,0,0)`) solo en `admin` con `0` botones/enlaces; `draft` bloqueado al 100 % para `user`** |
+| **Análisis Estático e Integridad de Auditoría** | `ruff check .` + `manage.py verify_audit_chain` | **`All checks passed!` · Cadena SHA-256 `valid: true`** |
 
 ---
 

@@ -1,4 +1,3 @@
-from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -29,19 +28,9 @@ class AdminAuditLogListView(APIView):
 
 
 class AdminAuditChainVerifyView(APIView):
-    """Endpoint interno de seguridad: vedado a la administración funcional ('admin')."""
+    """Endpoint administrativo de verificación criptográfica de la cadena de auditoría."""
 
     permission_classes = [make_permission_class("security.manage_critical")]
 
     def get(self, request):
-        if getattr(request.user, "role_slug", "") != "superadmin":
-            return Response(
-                {
-                    "error": {
-                        "code": "technical_endpoint_restricted",
-                        "message": "La verificación criptográfica interna no está accesible para administración funcional.",
-                    }
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
         return Response(verify_audit_chain_integrity())

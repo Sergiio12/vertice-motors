@@ -125,11 +125,12 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
 
     const { container } = renderWithProviders("/vehiculo/porsche-911-gts");
 
+    const openTransferBtn = await screen.findByRole("button", { name: /Calcular gastos de transferencia/i });
+    fireEvent.click(openTransferBtn);
+
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Calculadora orientativa de transferencia/i })).toBeInTheDocument();
     });
-
-    expect(screen.getByText(/Evolución verificada de precio/i)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText(/ITP estimado \(4%\)/i)).toBeInTheDocument();
@@ -143,7 +144,7 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
     await expectZeroAxeViolations(container);
   });
 
-  it("renderiza centro de notificaciones y alertas guardadas en el portal de cuenta sin violaciones WCAG", async () => {
+  it("renderiza vehículos guardados en el portal de cuenta sin violaciones WCAG", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -161,8 +162,8 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
                 city: "Cáceres",
                 seller_type: "private",
                 company_name: "",
-                role_slug: "buyer",
-                role_name: "Usuario Comprador",
+                role_slug: "user",
+                role_name: "Usuario",
                 account_status: "active",
                 email_verified: true,
                 mfa_enabled: false,
@@ -175,64 +176,14 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
             { status: 200 }
           );
         }
-        if (url.includes("/api/v1/notifications/")) {
-          return new Response(
-            JSON.stringify({
-              unread_count: 1,
-              results: [
-                {
-                  public_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-                  category: "price_drop",
-                  title: "Bajada de precio en tu favorito: Porsche 911",
-                  body: "Ha reducido su precio en 6.000 €.",
-                  action_url: "/vehiculo/porsche-911-gts",
-                  metadata: {},
-                  is_read: false,
-                  read_at: null,
-                  created_at: "2026-10-29T11:00:00Z",
-                },
-              ],
-            }),
-            { status: 200 }
-          );
-        }
-        if (url.includes("/api/v1/alerts/saved-searches/")) {
-          return new Response(
-            JSON.stringify({
-              results: [
-                {
-                  public_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-                  name: "Deportivos gasolina Madrid",
-                  category_slug: "coches",
-                  brand_slug: "porsche",
-                  query_text: "",
-                  fuel_type: "gasolina",
-                  transmission: "",
-                  province: "Madrid",
-                  min_price: null,
-                  max_price: 180000,
-                  min_year: 2022,
-                  max_mileage: null,
-                  dynamic_filters: {},
-                  frequency: "instant",
-                  is_active: true,
-                  matches_count: 2,
-                  last_triggered_at: null,
-                  created_at: "2026-10-29T09:00:00Z",
-                },
-              ],
-            }),
-            { status: 200 }
-          );
-        }
         return new Response(JSON.stringify({ results: [], sessions: [], categories: [], brands: [], models: [], dynamicAttributes: [] }), { status: 200 });
       })
     );
 
-    const { container } = renderWithProviders("/mi-cuenta?tab=notifications");
+    const { container } = renderWithProviders("/mi-cuenta?tab=favorites");
 
     await waitFor(() => {
-      expect(screen.getByText(/Bajada de precio en tu favorito: Porsche 911/i)).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Guardados/i })).toBeInTheDocument();
     });
 
     await expectZeroAxeViolations(container);

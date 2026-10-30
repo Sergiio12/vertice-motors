@@ -140,20 +140,19 @@ describe("Tier 18 — Comparador multi-año 100 % Backend, persistencia de tema 
       </MemoryRouter>
     );
 
-    expect(await screen.findByText(/Precio llave en mano/i)).toBeInTheDocument();
-    expect(screen.getByText(/Desembolso total estimado/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Llave en mano/i)).toBeInTheDocument();
     // Sevilla no debe repetirse como "Sevilla (Sevilla)"
     expect(screen.queryByText("Sevilla (Sevilla)")).not.toBeInTheDocument();
 
-    const kmSelect = screen.getByLabelText(/Kilómetros al año/i);
-    fireEvent.change(kmSelect, { target: { value: "25000" } });
+    const regionSelect = screen.getByLabelText(/Comunidad:/i);
+    fireEvent.change(regionSelect, { target: { value: "Cataluña" } });
 
     await waitFor(() => {
       expect(mockApiRequest).toHaveBeenCalledWith(
         "/api/v1/catalog/compare/",
         expect.objectContaining({
           method: "POST",
-          body: expect.objectContaining({ annual_km: 25000 }),
+          body: expect.objectContaining({ region: "Cataluña" }),
         })
       );
     });

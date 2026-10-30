@@ -43,7 +43,9 @@ class SecurityHeadersAndSessionMiddleware:
                         },
                         status=401,
                     )
-                UserSession.objects.filter(pk=tracked.pk).update(last_seen_at=now)
+                if (now - tracked.last_seen_at).total_seconds() >= 60:
+                    UserSession.objects.filter(pk=tracked.pk).update(last_seen_at=now)
+                    request.session.modified = True
 
         response = self.get_response(request)
 

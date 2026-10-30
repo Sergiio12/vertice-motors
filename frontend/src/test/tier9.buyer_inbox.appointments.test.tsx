@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
@@ -141,18 +141,15 @@ describe("TDD Tier 9 — Bandeja bidireccional del comprador, cancelación autos
       })
     );
 
-    const { container } = renderWithProviders("/mi-cuenta?tab=my_activity");
+    const { container } = renderWithProviders("/mi-cuenta");
 
-    expect(await screen.findByText(/Respondida por el vendedor/i)).toBeInTheDocument();
-    expect(screen.getByText(/Sí, salud verificada al 96% en Centro Oficial Porsche Madrid/i)).toBeInTheDocument();
-    expect(screen.getByText(/Prueba en carretera/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Lucía Compradora/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Mis solicitudes/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Solicitar publicación/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Guardados/i })).toBeInTheDocument();
 
-    const cancelBtn = screen.getByRole("button", { name: /Cancelar mi cita/i });
-    fireEvent.click(cancelBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Cita cancelada y tramo horario liberado/i)).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole("tab", { name: /Perfil y seguridad/i }));
+    expect(await screen.findByRole("heading", { name: /Datos personales/i })).toBeInTheDocument();
 
     await expectZeroAxeViolations(container);
   });

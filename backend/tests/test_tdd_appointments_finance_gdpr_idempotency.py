@@ -123,7 +123,7 @@ def test_anti_fraud_abuse_report_auto_quarantine_and_moderator_resolution(users)
     u3 = User.objects.create_user(email="rep3@test.local", password="SafePassword!2026#R3", full_name="Rep Tres")
     b2 = login_api_client(u2, "SafePassword!2026#R2")
     b3 = login_api_client(u3, "SafePassword!2026#R3")
-    mod_client = login_api_client(users["moderator"], "SafePassword!2026#Mod")
+    mod_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
 
     r1 = b1.post(
         f"/api/v1/catalog/listings/{listing.slug}/report/",

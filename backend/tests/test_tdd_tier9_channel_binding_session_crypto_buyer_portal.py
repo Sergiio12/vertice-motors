@@ -37,7 +37,7 @@ def test_ecdh_channel_context_binding_and_encrypted_session_user_agent(client):
     """
     cache.clear()
     call_command("seed_vertice", "--with-demo-data")
-    buyer = User.objects.filter(role_slug="buyer").first()
+    buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert buyer is not None
 
     sess = UserSession.create_for_request(
@@ -142,7 +142,7 @@ def test_buyer_own_inquiries_with_seller_replies_and_self_service_appointment_ca
        o confirmada, liberando inmediatamente el tramo horario para otros compradores.
     """
     call_command("seed_vertice", "--with-demo-data")
-    buyer = User.objects.filter(role_slug="buyer").first()
+    buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     other_user = User.objects.create_user(
         email="otro.comprador@verticemotors.local",
         password="OtherBuyer!2026#Pass",

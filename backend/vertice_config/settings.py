@@ -189,7 +189,7 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = IS_PRODUCTION
 SESSION_COOKIE_AGE = int(os.environ.get("SESSION_COOKIE_AGE", str(60 * 60 * 8)))  # 8 horas por defecto
-SESSION_SAVE_EVERY_REQUEST = True
+SESSION_SAVE_EVERY_REQUEST = False
 
 CSRF_COOKIE_NAME = "vm_csrftoken"
 CSRF_COOKIE_HTTPONLY = False  # Necesario para lectura de token CSRF en cabeceras X-CSRFToken mismo origen

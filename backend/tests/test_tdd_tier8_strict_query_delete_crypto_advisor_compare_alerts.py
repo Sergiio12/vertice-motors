@@ -64,7 +64,7 @@ def test_strict_encrypted_query_enforcement_delete_envelope_and_encrypted_saved_
     """
     cache.clear()
     call_command("seed_vertice", "--with-demo-data")
-    buyer = User.objects.filter(role_slug="buyer").first()
+    buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert buyer is not None
     alert = SavedSearchAlert.objects.create(
         user=buyer,
@@ -173,7 +173,7 @@ def test_server_guided_vehicle_advisor_zero_frontend_math(client):
     brand_ducati, _ = Brand.objects.get_or_create(slug="ducati", defaults={"name": "Ducati", "is_active": True})
     brand_ducati.categories.add(cat_moto)
 
-    seller = User.objects.filter(role_slug="seller").first()
+    seller = User.objects.filter(email="vendedor.demo@verticemotors.local").first()
     assert seller is not None
 
     eco_city_car = VehicleListing.objects.create(
@@ -267,7 +267,7 @@ def test_enhanced_server_comparison_with_tco_monthly_and_verdict(client):
     )
     brand_bmw, _ = Brand.objects.get_or_create(slug="bmw", defaults={"name": "BMW", "is_active": True})
     brand_bmw.categories.add(cat_car)
-    seller = User.objects.filter(role_slug="seller").first()
+    seller = User.objects.filter(email="vendedor.demo@verticemotors.local").first()
     assert seller is not None
 
     ev_unit = VehicleListing.objects.create(

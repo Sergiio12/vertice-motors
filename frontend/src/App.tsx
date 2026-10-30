@@ -1,39 +1,116 @@
-import React from "react";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import React, { Suspense, lazy } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { PlatformProvider } from "./context/PlatformContext";
-import { AuthProvider } from "./context/AuthContext";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import { CompareProvider } from "./context/CompareContext";
+import { AdminStatusRibbon } from "./components/AdminStatusRibbon";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
+import { CompareDock, CompareModal } from "./components/CompareModal";
 import { HomePage } from "./pages/HomePage";
 import { CatalogPage } from "./pages/CatalogPage";
-import { VehicleDetailPage } from "./pages/VehicleDetailPage";
-import { ComparePage } from "./pages/ComparePage";
-import { HelpManualPage } from "./pages/HelpManualPage";
-import { PublicContentPage } from "./pages/PublicContentPage";
-import { AuthPage } from "./pages/AuthPage";
-import { AccountPortalPage } from "./pages/AccountPortalPage";
-import { AdminWorkspacePage } from "./pages/admin/AdminWorkspacePage";
-import { NotFoundPage } from "./pages/NotFoundPage";
+
+// Carga diferida de rutas secundarias y de administración para reducir el bundle inicial
+const VehicleDetailPage = lazy(() =>
+  import("./pages/VehicleDetailPage").then((m) => ({ default: m.VehicleDetailPage }))
+);
+const ComparePage = lazy(() =>
+  import("./pages/ComparePage").then((m) => ({ default: m.ComparePage }))
+);
+const AuthPage = lazy(() =>
+  import("./pages/AuthPage").then((m) => ({ default: m.AuthPage }))
+);
+const AccountPortalPage = lazy(() =>
+  import("./pages/AccountPortalPage").then((m) => ({ default: m.AccountPortalPage }))
+);
+const AdminWorkspacePage = lazy(() =>
+  import("./pages/admin/AdminWorkspacePage").then((m) => ({ default: m.AdminWorkspacePage }))
+);
+const PublicContentPage = lazy(() =>
+  import("./pages/PublicContentPage").then((m) => ({ default: m.PublicContentPage }))
+);
+const HelpManualPage = lazy(() =>
+  import("./pages/HelpManualPage").then((m) => ({ default: m.HelpManualPage }))
+);
+const NotFoundPage = lazy(() =>
+  import("./pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage }))
+);
+
+const RouteFallback: React.FC = () => (
+  <div className="vm-container" style={{ padding: "48px 0" }} role="status" aria-live="polite">
+    <div className="vm-skeleton" style={{ height: "220px", borderRadius: "var(--vm-radius-lg)" }} />
+  </div>
+);
+
+const ProtectedRoute: React.FC<{ children: React.ReactElement; requireAdmin?: boolean }> = ({
+  children,
+  requireAdmin = false,
+}) => {
+  const { user, loading, hasPerm } = useAuth();
+
+  if (loading) {
+    return <RouteFallback />;
+  }
+
+  if (!user) {
+    return <Navigate to="/acceso" replace />;
+  }
+
+  const canEnterAdmin =
+    user.role_slug === "admin" ||
+    hasPerm("config.view_admin") ||
+    hasPerm("moderation.review_listings") ||
+    hasPerm("users.view_directory") ||
+    hasPerm("legal_internal.view_developer_liability_notice");
+
+  if (requireAdmin && !canEnterAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+};
 
 export const AppShell: React.FC = () => {
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <a href="#contenido-principal" className="vm-skip-link skip-link">
+        Saltar al contenido principal
+      </a>
+      {/* Cinta negra superior tipo XenForo (exclusivamente para Administrador, 100 % informativa) */}
+      <AdminStatusRibbon />
       <Header />
-      <main id="contenido-principal" style={{ flex: 1 }}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/catalogo" element={<CatalogPage />} />
-          <Route path="/vehiculo/:slug" element={<VehicleDetailPage />} />
-          <Route path="/comparar" element={<ComparePage />} />
-          <Route path="/ayuda" element={<HelpManualPage />} />
-          <Route path="/p/:slug" element={<PublicContentPage />} />
-          <Route path="/acceso" element={<AuthPage />} />
-          <Route path="/mi-cuenta" element={<AccountPortalPage />} />
-          <Route path="/panel-admin" element={<AdminWorkspacePage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+      <main id="contenido-principal" tabIndex={-1} style={{ flex: 1 }}>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/catalogo" element={<CatalogPage />} />
+            <Route path="/vehiculo/:slug" element={<VehicleDetailPage />} />
+            <Route path="/comparar" element={<ComparePage />} />
+            <Route path="/acceso" element={<AuthPage />} />
+            <Route path="/ayuda" element={<HelpManualPage />} />
+            <Route path="/p/:slug" element={<PublicContentPage />} />
+            <Route
+              path="/mi-cuenta"
+              element={
+                <ProtectedRoute>
+                  <AccountPortalPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/panel-admin"
+              element={
+                <ProtectedRoute requireAdmin>
+                  <AdminWorkspacePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
       </main>
+      <CompareDock />
+      <CompareModal />
       <Footer />
     </div>
   );

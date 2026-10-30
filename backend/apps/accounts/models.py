@@ -8,11 +8,48 @@ from datetime import timedelta
 import pyotp
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.core.cache import cache
 from django.db import models, transaction
 from django.utils import timezone
 
-from apps.accounts.permissions_catalog import ALL_PERMISSIONS, DEFAULT_ROLE_DEFINITIONS
+from apps.accounts.permissions_catalog import (
+    ALL_PERMISSIONS,
+    DEFAULT_ROLE_DEFINITIONS,
+    normalize_role_slug,
+)
 from vertice_config.crypto import EncryptedJSONField, EncryptedTextField
+
+ROLE_DEFINITIONS_CACHE_KEY = "vertice:role_defs_map:v2"
+
+
+def invalidate_role_definitions_cache() -> None:
+    cache.delete(ROLE_DEFINITIONS_CACHE_KEY)
+
+
+def get_cached_role_definitions_map() -> dict[str, dict]:
+    cached = cache.get(ROLE_DEFINITIONS_CACHE_KEY)
+    if isinstance(cached, dict) and cached:
+        return cached
+    role_map: dict[str, dict] = {
+        preset["slug"]: {
+            "slug": preset["slug"],
+            "name": preset["name"],
+            "hierarchy_level": preset["hierarchy_level"],
+            "requires_mfa": preset["requires_mfa"],
+            "permissions": list(preset["permissions"]),
+        }
+        for preset in DEFAULT_ROLE_DEFINITIONS
+    }
+    for role_obj in RoleDefinition.objects.all():
+        role_map[role_obj.slug] = {
+            "slug": role_obj.slug,
+            "name": role_obj.name,
+            "hierarchy_level": role_obj.hierarchy_level,
+            "requires_mfa": role_obj.requires_mfa,
+            "permissions": role_obj.clean_permissions(),
+        }
+    cache.set(ROLE_DEFINITIONS_CACHE_KEY, role_map, timeout=600)
+    return role_map
 
 
 class RoleDefinition(models.Model):
@@ -33,6 +70,15 @@ class RoleDefinition(models.Model):
     class Meta:
         ordering = ["-hierarchy_level", "name"]
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        invalidate_role_definitions_cache()
+
+    def delete(self, *args, **kwargs):
+        res = super().delete(*args, **kwargs)
+        invalidate_role_definitions_cache()
+        return res
+
     def clean_permissions(self) -> list[str]:
         return [p for p in (self.permissions or []) if p in ALL_PERMISSIONS]
 
@@ -45,7 +91,10 @@ class UserManager(BaseUserManager):
         if not email:
             raise ValueError("El correo electrónico es obligatorio.")
         normalized_email = self.normalize_email(email).strip().lower()
-        role_slug = extra_fields.pop("role_slug", "buyer")
+        raw_role = extra_fields.pop("role_slug", "user")
+        role_slug = normalize_role_slug(raw_role)
+        if role_slug == "admin":
+            extra_fields.setdefault("is_staff", True)
         user = self.model(email=normalized_email, role_slug=role_slug, **extra_fields)
         if password:
             user.set_password(password)
@@ -57,7 +106,7 @@ class UserManager(BaseUserManager):
     def create_superuser(self, email: str, password: str, **extra_fields):
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
-        extra_fields["role_slug"] = "superadmin"
+        extra_fields["role_slug"] = "admin"
         return self.create_user(email=email, password=password, **extra_fields)
 
 
@@ -80,7 +129,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     seller_type = models.CharField(max_length=24, choices=SELLER_TYPE_CHOICES, default="private")
     company_name = models.CharField(max_length=140, blank=True, default="")
 
-    role_slug = models.SlugField(max_length=48, default="buyer", db_index=True)
+    role_slug = models.SlugField(max_length=48, default="user", db_index=True)
     custom_permissions = EncryptedJSONField(
         default=list,
         blank=True,
@@ -89,6 +138,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
 
     account_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active", db_index=True)
+    sanction_reason = models.CharField(max_length=280, blank=True, default="")
+    sanctioned_at = models.DateTimeField(null=True, blank=True)
     email_verified = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
@@ -112,42 +163,59 @@ class User(AbstractBaseUser, PermissionsMixin):
     def save(self, *args, **kwargs):
         if self.full_name:
             self.full_name = self.full_name.strip()
+        self.role_slug = normalize_role_slug(self.role_slug)
+        if self.role_slug == "admin":
+            self.is_staff = True
+        self.__dict__.pop("_role_def_cache", None)
+        self.__dict__.pop("_effective_perms_cache", None)
         super().save(*args, **kwargs)
 
+    @property
+    def is_platform_admin(self) -> bool:
+        return bool(
+            self.is_active
+            and self.account_status == "active"
+            and (self.role_slug == "admin" or self.is_superuser)
+        )
+
     def get_role_definition(self) -> dict:
-        role_obj = RoleDefinition.objects.filter(slug=self.role_slug).first()
-        if role_obj is not None:
-            return {
-                "slug": role_obj.slug,
-                "name": role_obj.name,
-                "hierarchy_level": role_obj.hierarchy_level,
-                "requires_mfa": role_obj.requires_mfa,
-                "permissions": role_obj.clean_permissions(),
-            }
-        for preset in DEFAULT_ROLE_DEFINITIONS:
-            if preset["slug"] == self.role_slug:
-                return preset
-        return DEFAULT_ROLE_DEFINITIONS[0]
+        cached = self.__dict__.get("_role_def_cache")
+        if cached is not None:
+            return cached
+        normalized = normalize_role_slug(self.role_slug)
+        role_map = get_cached_role_definitions_map()
+        resolved = role_map.get(normalized) or DEFAULT_ROLE_DEFINITIONS[0]
+        self.__dict__["_role_def_cache"] = resolved
+        return resolved
 
     @property
     def hierarchy_level(self) -> int:
-        if self.is_superuser or self.role_slug == "superadmin":
+        if self.is_superuser or self.role_slug == "admin":
             return 100
         return int(self.get_role_definition()["hierarchy_level"])
 
     def requires_admin_mfa(self) -> bool:
-        if self.is_superuser or self.role_slug in ("admin", "superadmin"):
+        if self.is_superuser or self.role_slug == "admin":
             return True
         return bool(self.get_role_definition().get("requires_mfa", False))
 
     def get_effective_permissions(self) -> set[str]:
+        cached = self.__dict__.get("_effective_perms_cache")
+        if cached is not None:
+            return cached
         if not self.is_active or self.account_status != "active":
-            return set()
-        if self.is_superuser and self.role_slug == "superadmin":
-            return set(ALL_PERMISSIONS.keys())
+            empty: set[str] = set()
+            self.__dict__["_effective_perms_cache"] = empty
+            return empty
+        if self.is_superuser or self.role_slug == "admin":
+            all_perms = set(ALL_PERMISSIONS.keys())
+            self.__dict__["_effective_perms_cache"] = all_perms
+            return all_perms
         role_perms = set(self.get_role_definition().get("permissions", []))
         extra = {p for p in (self.custom_permissions or []) if p in ALL_PERMISSIONS}
-        return role_perms | extra
+        effective = role_perms | extra
+        self.__dict__["_effective_perms_cache"] = effective
+        return effective
 
     def has_platform_perm(self, perm_code: str) -> bool:
         return perm_code in self.get_effective_permissions()

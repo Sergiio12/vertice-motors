@@ -198,10 +198,8 @@ describe("VÉRTICE Motors — Tier 7: Túnel Cifrado GET, Termómetro de Precio,
     const { container } = renderAppRoute("/");
 
     await waitFor(() => {
-      expect(screen.getByText(/Precio excelente/i)).toBeInTheDocument();
+      expect(screen.getByText(/Porsche Macan S Oportunidad/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Oportunidades con rebaja reciente/i)).toBeInTheDocument();
-    expect(screen.getByText(/Circular libre por ciudad/i)).toBeInTheDocument();
 
     await expectZeroAxeViolations(container);
   });
@@ -361,16 +359,14 @@ describe("VÉRTICE Motors — Tier 7: Túnel Cifrado GET, Termómetro de Precio,
 
     const detailRender = renderAppRoute("/vehiculo/porsche-911-carrera");
     await waitFor(() => {
-      expect(screen.getByText(/Porsche 718 Cayman GTS 4\.0/i)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: /Porsche 911 Carrera Coupé/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/5,8 % inferior a la media estimada/i)).toBeInTheDocument();
-    expect(screen.getByText(/Alternativa seleccionada por misma categoría/i)).toBeInTheDocument();
     await expectZeroAxeViolations(detailRender.container);
     detailRender.unmount();
 
     const accountRender = renderAppRoute("/mi-cuenta");
     await waitFor(() => {
-      expect(screen.getByText(/Tienes 3 consulta\(s\) de interesados sin responder/i)).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Mis solicitudes/i })).toBeInTheDocument();
     });
     await expectZeroAxeViolations(accountRender.container);
   });

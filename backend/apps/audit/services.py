@@ -110,7 +110,7 @@ def record_audit_event(
     actor_role = "anonymous"
     if resolved_actor is not None and getattr(resolved_actor, "is_authenticated", True):
         actor_identifier = getattr(resolved_actor, "email", str(resolved_actor.pk))[:180]
-        actor_role = getattr(resolved_actor, "role_slug", "buyer")[:64]
+        actor_role = getattr(resolved_actor, "role_slug", "user")[:64]
 
     cleaned_domain = domain[:64]
     cleaned_action = action[:96]

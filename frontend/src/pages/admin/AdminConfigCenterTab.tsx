@@ -395,9 +395,86 @@ export const AdminConfigCenterTab: React.FC = () => {
               value={value}
               onChange={(e) => updateField(key, e.target.value)}
             >
-              <option value="sharp">Esquinas rectas y marcadas</option>
-              <option value="precision">Bordes equilibrados</option>
-              <option value="soft">Bordes redondeados suaves</option>
+              <option value="sharp">Esquinas rectas (0–6 px)</option>
+              <option value="precision">Precisión técnica (6–20 px)</option>
+              <option value="soft">Redondeado suave (10–28 px)</option>
+              <option value="pill">Cápsula / Píldora (Pill)</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "button_style") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="solid">Sólido de alto contraste</option>
+              <option value="outline">Contorno minimalista</option>
+              <option value="pill">Cápsula redondeada</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "border_style") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="subtle">Línea sutil</option>
+              <option value="defined">Contorno acentuado</option>
+              <option value="none">Sin bordes visibles</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "shadow_style") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="none">Plana sin sombras</option>
+              <option value="soft">Elevación suave</option>
+              <option value="deep">Profundidad pronunciada</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "container_width") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="compact">Compacto (1140 px)</option>
+              <option value="standard">Estándar (1320 px)</option>
+              <option value="wide">Panorámico (1520 px)</option>
             </select>
           </div>
         );
@@ -454,8 +531,7 @@ export const AdminConfigCenterTab: React.FC = () => {
               value={value}
               onChange={(e) => updateField(key, e.target.value)}
             >
-              <option value="buyer">Usuario comprador</option>
-              <option value="seller">Vendedor particular</option>
+              <option value="user">Usuario</option>
             </select>
           </div>
         );
@@ -501,9 +577,21 @@ export const AdminConfigCenterTab: React.FC = () => {
       const isHexColor = /^#[0-9A-Fa-f]{6}$/.test(value);
       return (
         <div key={key} className="vm-field">
-          <label className="vm-label" htmlFor={`cfg-${key}`}>
-            {labelText}
-          </label>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            {!isHexColor && value !== "" && (
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost"
+                style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.75rem" }}
+                onClick={() => updateField(key, "")}
+              >
+                Vaciar texto
+              </button>
+            )}
+          </div>
           <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
             {isHexColor ? (
               <>
@@ -522,15 +610,21 @@ export const AdminConfigCenterTab: React.FC = () => {
                     cursor: "pointer",
                   }}
                 />
-                <span style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
-                  Pulse la muestra para elegir el tono; el sistema comprueba automáticamente que sea fácil de leer.
-                </span>
+                <input
+                  type="text"
+                  aria-label={`Código hexadecimal de ${labelText}`}
+                  className="vm-input vm-mono"
+                  value={value}
+                  onChange={(e) => updateField(key, e.target.value)}
+                  style={{ maxWidth: "130px" }}
+                />
               </>
             ) : (
               <input
                 id={`cfg-${key}`}
                 type="text"
                 className="vm-input"
+                placeholder="Vacío = texto oculto"
                 value={value}
                 onChange={(e) => updateField(key, e.target.value)}
               />
@@ -869,13 +963,33 @@ export const AdminConfigCenterTab: React.FC = () => {
                             </label>
                           ) : (
                             <div key={ck} className="vm-field">
-                              <label className="vm-label" htmlFor={`cfg-nested-${k}-${ck}`}>
-                                {humanizeAdminKey(ck)}
-                              </label>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: "8px",
+                                }}
+                              >
+                                <label className="vm-label" htmlFor={`cfg-nested-${k}-${ck}`}>
+                                  {humanizeAdminKey(ck)}
+                                </label>
+                                {String(cv) !== "" && (
+                                  <button
+                                    type="button"
+                                    className="vm-btn vm-btn-ghost"
+                                    style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.75rem" }}
+                                    onClick={() => updateNestedField(k, ck, "")}
+                                  >
+                                    Vaciar
+                                  </button>
+                                )}
+                              </div>
                               <input
                                 id={`cfg-nested-${k}-${ck}`}
                                 type="text"
                                 className="vm-input"
+                                placeholder="Vacío = ocultar texto"
                                 value={String(cv)}
                                 onChange={(e) => updateNestedField(k, ck, e.target.value)}
                               />

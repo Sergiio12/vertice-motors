@@ -256,7 +256,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const refreshPublicConfig = useCallback(async (preview = false) => {
     try {
       const url = preview ? "/api/v1/config/public/?preview=1" : "/api/v1/config/public/";
-      const data = await apiRequest<Partial<PublicConfigPayload>>(url);
+      const data = await apiRequest<Partial<PublicConfigPayload>>(url, { bypassCache: preview });
       if (data && data.sections && data.sections.visual_identity) {
         setConfig({
           version: data.version ?? 1,
@@ -308,6 +308,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const root = document.documentElement;
     root.setAttribute("data-theme", effectiveTheme);
     root.setAttribute("data-radius", vis.radius_profile || "precision");
+    root.setAttribute("data-button-style", vis.button_style || "solid");
+    root.setAttribute("data-border-style", vis.border_style || "subtle");
+    root.setAttribute("data-shadow-style", vis.shadow_style || "soft");
+    root.setAttribute("data-container", vis.container_width || "standard");
 
     root.style.setProperty("--vm-font-display", `"${vis.font_display}", "Manrope", system-ui, sans-serif`);
     root.style.setProperty("--vm-font-body", `"${vis.font_body}", system-ui, sans-serif`);
@@ -324,6 +328,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       root.style.setProperty("--vm-text-primary", vis.text_primary);
       root.style.setProperty("--vm-text-secondary", vis.text_secondary);
       root.style.setProperty("--vm-border-subtle", vis.border_subtle);
+      if (vis.status_success) root.style.setProperty("--vm-status-success", vis.status_success);
+      if (vis.status_warning) root.style.setProperty("--vm-status-warning", vis.status_warning);
+      if (vis.status_danger) root.style.setProperty("--vm-status-danger", vis.status_danger);
     } else {
       // Limpia estilos inline para que la hoja [data-theme="light"|"dark"] gobierne con contraste verificado
       for (const prop of [
@@ -377,7 +384,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const uiLabel = useCallback(
-    (key: string, fallback: string) => config.sections.visual_identity.ui_labels?.[key] || fallback,
+    (key: string, fallback: string) => {
+      const labels = config.sections.visual_identity.ui_labels;
+      if (labels && Object.prototype.hasOwnProperty.call(labels, key)) {
+        return String(labels[key] ?? "");
+      }
+      return fallback;
+    },
     [config]
   );
 

@@ -129,10 +129,6 @@ class RegisterView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        requested_kind = data["account_kind"]
-        if requested_kind == "seller" and not forms_cfg.get("allow_seller_self_registration", True):
-            requested_kind = "buyer"
-
         with transaction.atomic():
             user = User.objects.create_user(
                 email=data["email"],
@@ -143,7 +139,7 @@ class RegisterView(APIView):
                 seller_type=data.get("seller_type", "private"),
                 company_name=data.get("company_name", ""),
                 marketing_opt_in=data.get("marketing_opt_in", False),
-                role_slug=requested_kind,
+                role_slug="user",
             )
             _complete_authenticated_session(request, user, mfa_verified=False)
             record_audit_event(
@@ -182,6 +178,30 @@ class LoginView(APIView):
 
         user = authenticate(request, username=email, password=password)
         if user is None:
+            candidate = User.objects.filter(email=email).first()
+            if (
+                candidate is not None
+                and candidate.check_password(password)
+                and (not candidate.is_active or candidate.account_status != "active")
+            ):
+                record_audit_event(
+                    domain="auth",
+                    action="login_blocked_status",
+                    summary="Intento de acceso a cuenta sancionada o inactiva.",
+                    actor=candidate,
+                    request=request,
+                    outcome="denied",
+                )
+                reason_suffix = f" Motivo: {candidate.sanction_reason}" if candidate.sanction_reason else ""
+                return Response(
+                    {
+                        "error": {
+                            "code": "account_inactive",
+                            "message": f"Esta cuenta se encuentra suspendida por administración.{reason_suffix}",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             record_audit_event(
                 domain="auth",
                 action="login_failed",
@@ -204,8 +224,14 @@ class LoginView(APIView):
                 request=request,
                 outcome="denied",
             )
+            reason_suffix = f" Motivo: {user.sanction_reason}" if user.sanction_reason else ""
             return Response(
-                {"error": {"code": "account_inactive", "message": "Esta cuenta no se encuentra activa."}},
+                {
+                    "error": {
+                        "code": "account_inactive",
+                        "message": f"Esta cuenta se encuentra suspendida por administración.{reason_suffix}",
+                    }
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -592,12 +618,12 @@ class AccountDeleteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if user.role_slug == "superadmin" and User.objects.filter(role_slug="superadmin", is_active=True).count() <= 1:
+        if user.role_slug == "admin" and User.objects.filter(role_slug="admin", is_active=True).count() <= 1:
             return Response(
                 {
                     "error": {
-                        "code": "last_superadmin",
-                        "message": "No puede eliminar la única cuenta de superadministración activa de la plataforma.",
+                        "code": "last_admin",
+                        "message": "No puede eliminar la única cuenta de administración activa de la plataforma.",
                     }
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -685,22 +711,12 @@ class AdminUserDetailView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        if target.hierarchy_level >= actor.hierarchy_level and actor.role_slug != "superadmin":
-            record_audit_event(
-                domain="security",
-                action="privilege_escalation_blocked",
-                summary="Intento bloqueado de modificar una cuenta de igual o mayor jerarquía.",
-                actor=actor,
-                request=request,
-                target_type="User",
-                target_id=str(target.public_id),
-                outcome="denied",
-            )
+        if actor.role_slug != "admin" and not actor.is_superuser:
             return Response(
                 {
                     "error": {
                         "code": "hierarchy_violation",
-                        "message": "No está autorizado para gestionar cuentas de jerarquía igual o superior.",
+                        "message": "Solo cuentas de administración tienen autorización para gestionar cuentas.",
                     }
                 },
                 status=status.HTTP_403_FORBIDDEN,
@@ -744,6 +760,10 @@ class AdminUserDetailView(APIView):
                 )
 
         with transaction.atomic():
+            for profile_field in ("full_name", "phone", "city", "seller_type", "company_name"):
+                if profile_field in changes:
+                    setattr(target, profile_field, changes[profile_field])
+
             if "role_slug" in changes:
                 new_role_slug = changes["role_slug"]
                 role_obj = RoleDefinition.objects.filter(slug=new_role_slug).first()
@@ -752,29 +772,22 @@ class AdminUserDetailView(APIView):
                         {"error": {"code": "unknown_role", "message": "El rol indicado no existe."}},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
-                if role_obj.hierarchy_level > actor.hierarchy_level or (
-                    new_role_slug == "superadmin" and actor.role_slug != "superadmin"
+                if (
+                    target.role_slug == "admin"
+                    and new_role_slug != "admin"
+                    and User.objects.filter(role_slug="admin", is_active=True).count() <= 1
                 ):
                     return Response(
                         {
                             "error": {
-                                "code": "privilege_escalation_blocked",
-                                "message": "No puede asignar un rol con privilegios superiores a los suyos.",
+                                "code": "last_admin",
+                                "message": "Debe mantenerse al menos una cuenta de administración activa.",
                             }
                         },
-                        status=status.HTTP_403_FORBIDDEN,
-                    )
-                if not actor_can_grant_permissions(actor, set(role_obj.clean_permissions())):
-                    return Response(
-                        {
-                            "error": {
-                                "code": "permission_subset_violation",
-                                "message": "El rol destino contiene permisos que su cuenta no puede delegar.",
-                            }
-                        },
-                        status=status.HTTP_403_FORBIDDEN,
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
                 target.role_slug = new_role_slug
+                target.is_staff = new_role_slug == "admin"
 
             if "custom_permissions" in changes:
                 req_perms = set(changes["custom_permissions"])
@@ -790,11 +803,21 @@ class AdminUserDetailView(APIView):
                     )
                 target.custom_permissions = sorted(req_perms)
 
+            if "sanction_reason" in changes:
+                target.sanction_reason = str(changes["sanction_reason"] or "").strip()[:280]
+
             if "account_status" in changes:
                 target.account_status = changes["account_status"]
                 target.is_active = changes["account_status"] == "active"
                 if not target.is_active:
+                    target.sanctioned_at = timezone.now()
+                    if not target.sanction_reason:
+                        target.sanction_reason = "Cuenta suspendida por administración."
                     UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
+                else:
+                    target.sanctioned_at = None
+                    if "sanction_reason" not in changes:
+                        target.sanction_reason = ""
 
             target.save()
             record_audit_event(
@@ -808,7 +831,50 @@ class AdminUserDetailView(APIView):
                 metadata={"changes": changes},
             )
 
-        return Response({"user": UserProfileSerializer(target).data})
+        serialized = UserProfileSerializer(target).data
+        return Response({**serialized, "user": serialized})
+
+    def delete(self, request, public_id: str):
+        actor: User = request.user
+        target = get_object_or_404(User, public_id=public_id)
+
+        if target.pk == actor.pk:
+            return Response(
+                {
+                    "error": {
+                        "code": "self_deletion_blocked",
+                        "message": "No puede eliminar su propia cuenta administrativa en uso.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if target.role_slug == "admin" and User.objects.filter(role_slug="admin", is_active=True).count() <= 1:
+            return Response(
+                {
+                    "error": {
+                        "code": "last_admin",
+                        "message": "No puede eliminar la única cuenta de administración activa.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target_email = target.email
+        target_pub_id = str(target.public_id)
+        with transaction.atomic():
+            UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
+            target.delete()
+            record_audit_event(
+                domain="accounts",
+                action="admin_user_deleted",
+                summary=f"Cuenta '{target_email}' eliminada por administración.",
+                actor=actor,
+                request=request,
+                target_type="User",
+                target_id=target_pub_id,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AdminRoleListCreateView(APIView):
@@ -818,7 +884,7 @@ class AdminRoleListCreateView(APIView):
         return [make_permission_class("users.manage_roles", require_reauth=True)()]
 
     def get(self, request):
-        roles = RoleDefinition.objects.all()
+        roles = RoleDefinition.objects.filter(slug__in=["admin", "user"])
         return Response(
             {
                 "roles": RoleDefinitionSerializer(roles, many=True).data,
@@ -829,25 +895,15 @@ class AdminRoleListCreateView(APIView):
         )
 
     def post(self, request):
-        serializer = RoleDefinitionSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        perms = set(serializer.validated_data.get("permissions", []))
-        if not actor_can_grant_permissions(request.user, perms):
-            return Response(
-                {"error": {"code": "permission_subset_violation", "message": "Permisos fuera de su alcance de delegación."}},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        role = serializer.save(is_system=False)
-        record_audit_event(
-            domain="accounts",
-            action="custom_role_created",
-            summary=f"Nuevo rol personalizado '{role.slug}' creado.",
-            actor=request.user,
-            request=request,
-            target_type="RoleDefinition",
-            target_id=role.slug,
+        return Response(
+            {
+                "error": {
+                    "code": "two_roles_enforced",
+                    "message": "La aplicación mantiene exclusivamente dos roles: 'admin' (Administrador) y 'user' (Usuario).",
+                }
+            },
+            status=status.HTTP_400_BAD_REQUEST,
         )
-        return Response({"role": RoleDefinitionSerializer(role).data}, status=status.HTTP_201_CREATED)
 
 
 class AdminRoleDetailView(APIView):
@@ -855,12 +911,12 @@ class AdminRoleDetailView(APIView):
 
     def patch(self, request, slug: str):
         role = get_object_or_404(RoleDefinition, slug=slug)
-        if role.slug == "superadmin":
+        if role.slug in ("admin", "superadmin"):
             return Response(
                 {
                     "error": {
-                        "code": "immutable_superadmin_role",
-                        "message": "El rol del sistema 'superadmin' no puede restringirse ni alterarse.",
+                        "code": "immutable_admin_role",
+                        "message": "El rol del sistema 'admin' posee acceso íntegro y no puede degradarse.",
                     }
                 },
                 status=status.HTTP_400_BAD_REQUEST,

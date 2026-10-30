@@ -67,10 +67,11 @@ const FIELD_TYPE_ES: Record<string, string> = {
   boolean: "Sí / No",
 };
 
-const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw", string> = {
+const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw" | "draft", string> = {
   approve: "Anuncio aprobado y publicado en el escaparate.",
-  reject: "Anuncio devuelto al vendedor con indicaciones de mejora.",
+  reject: "Solicitud rechazada con indicaciones para el usuario.",
   withdraw: "Anuncio retirado del catálogo público.",
+  draft: "Anuncio movido a estado borrador (oculto para usuarios).",
 };
 
 export const AdminWorkspacePage: React.FC = () => {
@@ -191,12 +192,15 @@ export const AdminWorkspacePage: React.FC = () => {
     (metadata?.categories ?? []).map((c) => [c.slug, c.name])
   );
 
-  const handleModAction = async (publicId: string, action: "approve" | "reject" | "withdraw") => {
+  const handleModAction = async (
+    publicId: string,
+    action: "approve" | "reject" | "withdraw" | "draft"
+  ) => {
     setFeedback(null);
     try {
-      await apiRequest(`/api/v1/seller/listings/${publicId}/transition/`, {
+      await apiRequest(`/api/v1/admin/moderation/listings/${publicId}/decision/`, {
         method: "POST",
-        body: { action, notes: rejectNotes[publicId] ?? "" },
+        body: { decision: action, notes: rejectNotes[publicId] ?? "" },
       });
       await loadModeration();
       setFeedback({ ok: true, text: MOD_ACTION_CONFIRMATION_ES[action] });
@@ -544,10 +548,11 @@ export const AdminWorkspacePage: React.FC = () => {
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
             {[
               ["", "Todos"],
-              ["pending_moderation", `En revisión (${modCounts.pending_moderation ?? 0})`],
+              ["pending_moderation", `Solicitudes pendientes (${modCounts.pending_moderation ?? 0})`],
               ["published", `Publicados (${modCounts.published ?? 0})`],
+              ["draft", `Borradores (${modCounts.draft ?? 0})`],
               ["sold", `Vendidos (${modCounts.sold ?? 0})`],
-              ["rejected", `Devueltos (${modCounts.rejected ?? 0})`],
+              ["rejected", `Rechazados (${modCounts.rejected ?? 0})`],
             ].map(([val, label]) => (
               <button
                 key={val}
@@ -660,14 +665,46 @@ export const AdminWorkspacePage: React.FC = () => {
                       to={`/vehiculo/${item.slug}`}
                       className="vm-btn vm-btn-secondary vm-btn-sm"
                     >
-                      Ver anuncio
+                      Ver / Editar
                     </Link>
+                    {item.status !== "draft" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleModAction(item.public_id, "draft")}
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                      >
+                        Pasar a borrador
+                      </button>
+                    )}
+                    {item.status === "draft" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleModAction(item.public_id, "approve")}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                      >
+                        Publicar
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleToggleFeatured(item.public_id, !item.is_featured)}
                       className={`vm-btn vm-btn-sm ${item.is_featured ? "vm-btn-primary" : "vm-btn-ghost"}`}
                     >
-                      {item.is_featured ? "★ Destacado en portada" : "☆ Destacar"}
+                      {item.is_featured ? "★ Destacado" : "☆ Destacar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await apiRequest(`/api/v1/seller/listings/${item.public_id}/`, {
+                          method: "DELETE",
+                        });
+                        await loadModeration();
+                        setFeedback({ ok: true, text: "Anuncio eliminado permanentemente." });
+                      }}
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      style={{ color: "var(--vm-status-danger)" }}
+                    >
+                      Eliminar
                     </button>
                   </div>
                 </div>
@@ -1247,8 +1284,9 @@ export const AdminWorkspacePage: React.FC = () => {
                       </span>
                     </div>
                     <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
-                      Perfil: <strong>{u.role_name}</strong> · Doble verificación:{" "}
+                      Rol: <strong>{u.role_slug === "admin" ? "Administrador" : "Usuario"}</strong> · Doble verificación:{" "}
                       <strong>{u.mfa_enabled ? "Activa" : "No configurada"}</strong>
+                      {u.sanction_reason ? ` · Motivo sanción: ${u.sanction_reason}` : ""}
                     </div>
                   </div>
 
@@ -1256,19 +1294,16 @@ export const AdminWorkspacePage: React.FC = () => {
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
                       {hasPerm("users.manage_roles") && (
                         <select
-                          aria-label={`Cambiar perfil de ${u.email}`}
+                          aria-label={`Cambiar rol de ${u.email}`}
                           className="vm-select"
-                          style={{ minHeight: "38px", width: "auto", minWidth: "185px" }}
+                          style={{ minHeight: "40px", width: "auto", minWidth: "165px" }}
                           value={u.role_slug}
                           onChange={(e) =>
                             void handleUpdateUserAccount(u.public_id, { role_slug: e.target.value })
                           }
                         >
-                          {rolesList.map((r) => (
-                            <option key={r.slug} value={r.slug}>
-                              {r.name}
-                            </option>
-                          ))}
+                          <option value="user">Usuario</option>
+                          <option value="admin">Administrador</option>
                         </select>
                       )}
                       <button
@@ -1276,11 +1311,29 @@ export const AdminWorkspacePage: React.FC = () => {
                         onClick={() =>
                           void handleUpdateUserAccount(u.public_id, {
                             account_status: u.account_status === "active" ? "suspended" : "active",
+                            sanction_reason:
+                              u.account_status === "active"
+                                ? "Cuenta sancionada por administración"
+                                : "",
                           })
                         }
                         className="vm-btn vm-btn-secondary vm-btn-sm"
                       >
-                        {u.account_status === "active" ? "Suspender" : "Reactivar"}
+                        {u.account_status === "active" ? "Sancionar / Suspender" : "Reactivar cuenta"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiRequest(`/api/v1/admin/users/${u.public_id}/`, {
+                            method: "DELETE",
+                          });
+                          await loadUsersAndRoles();
+                          setFeedback({ ok: true, text: "Cuenta de usuario eliminada." });
+                        }}
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                        style={{ color: "var(--vm-status-danger)" }}
+                      >
+                        Eliminar cuenta
                       </button>
                     </div>
                   )}

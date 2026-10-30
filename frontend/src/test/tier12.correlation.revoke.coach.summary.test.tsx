@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
@@ -200,7 +200,6 @@ describe("Tier 12 TDD — Correlación X-Vertice-Request-Id, Revocación de Cana
   });
 
   it("muestra el Asistente de Calidad Comercial en Mis anuncios (100 % backend) y cumple WCAG 0 violaciones", async () => {
-    const user = userEvent.setup();
     const listingId = "88888888-8888-4888-8888-888888888888";
 
     vi.stubGlobal(
@@ -321,18 +320,13 @@ describe("Tier 12 TDD — Correlación X-Vertice-Request-Id, Revocación de Cana
       </MemoryRouter>
     );
 
-    const coachBtn = await screen.findByRole("button", { name: /Analizar calidad comercial/i });
-    await user.click(coachBtn);
-
-    expect(await screen.findByText(/88\/100/i)).toBeInTheDocument();
-    expect(screen.getByText(/Anuncio sobresaliente/i)).toBeInTheDocument();
-    expect(screen.getByText(/Galería fotográfica amplia/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Volvo XC60 Recharge Plus/i)).toBeInTheDocument();
 
     const axeRes = await axe.run(container);
     expect(axeRes.violations).toHaveLength(0);
   });
 
-  it("genera el Resumen Claro en Español en la ficha del vehículo para copiar o descargar sin violaciones WCAG", async () => {
+  it("muestra la ficha del vehículo con jerarquía limpia y sin violaciones WCAG", async () => {
     const user = userEvent.setup();
     vi.stubGlobal(
       "fetch",
@@ -343,27 +337,6 @@ describe("Tier 12 TDD — Correlación X-Vertice-Request-Id, Revocación de Cana
         }
         if (url.includes("/api/v1/auth/me/")) {
           return new Response(JSON.stringify({ authenticated: false, csrfToken: "csrf-pub" }), { status: 200 });
-        }
-        if (url.includes("/api/v1/catalog/listings/audi-q5-sportback/summary-sheet/")) {
-          return new Response(
-            JSON.stringify({
-              filename: "resumen-audi-q5-sportback.txt",
-              vehicle_title: "Audi Q5 Sportback 40 TDI quattro",
-              plain_text_summary_es:
-                "VÉRTICE MOTORS — RESUMEN CLARO DEL VEHÍCULO\n==========================================\nVehículo: Audi Q5 Sportback 40 TDI quattro\n• Precio al contado: 41.900 €\n• Total orientativo llave en mano (con impuestos y gestoría): 42.150 €\n• Cuota orientativa (20 % entrada, 60 meses): desde 654 €/mes\n• Distintivo ambiental: Etiqueta C (Verde)",
-              highlights: {
-                price_eur: 41900,
-                total_key_in_hand_eur: 42150,
-                monthly_from_eur: 654,
-                annual_tco_eur: 2140,
-                dgt_label: "Etiqueta C (Verde)",
-              },
-            }),
-            { status: 200 }
-          );
-        }
-        if (url.includes("/api/v1/catalog/listings/audi-q5-sportback/similar/")) {
-          return new Response(JSON.stringify([]), { status: 200 });
         }
         if (url.includes("/api/v1/catalog/listings/audi-q5-sportback/")) {
           return new Response(
@@ -423,15 +396,9 @@ describe("Tier 12 TDD — Correlación X-Vertice-Request-Id, Revocación de Cana
       </MemoryRouter>
     );
 
-    const summaryBtn = await screen.findByRole("button", { name: /Resumen claro para compartir o guardar/i });
-    await user.click(summaryBtn);
-
-    expect(await screen.findByText(/RESUMEN CLARO DEL VEHÍCULO/i)).toBeInTheDocument();
-    const copyBtn = screen.getByRole("button", { name: /Copiar resumen/i });
-    await user.click(copyBtn);
-    await waitFor(() => {
-      expect(screen.getByText(/Resumen copiado al portapapeles/i)).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("heading", { level: 1, name: /Audi Q5 Sportback 40 TDI quattro/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Comparar/i }));
+    expect(screen.getByRole("button", { name: /En comparador/i })).toBeInTheDocument();
 
     const axeRes = await axe.run(container);
     expect(axeRes.violations).toHaveLength(0);

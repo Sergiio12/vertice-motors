@@ -38,12 +38,12 @@ def test_channel_proof_of_possession_mac_and_38_aead_columns_with_sql_privilege_
     call_command("seed_vertice", "--with-demo-data")
 
     # 1. Verificar cifrado AEAD en reposo sobre las 6 nuevas columnas críticas (38 totales)
-    role = RoleDefinition.objects.filter(slug="superadmin").first()
+    role = RoleDefinition.objects.filter(slug="admin").first()
     assert role is not None
     raw_role_perms = _raw_col(RoleDefinition, role.pk, "permissions")
     assert raw_role_perms.startswith("enc:v1:")
 
-    buyer = User.objects.filter(role_slug="buyer").first()
+    buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert buyer is not None
     buyer.custom_permissions = ["marketplace.favorite_listings"]
     buyer.save(update_fields=["custom_permissions"])
@@ -199,7 +199,7 @@ def test_seller_price_impact_simulator_owner_isolated_and_backend_computed(clien
     call_command("seed_vertice", "--with-demo-data")
     listing = VehicleListing.objects.select_related("owner").filter(status="published").first()
     assert listing is not None
-    other_buyer = User.objects.filter(role_slug="buyer").first()
+    other_buyer = User.objects.filter(email="comprador.demo@verticemotors.local").first()
     assert other_buyer is not None
 
     proposed_price = max(1000, int(round(listing.price_eur * 0.94)))
