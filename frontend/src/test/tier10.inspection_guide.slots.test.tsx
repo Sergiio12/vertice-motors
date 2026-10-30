@@ -53,12 +53,12 @@ describe("TDD Tier 10 — Guía de Revisión Mecánica en Lenguaje Llano, Pregun
                 {
                   area: "Salud de la batería y recarga",
                   what_to_look_for_es:
-                    "Solicitar certificado reciente del estado de salud de la batería (SoH) y verificar ambos cables.",
+                    "Solicitar diagnóstico reciente del estado de salud de la batería (SoH) y verificar ambos cables.",
                   why_it_matters_es: "Determina la autonomía real diaria.",
                 },
               ],
               suggested_questions_es: [
-                "¿Cuenta con certificado reciente de salud de la batería (SoH) y se entregan ambos cables de carga?",
+                "¿Cuenta con diagnóstico reciente de salud de la batería (SoH) y se entregan ambos cables de carga?",
               ],
             }),
             { status: 200 }
@@ -89,7 +89,7 @@ describe("TDD Tier 10 — Guía de Revisión Mecánica en Lenguaje Llano, Pregun
             JSON.stringify({
               transfer: {
                 region: "Madrid",
-                sale_mode: "dealer",
+                sale_mode: "professional",
                 vehicle_price_eur: 89500,
                 itp_rate_pct: 0,
                 transfer_tax_eur: 0,
@@ -138,7 +138,7 @@ describe("TDD Tier 10 — Guía de Revisión Mecánica en Lenguaje Llano, Pregun
               province: "Madrid",
               city: "Madrid",
               description: "Unidad nacional con batería Performance Plus.",
-              commercial_tags: ["Certificado VÉRTICE"],
+              commercial_tags: ["Único propietario"],
               dynamic_attributes: {},
               primary_image: "",
               images: [],
@@ -148,10 +148,8 @@ describe("TDD Tier 10 — Guía de Revisión Mecánica en Lenguaje Llano, Pregun
               is_favorited: false,
               seller: {
                 display_name: "Centro Oficial Madrid",
-                seller_type: "dealer",
+                seller_type: "professional",
                 city: "Madrid",
-                dealer_slug: "centro-oficial-madrid",
-                dealer_verified: true,
               },
               published_at: "2026-10-20T10:00:00Z",
             }),
@@ -173,11 +171,11 @@ describe("TDD Tier 10 — Guía de Revisión Mecánica en Lenguaje Llano, Pregun
 
     // 2. Pregunta rápida en 1 clic rellena el recuadro de Mensaje
     const quickQBtn = await screen.findByRole("button", {
-      name: /¿Cuenta con certificado reciente de salud de la batería/i,
+      name: /¿Cuenta con diagnóstico reciente de salud de la batería/i,
     });
     fireEvent.click(quickQBtn);
     const msgBox = screen.getByLabelText(/Mensaje/i) as HTMLTextAreaElement;
-    expect(msgBox.value).toContain("certificado reciente de salud de la batería");
+    expect(msgBox.value).toContain("diagnóstico reciente de salud de la batería");
 
     // 3. Reserva de cita con huecos libres reales del servidor en 1 clic
     const openApptBtn = screen.getByRole("button", { name: /Reservar cita o prueba/i });

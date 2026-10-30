@@ -30,7 +30,7 @@ export const AuthPage: React.FC = () => {
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
   const [accountKind, setAccountKind] = useState<"buyer" | "seller">("buyer");
-  const [sellerType, setSellerType] = useState<"private" | "dealer">("private");
+  const [sellerType, setSellerType] = useState<"private" | "professional">("private");
   const [companyName, setCompanyName] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
 
@@ -177,7 +177,7 @@ export const AuthPage: React.FC = () => {
               <div>
                 <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Citas de visita, prueba o videollamada</div>
                 <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Consulta el estado de tus solicitudes con concesionarios verificados y propietarios desde un único buzón privado.
+                  Consulta el estado de tus solicitudes con vendedores profesionales y propietarios particulares desde un único buzón privado.
                 </div>
               </div>
             </div>
@@ -473,16 +473,16 @@ export const AuthPage: React.FC = () => {
                       id="reg-seller-type"
                       className="vm-select"
                       value={sellerType}
-                      onChange={(e) => setSellerType(e.target.value as "private" | "dealer")}
+                      onChange={(e) => setSellerType(e.target.value as "private" | "professional")}
                     >
                       <option value="private">Propietario particular</option>
-                      <option value="dealer">Concesionario / Profesional</option>
+                      <option value="professional">Vendedor profesional / Empresa</option>
                     </select>
                   </div>
-                  {sellerType === "dealer" && (
+                  {sellerType === "professional" && (
                     <div className="vm-field">
                       <label htmlFor="reg-company" className="vm-label">
-                        Nombre comercial del concesionario
+                        Nombre comercial o empresa
                       </label>
                       <input
                         id="reg-company"

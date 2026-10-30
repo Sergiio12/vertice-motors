@@ -124,10 +124,8 @@ describe("VÉRTICE Motors — Tier 6: Presupuesto Mensual Inverso, Filtro DGT, C
                   primary_image: "",
                   is_favorited: false,
                   seller: {
-                    seller_type: "dealer",
+                    seller_type: "professional",
                     display_name: "VÉRTICE Cáceres",
-                    dealer_slug: "vertice-caceres",
-                    dealer_verified: true,
                   },
                 },
               ],
@@ -255,7 +253,7 @@ describe("VÉRTICE Motors — Tier 6: Presupuesto Mensual Inverso, Filtro DGT, C
               transfer: {
                 price_eur: 82000,
                 region: "Madrid",
-                sale_mode: "dealer",
+                sale_mode: "professional",
                 itp_rate_pct: 0,
                 estimated_tax_base_eur: 65600,
                 itp_tax_eur: 0,
@@ -314,10 +312,8 @@ describe("VÉRTICE Motors — Tier 6: Presupuesto Mensual Inverso, Filtro DGT, C
               price_history: [],
               is_favorited: false,
               seller: {
-                seller_type: "dealer",
+                seller_type: "professional",
                 display_name: "VÉRTICE Madrid",
-                dealer_slug: "vertice-madrid",
-                dealer_verified: true,
               },
             }),
             { status: 200 }

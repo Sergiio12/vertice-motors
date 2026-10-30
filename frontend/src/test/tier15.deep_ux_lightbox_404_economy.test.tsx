@@ -97,7 +97,7 @@ vi.mock("../api/client", () => ({
           deviation_pct: -7.2,
           explanation_es: "Situado un 7,2 % por debajo de la media.",
         },
-        commercial_tags: ["Certificado VÉRTICE"],
+        commercial_tags: ["Único propietario"],
         primary_image: "/media/vehicles/bmw-adventure-moto.jpg",
         images: [
           { id: 1, image_url: "/media/vehicles/bmw-adventure-moto.jpg", alt_text: "Vista lateral BMW", sort_order: 0 },
@@ -110,9 +110,7 @@ vi.mock("../api/client", () => ({
         ],
         seller: {
           display_name: "Vértice Selección Extremadura",
-          seller_type: "dealer",
-          dealer_slug: "vertice-seleccion-extremadura",
-          dealer_verified: true,
+          seller_type: "professional",
           city: "Cáceres",
         },
       };

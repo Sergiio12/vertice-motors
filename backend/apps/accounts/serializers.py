@@ -23,10 +23,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "city",
             "seller_type",
             "company_name",
-            "dealer_slug",
-            "dealer_verified",
-            "dealer_bio",
-            "dealer_schedule",
             "role_slug",
             "role_name",
             "account_status",
@@ -40,8 +36,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "public_id",
             "email",
-            "dealer_slug",
-            "dealer_verified",
             "role_slug",
             "role_name",
             "account_status",
@@ -76,8 +70,6 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         "mfa_enabled",
         "mfa_secret",
         "email_verified",
-        "dealer_verified",
-        "dealer_slug",
     }
 
     class Meta:
@@ -88,8 +80,6 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
             "city",
             "seller_type",
             "company_name",
-            "dealer_bio",
-            "dealer_schedule",
             "marketing_opt_in",
         ]
 
@@ -111,7 +101,7 @@ class RegisterSerializer(serializers.Serializer):
     city = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
     account_kind = serializers.ChoiceField(choices=[("buyer", "Comprador"), ("seller", "Vendedor")], default="buyer")
     seller_type = serializers.ChoiceField(
-        choices=[("private", "Particular"), ("dealer", "Profesional")],
+        choices=[("private", "Particular"), ("professional", "Profesional")],
         required=False,
         default="private",
     )
@@ -236,7 +226,6 @@ class RoleDefinitionSerializer(serializers.ModelSerializer):
 class AdminUserUpdateSerializer(serializers.Serializer):
     account_status = serializers.ChoiceField(choices=["active", "suspended"], required=False)
     role_slug = serializers.SlugField(max_length=48, required=False)
-    dealer_verified = serializers.BooleanField(required=False)
     custom_permissions = serializers.ListField(
         child=serializers.CharField(max_length=80),
         required=False,

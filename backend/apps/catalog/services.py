@@ -68,7 +68,7 @@ def check_seller_listing_quota(owner) -> None:
     if owner.role_slug in ("admin", "superadmin"):
         return
     policy = get_published_section("users_permissions")
-    limit_key = "max_active_listings_dealer" if owner.seller_type == "dealer" else "max_active_listings_seller"
+    limit_key = "max_active_listings_professional" if owner.seller_type == "professional" else "max_active_listings_seller"
     max_allowed = int(policy.get(limit_key, 12))
     active_count = VehicleListing.objects.filter(
         owner=owner,

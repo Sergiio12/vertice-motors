@@ -128,12 +128,8 @@ export interface UserProfile {
   full_name: string;
   phone: string;
   city: string;
-  seller_type: "private" | "dealer";
+  seller_type: "private" | "professional";
   company_name: string;
-  dealer_slug?: string | null;
-  dealer_verified?: boolean;
-  dealer_bio?: string;
-  dealer_schedule?: string;
   role_slug: string;
   role_name: string;
   account_status: string;
@@ -221,7 +217,6 @@ export interface MarketPriceIndicator {
 
 export interface CatalogPulseResponse {
   published_total: number;
-  verified_dealers_count: number;
   dgt_eco_zero_count: number;
   min_monthly_from_eur: number | null;
   recent_price_drops_count: number;
@@ -302,33 +297,10 @@ export interface VehicleListing {
   moderation_notes?: string;
   seller?: {
     display_name: string;
-    seller_type: "private" | "dealer";
+    seller_type: "private" | "professional";
     city: string;
-    dealer_slug?: string | null;
-    dealer_verified?: boolean;
   };
   published_at: string | null;
-}
-
-export interface PublicDealerProfile {
-  dealer_slug: string;
-  company_name: string;
-  initials?: string;
-  city: string;
-  dealer_verified: boolean;
-  trust_badge_label?: string;
-  dealer_bio: string;
-  dealer_schedule: string;
-  published_listings_count: number;
-  min_price_eur?: number | null;
-  max_price_eur?: number | null;
-  min_monthly_from_eur?: number | null;
-  response_rate_pct: number;
-  response_badge_es?: string;
-  cover_image_url?: string;
-  brands_summary_es?: string;
-  categories_summary_es?: string;
-  member_since: string;
 }
 
 export interface PaginatedResponse<T> {
@@ -385,7 +357,7 @@ export interface ServerVehicleQuoteResponse {
   transfer: {
     price_eur: number;
     region: string;
-    sale_mode: "private" | "dealer";
+    sale_mode: "private" | "professional";
     itp_rate_pct: number;
     estimated_tax_base_eur: number;
     itp_tax_eur: number;

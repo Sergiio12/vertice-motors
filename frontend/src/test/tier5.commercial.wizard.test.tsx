@@ -83,7 +83,7 @@ describe("VÉRTICE Motors — Tier 5: Distintivo DGT, Hoja de Compra Segura, Tas
                   transmission: "automatico",
                   province: "Madrid",
                   city: "Madrid",
-                  commercial_tags: ["Certificado VÉRTICE"],
+                  commercial_tags: ["Único propietario"],
                   dynamic_attributes: {},
                   environmental_badge: {
                     code: "0",
@@ -156,7 +156,7 @@ describe("VÉRTICE Motors — Tier 5: Distintivo DGT, Hoja de Compra Segura, Tas
                 transfer: {
                   price_eur: 98500,
                   region: "Madrid",
-                  sale_mode: "dealer",
+                  sale_mode: "professional",
                   itp_rate_pct: 0,
                   estimated_tax_base_eur: 78800,
                   itp_tax_eur: 0,
@@ -210,7 +210,7 @@ describe("VÉRTICE Motors — Tier 5: Distintivo DGT, Hoja de Compra Segura, Tas
               color: "Negro Jet",
               province: "Madrid",
               city: "Madrid",
-              commercial_tags: ["Certificado VÉRTICE"],
+              commercial_tags: ["Único propietario"],
               dynamic_attributes: {},
               environmental_badge: {
                 code: "0",
@@ -220,13 +220,13 @@ describe("VÉRTICE Motors — Tier 5: Distintivo DGT, Hoja de Compra Segura, Tas
               primary_image: "/media/vehicles/taycan-performance.jpg",
               images: [],
               price_history: [],
-              seller: { display_name: "Centro Oficial Madrid", seller_type: "dealer", city: "Madrid", dealer_verified: true },
+              seller: { display_name: "Centro Oficial Madrid", seller_type: "professional", city: "Madrid" },
               is_featured: true,
               status: "published",
               is_favorited: false,
               is_owner: false,
               moderation_notes: "",
-              description: "Unidad eléctrica certificada.",
+              description: "Unidad eléctrica revisada.",
               published_at: "2026-10-28T10:00:00Z",
             }),
             { status: 200 }

@@ -49,7 +49,7 @@ def _make_listing(owner: User, *, slug: str = "porsche-gt3-touring", price: int 
         city="Madrid",
         status="published",
         published_at=timezone.now(),
-        description="Unidad certificada con historial completo de mantenimiento oficial.",
+        description="Unidad revisada con historial completo de mantenimiento oficial.",
     )
 
 

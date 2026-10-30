@@ -796,19 +796,6 @@ class AdminUserDetailView(APIView):
                 if not target.is_active:
                     UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
 
-            if "dealer_verified" in changes:
-                if not is_reauthenticated_recently(request):
-                    return Response(
-                        {
-                            "error": {
-                                "code": "reauth_required",
-                                "message": "Confirme su identidad (reautenticación) antes de otorgar o retirar verificación de concesionario.",
-                            }
-                        },
-                        status=status.HTTP_403_FORBIDDEN,
-                    )
-                target.dealer_verified = bool(changes["dealer_verified"])
-
             target.save()
             record_audit_event(
                 domain="accounts",

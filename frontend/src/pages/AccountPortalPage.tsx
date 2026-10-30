@@ -1748,7 +1748,7 @@ export const AccountPortalPage: React.FC = () => {
             <h2 style={{ marginTop: 0 }}>Mis consultas enviadas a vendedores ({mySentInquiries.length})</h2>
             <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.92rem", maxWidth: "72ch" }}>
               Aquí puedes leer todas las preguntas que has enviado sobre vehículos y las respuestas privadas de cada
-              vendedor o concesionario.
+              vendedor.
             </p>
             {mySentInquiries.length === 0 ? (
               <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
@@ -2007,9 +2007,6 @@ export const AccountPortalPage: React.FC = () => {
               <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
                 <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
                   Explorar catálogo de vehículos
-                </Link>
-                <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
-                  Ver concesionarios verificados
                 </Link>
               </div>
             </div>

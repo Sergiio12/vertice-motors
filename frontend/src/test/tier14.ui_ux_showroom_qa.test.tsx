@@ -29,7 +29,7 @@ const SAMPLE_ELECTRIC_CAR: VehicleListing = {
   transmission: "automatico",
   province: "Madrid",
   city: "Alcobendas",
-  commercial_tags: ["Certificado VÉRTICE"],
+  commercial_tags: ["Único propietario"],
   dynamic_attributes: { carroceria: "Berlina" },
   environmental_badge: {
     code: "0",
@@ -54,19 +54,16 @@ describe("TDD Tier 14 — Mejora integral UI/UX, claridad comercial y accesibili
       if (url.includes("/api/v1/security/channel/handshake/")) {
         return new Response(JSON.stringify({ unavailable: true }), { status: 503 });
       }
-      if (url.includes("/api/v1/cms/pages/garantia-y-certificacion/")) {
+      if (url.includes("/api/v1/cms/pages/sobre-nosotros/")) {
         return new Response(
           JSON.stringify({
-            id: 2,
-            slug: "garantia-y-certificacion",
-            title: "Criterios de Selección y Certificación",
-            summary: "Estándares de verificación documental, kilometraje y revisión visual previa.",
+            id: 1,
+            slug: "sobre-nosotros",
+            title: "Sobre VÉRTICE Motors",
+            summary: "Plataforma especializada en compra-venta transparente de coches y motocicletas.",
             body_markdown:
-              "Los vehículos con sello **Certificado VÉRTICE** superan revisión documental.\n\nRecomendamos inspección presencial.",
-            meta_title: "Certificación | VÉRTICE Motors",
-            meta_description: "Estándares de certificación.",
+              "En **VÉRTICE Motors** ofrecemos especificaciones contrastadas.\n\nRecomendamos inspección presencial.",
             is_published: true,
-            is_indexable: true,
             updated_at: "2026-10-29T10:00:00Z",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
@@ -146,7 +143,7 @@ describe("TDD Tier 14 — Mejora integral UI/UX, claridad comercial y accesibili
 
   it("renderiza páginas informativas CMS con énfasis tipográfico real y navegación rápida al catálogo sin violaciones WCAG", async () => {
     const { container } = render(
-      <MemoryRouter initialEntries={["/p/garantia-y-certificacion"]}>
+      <MemoryRouter initialEntries={["/p/sobre-nosotros"]}>
         <PlatformProvider>
           <Routes>
             <Route path="/p/:slug" element={<PublicContentPage />} />
@@ -156,13 +153,13 @@ describe("TDD Tier 14 — Mejora integral UI/UX, claridad comercial y accesibili
     );
 
     expect(
-      await screen.findByRole("heading", { name: /Criterios de Selección y Certificación/i })
+      await screen.findByRole("heading", { name: /Sobre VÉRTICE Motors/i })
     ).toBeInTheDocument();
     await waitFor(() => {
       const strongEl = container.querySelector("strong");
-      expect(strongEl?.textContent).toContain("Certificado VÉRTICE");
+      expect(strongEl?.textContent).toContain("VÉRTICE Motors");
     });
-    expect(screen.getByRole("link", { name: /Explorar inventario verificado/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Explorar catálogo/i })).toBeInTheDocument();
 
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toHaveLength(0);

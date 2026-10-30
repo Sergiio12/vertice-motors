@@ -267,7 +267,7 @@ def test_server_annual_ownership_cost_and_trade_in_upgrade_quote():
         f"/api/v1/catalog/listings/{ev_car.slug}/trade-in-quote/",
         {
             "region": "Madrid",
-            "sale_mode": "dealer",
+            "sale_mode": "professional",
             "months": 60,
             "trade_category_slug": "coches",
             "trade_brand_slug": "porsche",

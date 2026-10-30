@@ -125,7 +125,7 @@ TECHNICAL_INTERNAL_CONFIG_KEYS: dict[str, frozenset[str]] = {
     ),
     "operational": frozenset({"cache_ttl_seconds"}),
     "integrations": frozenset(
-        {"media_storage_mode", "external_cdn_domain", "dealer_webhook_notifications_enabled"}
+        {"media_storage_mode", "external_cdn_domain"}
     ),
 }
 
@@ -173,7 +173,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     },
     "homepage": {
         "hero_title": "Coches de altas prestaciones y motocicletas con historial transparente",
-        "hero_subtitle": "Inspección documental, especificaciones verificadas y contacto directo con concesionarios y propietarios seleccionados en toda España.",
+        "hero_subtitle": "Especificaciones contrastadas, precios llave en mano y contacto directo con propietarios y especialistas seleccionados en toda España.",
         "hero_image_url": "/media/vehicles/porsche-911-gt.jpg",
         "hero_primary_cta_label": "Ver inventario disponible",
         "hero_primary_cta_href": "/catalogo",
@@ -182,9 +182,9 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "show_quick_search": True,
         "promo_banner_enabled": True,
         "promo_banner_title": "Programa Selección VÉRTICE",
-        "promo_banner_body": "Publicación guiada con verificación fotográfica y comparador técnico integrado para compradores exigentes.",
-        "promo_banner_cta_label": "Conocer criterios de certificación",
-        "promo_banner_cta_href": "/p/garantia-y-certificacion",
+        "promo_banner_body": "Publicación guiada con revisión fotográfica y comparador llave en mano integrado para compradores exigentes.",
+        "promo_banner_cta_label": "Explorar catálogo completo",
+        "promo_banner_cta_href": "/catalogo",
         "sections_order": [
             "hero",
             "featured_vehicles",
@@ -209,13 +209,10 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
             {"label": "Catálogo", "href": "/catalogo", "external": False},
             {"label": "Coches", "href": "/catalogo?category=coches", "external": False},
             {"label": "Motos", "href": "/catalogo?category=motos", "external": False},
-            {"label": "Concesionarios", "href": "/concesionarios", "external": False},
-            {"label": "Certificación", "href": "/p/garantia-y-certificacion", "external": False},
             {"label": "Sobre VÉRTICE", "href": "/p/sobre-nosotros", "external": False},
         ],
         "footer_links": [
             {"label": "Sobre VÉRTICE Motors", "href": "/p/sobre-nosotros"},
-            {"label": "Garantía y Certificación", "href": "/p/garantia-y-certificacion"},
             {"label": "Aviso Legal del Operador", "href": "/p/aviso-legal-operador"},
             {"label": "Política de Privacidad", "href": "/p/privacidad"},
         ],
@@ -239,7 +236,6 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
             {"value": "manual", "label": "Manual"},
         ],
         "commercial_tags": [
-            "Certificado VÉRTICE",
             "Único propietario",
             "IVA deducible",
             "Garantía 24 meses",
@@ -274,7 +270,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     },
     "users_permissions": {
         "max_active_listings_seller": 12,
-        "max_active_listings_dealer": 80,
+        "max_active_listings_professional": 80,
         "default_new_user_role": "buyer",
         "auto_suspend_after_rejected_count": 5,
         "auto_quarantine_reports_threshold": 3,
@@ -293,7 +289,6 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "saved_search_alerts": True,
         "transfer_cost_calculator": True,
         "financing_simulator": True,
-        "dealer_directory": True,
         "appointment_booking": True,
         "abuse_reporting": True,
         "promotional_banners": True,
@@ -383,7 +378,6 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "external_cdn_domain": "",
         "analytics_consent_required": True,
         "analytics_enabled": False,
-        "dealer_webhook_notifications_enabled": False,
     },
 }
 

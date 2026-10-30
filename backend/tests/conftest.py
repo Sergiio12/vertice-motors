@@ -43,9 +43,9 @@ def users(seeded_db):
     seller_b = User.objects.create_user(
         email="seller.b@test.local",
         password="SafePassword!2026#SelB",
-        full_name="Nuria Concesionario",
+        full_name="Nuria Profesional",
         role_slug="seller",
-        seller_type="dealer",
+        seller_type="professional",
         company_name="Motor Ibérica S.L.",
     )
     moderator = User.objects.create_user(

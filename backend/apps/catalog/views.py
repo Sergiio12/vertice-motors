@@ -38,7 +38,6 @@ from apps.catalog.serializers import (
     ListingAbuseReportCreateSerializer,
     ListingAbuseReportReadSerializer,
     ListingImageSerializer,
-    PublicDealerProfileSerializer,
     SellerContactRequestCreateSerializer,
     SellerContactRequestReadSerializer,
     VehicleCategorySerializer,
@@ -750,10 +749,8 @@ class AdminModerationQueueView(APIView):
         for raw_obj, row in zip(items_list, serialized, strict=False):
             photo_count = len(raw_obj.images.all())
             owner = raw_obj.owner
-            if owner.seller_type == "dealer" and owner.dealer_verified:
-                seller_badge = "Concesionario verificado"
-            elif owner.seller_type == "dealer":
-                seller_badge = "Profesional"
+            if owner.seller_type == "professional":
+                seller_badge = "Vendedor profesional"
             else:
                 seller_badge = "Vendedor particular"
 
@@ -1042,7 +1039,7 @@ class SellerListingCsvImportView(APIView):
 
         record_audit_event(
             domain="catalog",
-            action="dealer_csv_imported",
+            action="seller_csv_imported",
             summary=f"Importación CSV completada: {len(created_ids)} vehículos creados, {len(row_errors)} incidencias.",
             actor=request.user,
             request=request,
@@ -1208,175 +1205,9 @@ class AdminAnalyticsOverviewView(APIView):
                     "activeSellers": User.objects.filter(
                         role_slug="seller", account_status="active", is_active=True
                     ).count(),
-                    "verifiedDealers": User.objects.filter(
-                        seller_type="dealer", account_status="active", dealer_verified=True
-                    ).count(),
                     "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
                     "resolvedAbuseReports": ListingAbuseReport.objects.exclude(status="open").count(),
                 },
-            }
-        )
-
-
-def _dealers_queryset():
-    return (
-        User.objects.filter(
-            seller_type="dealer",
-            account_status="active",
-            is_active=True,
-            role_slug="seller",
-        )
-        .annotate(
-            published_listings_count=Count("listings", filter=Q(listings__status="published"), distinct=True),
-            min_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
-            max_price_eur=Max("listings__price_eur", filter=Q(listings__status="published")),
-            total_inquiries_count=Count("listings__inquiries", distinct=True),
-            answered_inquiries_count=Count(
-                "listings__inquiries",
-                filter=Q(listings__inquiries__status__in=["answered", "replied"])
-                | Q(listings__inquiries__replied_at__isnull=False),
-                distinct=True,
-            ),
-        )
-        .filter(published_listings_count__gt=0)
-        .order_by("-dealer_verified", "-published_listings_count", "company_name")
-    )
-
-
-class PublicDealerListView(APIView):
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        mods = get_published_section("modules_features")
-        if not mods.get("dealer_directory", True):
-            return Response(
-                {"error": {"code": "dealer_directory_disabled", "message": "El directorio de concesionarios está desactivado."}},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        base_dealers = list(_dealers_queryset()[:100])
-        available_cities = sorted({d.city.strip() for d in base_dealers if (d.city or "").strip()})
-
-        qs = _dealers_queryset()
-        city = str(request.query_params.get("city", "")).strip()
-        if city:
-            qs = qs.filter(city__icontains=city)
-        if str(request.query_params.get("verified", "")).lower() in ("1", "true"):
-            qs = qs.filter(dealer_verified=True)
-        category_slug = str(request.query_params.get("category", "")).strip()
-        if category_slug and category_slug != "all":
-            qs = qs.filter(listings__status="published", listings__category__slug=category_slug).distinct()
-
-        ordering = str(request.query_params.get("ordering", "stock")).strip()
-        if ordering == "price_asc":
-            qs = qs.order_by("min_price_eur", "-dealer_verified", "company_name")
-        elif ordering == "name":
-            qs = qs.order_by("company_name")
-        else:
-            qs = qs.order_by("-dealer_verified", "-published_listings_count", "company_name")
-
-        # Garantizar que todo dealer activo disponga de dealer_slug
-        dealers = list(qs[:100])
-        for d in dealers:
-            if not d.dealer_slug:
-                d.save()
-
-        summary = {
-            "total_dealers": len(dealers),
-            "verified_dealers": sum(1 for d in dealers if d.dealer_verified),
-            "total_published_vehicles": sum(int(getattr(d, "published_listings_count", 0) or 0) for d in dealers),
-            "available_cities": available_cities,
-        }
-
-        return Response(
-            {
-                "summary": summary,
-                "results": PublicDealerProfileSerializer(dealers, many=True).data,
-            }
-        )
-
-
-class PublicDealerDetailView(APIView):
-    permission_classes = [AllowAny]
-
-    def get(self, request, dealer_slug: str):
-        mods = get_published_section("modules_features")
-        if not mods.get("dealer_directory", True):
-            return Response(
-                {"error": {"code": "dealer_directory_disabled", "message": "El directorio de concesionarios está desactivado."}},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        dealer = get_object_or_404(
-            User.objects.filter(seller_type="dealer", account_status="active", is_active=True).annotate(
-                published_listings_count=Count("listings", filter=Q(listings__status="published"), distinct=True),
-                min_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
-                max_price_eur=Max("listings__price_eur", filter=Q(listings__status="published")),
-                total_inquiries_count=Count("listings__inquiries", distinct=True),
-                answered_inquiries_count=Count(
-                    "listings__inquiries",
-                    filter=Q(listings__inquiries__status__in=["answered", "replied"])
-                    | Q(listings__inquiries__replied_at__isnull=False),
-                    distinct=True,
-                ),
-            ),
-            dealer_slug=dealer_slug,
-        )
-        base_listings_qs = VehicleListing.objects.filter(
-            owner=dealer, status="published", category__is_active=True
-        )
-        cat_rows = (
-            base_listings_qs.values("category__slug", "category__name")
-            .annotate(count=Count("id"))
-            .order_by("category__display_order", "category__name")
-        )
-        available_categories = [
-            {
-                "slug": row["category__slug"],
-                "name": row["category__name"],
-                "count": row["count"],
-            }
-            for row in cat_rows
-        ]
-        total_published_count = sum(c["count"] for c in available_categories)
-
-        listings_qs = base_listings_qs.select_related("category", "brand", "owner").prefetch_related("images")
-        category_filter = str(request.query_params.get("category", "")).strip()
-        if category_filter and category_filter != "all":
-            listings_qs = listings_qs.filter(category__slug=category_filter)
-
-        search_q = str(request.query_params.get("q", "")).strip()
-        if search_q:
-            listings_qs = listings_qs.filter(
-                Q(title__icontains=search_q)
-                | Q(brand__name__icontains=search_q)
-                | Q(model_name__icontains=search_q)
-                | Q(city__icontains=search_q)
-            )
-
-        ordering = str(request.query_params.get("ordering", "featured")).strip()
-        if ordering == "price_asc":
-            listings_qs = listings_qs.order_by("price_eur", "-published_at")
-        elif ordering == "price_desc":
-            listings_qs = listings_qs.order_by("-price_eur", "-published_at")
-        elif ordering == "mileage_asc":
-            listings_qs = listings_qs.order_by("mileage_km", "-published_at")
-        else:
-            listings_qs = listings_qs.order_by("-is_featured", "-published_at")
-
-        serialized_listings = VehicleListingListSerializer(
-            listings_qs,
-            many=True,
-            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
-        ).data
-
-        return Response(
-            {
-                "dealer": PublicDealerProfileSerializer(dealer).data,
-                "total_published_count": total_published_count,
-                "filtered_count": len(serialized_listings),
-                "available_categories": available_categories,
-                "listings": serialized_listings,
             }
         )
 
@@ -1703,7 +1534,7 @@ class PublicListingQuoteView(APIView):
             )
 
         data = request.data if isinstance(request.data, dict) else {}
-        default_sale_mode = "dealer" if listing.owner.seller_type == "dealer" else "private"
+        default_sale_mode = "professional" if listing.owner.seller_type == "professional" else "private"
         region = str(data.get("region") or listing.province or "Madrid").strip()
         sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
         try:
@@ -1905,7 +1736,7 @@ class PublicListingSafeDossierView(APIView):
             )
 
         data = request.data if isinstance(request.data, dict) else {}
-        default_sale_mode = "dealer" if listing.owner.seller_type == "dealer" else "private"
+        default_sale_mode = "professional" if listing.owner.seller_type == "professional" else "private"
         region = str(data.get("region") or listing.province or "Madrid").strip()
         sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
         try:
@@ -2029,7 +1860,7 @@ class PublicListingTradeInQuoteView(APIView):
         trade_fuel = str(data.get("trade_fuel_type") or "gasolina").strip()
         trade_trans = str(data.get("trade_transmission") or "manual").strip()
 
-        default_sale_mode = "dealer" if listing.owner.seller_type == "dealer" else "private"
+        default_sale_mode = "professional" if listing.owner.seller_type == "professional" else "private"
         region = str(data.get("region") or listing.province or "Madrid").strip()
         sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
         try:
@@ -2096,7 +1927,6 @@ class PublicCatalogPulseView(APIView):
     def get(self, _request):
         from django.db.models import Count, F, Min
 
-        from apps.accounts.models import User
         from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
         from apps.catalog.models import ListingPriceHistory
 
@@ -2110,11 +1940,6 @@ class PublicCatalogPulseView(APIView):
         dgt_eco_zero_count = (
             published_qs.filter(q_zero | q_eco).count() if (q_zero is not None and q_eco is not None) else 0
         )
-        verified_dealers_count = User.objects.filter(
-            seller_type="dealer",
-            dealer_verified=True,
-            is_active=True,
-        ).count()
 
         drops_qs = (
             ListingPriceHistory.objects.filter(
@@ -2165,7 +1990,6 @@ class PublicCatalogPulseView(APIView):
         return Response(
             {
                 "published_total": published_total,
-                "verified_dealers_count": verified_dealers_count,
                 "dgt_eco_zero_count": dgt_eco_zero_count,
                 "min_monthly_from_eur": min_monthly_from_eur,
                 "recent_price_drops_count": len(seen_ids),
@@ -2177,7 +2001,7 @@ class PublicCatalogPulseView(APIView):
 
 
 class SellerDashboardSummaryView(APIView):
-    """Resumen ejecutivo comercial 100 % Backend para el vendedor autenticado (particular o concesionario)."""
+    """Resumen ejecutivo comercial 100 % Backend para el vendedor autenticado (particular o profesional)."""
 
     permission_classes = [IsAuthenticated]
 

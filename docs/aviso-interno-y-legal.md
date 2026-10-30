@@ -11,7 +11,7 @@ Este documento detalla la separación técnica, funcional y de control de acceso
 | **Aplicación Django** | `apps.cms` (`PublicPage`) | `apps.legal_internal` (`InternalLegalNotice` + `InternalLegalNoticeVersion`) |
 | **Audiencia destinataria** | Visitantes, compradores y vendedores del portal | **Exclusivamente** cuentas administrativas con permiso explícito `legal_internal.view_developer_liability_notice` y MFA verificado |
 | **Rutas API** | `GET /api/v1/cms/pages/<slug>/` | `GET / PUT /api/v1/admin/internal-legal-notice/` |
-| **Presencia en Frontend** | Enlaces visibles en pie de página (`/p/aviso-legal-operador`, `/p/privacidad`, `/p/garantia-y-certificacion`) | Pestaña administrativa `/panel-admin?tab=internal_notice` oculta si el usuario carece del permiso; **cero texto incrustado en el código fuente o bundle JS** |
+| **Presencia en Frontend** | Enlaces visibles en pie de página (`/p/sobre-nosotros`, `/p/aviso-legal-operador`, `/p/privacidad`) | Pestaña administrativa `/panel-admin?tab=internal_notice` oculta si el usuario carece del permiso; **cero texto incrustado en el código fuente o bundle JS** |
 | **Indexación SEO** | Incluida controladamente en `/sitemap.xml` según configuración SEO | **Excluida radicalmente** de `/api/v1/config/public/`, `/sitemap.xml`, `/robots.txt` (`Disallow: /panel-admin`), metadatos HTML y correos |
 
 ---

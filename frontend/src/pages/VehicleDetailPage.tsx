@@ -617,23 +617,8 @@ export const VehicleDetailPage: React.FC = () => {
             <MapPin size={16} aria-hidden="true" />
             <span>
               {vehicle.city} ({vehicle.province}) ·{" "}
-              {vehicle.seller?.seller_type === "dealer" ? "Concesionario / Profesional" : "Particular"}:{" "}
-              {vehicle.seller?.dealer_slug ? (
-                <Link to={`/concesionario/${vehicle.seller.dealer_slug}`} style={{ textDecoration: "underline", fontWeight: 700 }}>
-                  {vehicle.seller.display_name}
-                </Link>
-              ) : (
-                <strong>{vehicle.seller?.display_name}</strong>
-              )}
-              {vehicle.seller?.dealer_verified && (
-                <span
-                  className="vm-badge vm-badge-accent"
-                  style={{ marginLeft: "6px", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                >
-                  <ShieldCheck size={13} aria-hidden="true" />
-                  <span>Verificado</span>
-                </span>
-              )}
+              {vehicle.seller?.seller_type === "professional" ? "Vendedor profesional" : "Particular"}:{" "}
+              <strong>{vehicle.seller?.display_name}</strong>
             </span>
           </div>
 
@@ -796,7 +781,7 @@ export const VehicleDetailPage: React.FC = () => {
                       method: "POST",
                       body: {
                         region: vehicle.province || "Madrid",
-                        sale_mode: vehicle.seller?.seller_type === "dealer" ? "dealer" : "private",
+                        sale_mode: vehicle.seller?.seller_type === "professional" ? "professional" : "private",
                         down_payment_pct: 20,
                         months: 60,
                       },
@@ -1834,7 +1819,7 @@ export const VehicleDetailPage: React.FC = () => {
                             method: "POST",
                             body: {
                               region: vehicle.province || "Madrid",
-                              sale_mode: vehicle.seller?.seller_type === "dealer" ? "dealer" : "private",
+                              sale_mode: vehicle.seller?.seller_type === "professional" ? "professional" : "private",
                               months: 60,
                               trade_category_slug: "coches",
                               trade_brand_slug: tradeBrandSlug,

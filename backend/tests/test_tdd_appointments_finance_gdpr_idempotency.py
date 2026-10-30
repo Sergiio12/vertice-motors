@@ -1,12 +1,11 @@
 """
 Suite TDD Ciclo 3 (Red -> Green -> Refactor) — Escalabilidad, Confianza, RGPD e Idempotencia:
-1. Directorio público y micrositio de concesionarios verificados (/catalog/dealers/).
 2. Reserva de citas previas / pruebas dinámicas con bloqueo anti-solapamiento y confirmación de vendedor.
 3. Sistema antifraude de reportes ciudadanos con cuarentena preventiva configurable y cola de moderación.
 4. Portabilidad de datos personales RGPD (Art. 15/20) protegida con reautenticación step-up y cero fuga de secretos.
 5. Idempotencia transaccional HTTP (X-Idempotency-Key) con detección de colisión de carga útil (409).
 6. Agregaciones dinámicas de facetas en catálogo (?include_facets=1) en presupuesto acotado de consultas SQL.
-7. Validación de parámetros financieros orientativos (TIN/plazos) y verificación oficial de concesionarios.
+7. Validación de parámetros financieros orientativos (TIN/plazos) en configuración funcional.
 """
 from __future__ import annotations
 
@@ -45,37 +44,8 @@ def _create_published_listing(owner: User, *, slug: str = "audi-rs6-avant-perfor
         city="Madrid",
         status="published",
         published_at=timezone.now(),
-        description="Unidad nacional certificada con frenos carbocerámicos y historial completo.",
+        description="Unidad nacional revisada con frenos carbocerámicos y historial completo.",
     )
-
-
-@pytest.mark.django_db
-def test_public_dealer_directory_and_showroom_microsite_with_response_metrics(users):
-    dealer = users["seller_b"]
-    dealer.city = "Madrid"
-    dealer.save(update_fields=["city"])
-    _create_published_listing(dealer)
-
-    # También existe un vendedor particular cuyo perfil jamás debe aparecer en el directorio de concesionarios
-    _create_published_listing(users["seller_a"], slug="bmw-m3-particular", price=89000)
-
-    anon = APIClient()
-    dir_resp = anon.get("/api/v1/catalog/dealers/")
-    assert dir_resp.status_code == 200
-    dealers = dir_resp.json()["results"]
-    assert len(dealers) == 1
-    d_item = dealers[0]
-    assert d_item["company_name"] == "Motor Ibérica S.L."
-    assert d_item["published_listings_count"] == 1
-    assert "dealer_slug" in d_item
-    assert "email" not in d_item  # Jamás exponer email directo de cuenta en directorio público
-
-    detail_resp = anon.get(f"/api/v1/catalog/dealers/{d_item['dealer_slug']}/")
-    assert detail_resp.status_code == 200
-    detail = detail_resp.json()
-    assert detail["dealer"]["company_name"] == "Motor Ibérica S.L."
-    assert len(detail["listings"]) == 1
-    assert "AVISO INTERNO PARA ADMINISTRADORES" not in json.dumps(detail)
 
 
 @pytest.mark.django_db
@@ -89,7 +59,7 @@ def test_viewing_appointment_booking_double_slot_guard_and_seller_confirmation(u
         role_slug="buyer",
     )
     other_buyer_client = login_api_client(other_buyer, "SafePassword!2026#Buy2")
-    dealer_client = login_api_client(users["seller_b"], "SafePassword!2026#SelB")
+    seller_client = login_api_client(users["seller_b"], "SafePassword!2026#SelB")
     foreign_seller_client = login_api_client(users["seller_a"], "SafePassword!2026#SelA")
 
     slot_iso = (timezone.now() + timedelta(days=3)).replace(minute=0, second=0, microsecond=0).isoformat()
@@ -130,8 +100,8 @@ def test_viewing_appointment_booking_double_slot_guard_and_seller_confirmation(u
     )
     assert foreign_patch.status_code == 404
 
-    # El concesionario propietario confirma la cita -> notifica en app al comprador
-    confirm_resp = dealer_client.patch(
+    # El vendedor propietario confirma la cita -> notifica en app al comprador
+    confirm_resp = seller_client.patch(
         f"/api/v1/seller/appointments/{appt_id}/",
         {"status": "confirmed", "seller_response": "Confirmada en exposición Castellana, box 2."},
         format="json",
@@ -293,7 +263,7 @@ def test_catalog_faceted_search_aggregations_and_zero_n_plus_one(users):
 
 
 @pytest.mark.django_db
-def test_financing_simulator_config_guardrails_and_dealer_verification_rbac(users):
+def test_financing_simulator_config_guardrails_and_admin_account_rbac(users):
     admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", reauth=True)
     buyer_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
 
@@ -309,20 +279,10 @@ def test_financing_simulator_config_guardrails_and_dealer_verification_rbac(user
     )
     assert bad_tin.status_code == 400
 
-    # Un comprador no puede auto-verificarse como concesionario oficial
-    dealer = users["seller_b"]
+    # Un comprador no puede suspender ni gestionar cuentas de otros usuarios
+    seller = users["seller_b"]
     assert buyer_client.patch(
-        f"/api/v1/admin/users/{dealer.public_id}/",
-        {"dealer_verified": True},
+        f"/api/v1/admin/users/{seller.public_id}/",
+        {"account_status": "suspended"},
         format="json",
     ).status_code == 403
-
-    # Un administrador con MFA y reautenticación sí puede verificar oficialmente al concesionario
-    verify_resp = admin_client.patch(
-        f"/api/v1/admin/users/{dealer.public_id}/",
-        {"dealer_verified": True},
-        format="json",
-    )
-    assert verify_resp.status_code == 200
-    dealer.refresh_from_db()
-    assert dealer.dealer_verified is True

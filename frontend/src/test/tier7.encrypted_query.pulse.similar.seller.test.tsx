@@ -117,7 +117,6 @@ describe("VÉRTICE Motors — Tier 7: Túnel Cifrado GET, Termómetro de Precio,
           return new Response(
             JSON.stringify({
               published_total: 18,
-              verified_dealers_count: 4,
               dgt_eco_zero_count: 9,
               min_monthly_from_eur: 189,
               recent_price_drops_count: 2,
@@ -333,8 +332,6 @@ describe("VÉRTICE Motors — Tier 7: Túnel Cifrado GET, Termómetro de Precio,
                 seller_type: "private",
                 display_name: "Laura V.",
                 city: "Cáceres",
-                dealer_slug: null,
-                dealer_verified: false,
               },
             }),
             { status: 200 }

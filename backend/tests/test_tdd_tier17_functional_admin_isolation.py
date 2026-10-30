@@ -25,7 +25,6 @@ FORBIDDEN_TECHNICAL_CONFIG_KEYS = {
     "cache_ttl_seconds",
     "media_storage_mode",
     "external_cdn_domain",
-    "dealer_webhook_notifications_enabled",
     "enable_vehicle_jsonld",
     "disallow_private_routes_indexing",
     "default_locale",
@@ -63,7 +62,6 @@ def test_admin_config_hub_hides_and_locks_technical_infrastructure_parameters(us
         ("operational", {"cache_ttl_seconds": 15}),
         ("integrations", {"media_storage_mode": "s3_bucket"}),
         ("integrations", {"external_cdn_domain": "cdn.example.com"}),
-        ("integrations", {"dealer_webhook_notifications_enabled": True}),
         ("seo", {"enable_vehicle_jsonld": False}),
         ("seo", {"disallow_private_routes_indexing": False}),
     ]

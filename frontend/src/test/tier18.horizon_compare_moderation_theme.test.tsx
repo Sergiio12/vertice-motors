@@ -43,7 +43,7 @@ describe("Tier 18 — Comparador multi-año 100 % Backend, persistencia de tema 
         {
           public_id: "11111111-1111-1111-1111-111111111111",
           slug: "porsche-taycan-4s",
-          title: "Porsche Taycan 4S Concesionario",
+          title: "Porsche Taycan 4S Profesional",
           price_eur: 62000,
           estimated_monthly_eur: 660,
           year: 2024,
@@ -229,7 +229,6 @@ describe("Tier 18 — Comparador multi-año 100 % Backend, persistencia de tema 
         role_slug: "superadmin",
         role_name: "Superadministrador",
         seller_type: "individual",
-        dealer_verified: false,
         mfa_enabled: true,
         permissions: ["moderation.review_listings", "cms.manage_content", "config.view_admin"],
       },

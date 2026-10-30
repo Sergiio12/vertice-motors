@@ -4,7 +4,6 @@ TDD Tier 9:
    y cifrado AEAD AES-256-GCM en reposo de `UserSession.user_agent` (`24` columnas rotables).
 2. Bandeja bidireccional del comprador (`GET /api/v1/inquiries/mine/`) con aislamiento estricto
    y cancelación autoservicio de citas propias (`POST /api/v1/appointments/mine/<uuid>/cancel/`) liberando hueco horario.
-3. Métricas comerciales 100 % Backend en directorio y exposición de concesionarios (`min_price_eur`, `max_price_eur`, `min_monthly_from_eur`, `trust_badge_label`).
 """
 from __future__ import annotations
 
@@ -209,26 +208,3 @@ def test_buyer_own_inquiries_with_seller_replies_and_self_service_appointment_ca
     appt.refresh_from_db()
     assert appt.status == "cancelled"
 
-
-@pytest.mark.django_db
-def test_dealer_directory_and_showroom_include_server_price_and_monthly_metrics(client):
-    """
-    GET /api/v1/catalog/dealers/ y GET /api/v1/catalog/dealers/<slug>/ exponen horquilla real de precios
-    (min_price_eur, max_price_eur), cuota orientativa desde (min_monthly_from_eur) y sello de confianza.
-    """
-    call_command("seed_vertice", "--with-demo-data")
-    resp = client.get("/api/v1/catalog/dealers/")
-    assert resp.status_code == 200
-    dealers = resp.json()["results"]
-    assert len(dealers) >= 1
-    first = dealers[0]
-    assert first["min_price_eur"] > 0
-    assert first["max_price_eur"] >= first["min_price_eur"]
-    assert first["min_monthly_from_eur"] > 0
-    assert first["trust_badge_label"] in ("Exposición oficial verificada", "Profesional registrado")
-
-    det_resp = client.get(f"/api/v1/catalog/dealers/{first['dealer_slug']}/")
-    assert det_resp.status_code == 200
-    det_dealer = det_resp.json()["dealer"]
-    assert det_dealer["min_price_eur"] == first["min_price_eur"]
-    assert det_dealer["min_monthly_from_eur"] == first["min_monthly_from_eur"]

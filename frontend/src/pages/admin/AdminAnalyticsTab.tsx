@@ -29,7 +29,6 @@ interface AnalyticsOverview {
   community: {
     activeBuyers: number;
     activeSellers: number;
-    verifiedDealers: number;
     openAbuseReports: number;
     resolvedAbuseReports: number;
   };
@@ -115,7 +114,7 @@ export const AdminAnalyticsTab: React.FC = () => {
 
         <div className="vm-panel">
           <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-            Visitas y concesionarios
+            Visitas y citas concertadas
           </span>
           <div style={{ fontSize: "2rem", fontWeight: 700, margin: "6px 0" }}>
             {data.appointments.total}{" "}
@@ -124,7 +123,7 @@ export const AdminAnalyticsTab: React.FC = () => {
             </span>
           </div>
           <div style={{ fontSize: "0.825rem", color: "var(--vm-text-secondary)" }}>
-            Concesionarios verificados: <strong>{data.community.verifiedDealers}</strong> · Por confirmar:{" "}
+            Confirmadas: <strong>{data.appointments.confirmed}</strong> · Por confirmar:{" "}
             <strong>{data.appointments.pending}</strong>
           </div>
         </div>

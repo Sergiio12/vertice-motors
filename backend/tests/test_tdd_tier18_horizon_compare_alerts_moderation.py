@@ -35,31 +35,29 @@ class TestTier18BackendCapabilities:
         cat = VehicleCategory.objects.get(slug="coches")
         brand = Brand.objects.filter(categories=cat).first()
 
-        dealer_user = User.objects.create_user(
-            email="dealer.t18@verticemotors.local",
-            password="VerticeTest!2026#Dealer",
-            full_name="Exposición Oficial T18",
+        prof_user = User.objects.create_user(
+            email="prof.t18@verticemotors.local",
+            password="VerticeTest!2026#Prof",
+            full_name="Vendedor Profesional T18",
             role_slug="seller",
-            seller_type="dealer",
-            dealer_verified=True,
+            seller_type="professional",
         )
         private_user = User.objects.create_user(
             email="particular.t18@verticemotors.local",
             password="VerticeTest!2026#Priv",
             full_name="Propietario Particular T18",
             role_slug="seller",
-            seller_type="individual",
-            dealer_verified=False,
+            seller_type="private",
         )
 
-        ev_dealer = VehicleListing.objects.create(
-            owner=dealer_user,
+        ev_pro = VehicleListing.objects.create(
+            owner=prof_user,
             category=cat,
             brand=brand,
             model_name="Taycan 4S",
-            title="Porsche Taycan 4S Concesionario",
-            slug="porsche-taycan-4s-t18-dealer",
-            description="Unidad eléctrica certificada con historial oficial completo y batería garantizada.",
+            title="Porsche Taycan 4S Profesional",
+            slug="porsche-taycan-4s-t18-prof",
+            description="Unidad eléctrica con historial oficial completo y batería garantizada.",
             price_eur=62000,
             year=2024,
             mileage_km=8500,
@@ -93,7 +91,7 @@ class TestTier18BackendCapabilities:
             "/api/v1/catalog/compare/",
             data=json.dumps(
                 {
-                    "public_ids": [str(ev_dealer.public_id), str(gas_private.public_id)],
+                    "public_ids": [str(ev_pro.public_id), str(gas_private.public_id)],
                     "region": "Galicia",
                     "annual_km": 25000,
                     "horizon_years": 5,
@@ -110,7 +108,7 @@ class TestTier18BackendCapabilities:
             payload = enc_client.post(
                 "/api/v1/catalog/compare/",
                 {
-                    "public_ids": [str(ev_dealer.public_id), str(gas_private.public_id)],
+                    "public_ids": [str(ev_pro.public_id), str(gas_private.public_id)],
                     "region": "Galicia",
                     "annual_km": 25000,
                     "horizon_years": 5,
@@ -127,12 +125,12 @@ class TestTier18BackendCapabilities:
             "horizon_years": 5,
         }
         hl = payload["highlights"]
-        ev_id = str(ev_dealer.public_id)
+        ev_id = str(ev_pro.public_id)
         gas_id = str(gas_private.public_id)
 
-        # El particular en Galicia soporta ITP (8 % sobre base 80 %) + tasa DGT, superando al concesionario exento de ITP
+        # El particular en Galicia soporta ITP (8 % sobre base 80 %) + tasa DGT, superando al vendedor profesional exento de ITP
         assert hl["turnkey_price_eur"][gas_id] > gas_private.price_eur + 3000
-        assert hl["turnkey_price_eur"][ev_id] == ev_dealer.price_eur + 55
+        assert hl["turnkey_price_eur"][ev_id] == ev_pro.price_eur + 55
         assert hl["best_turnkey_public_id"] == ev_id
 
         # Desembolso total a 5 años = llave en mano + 5 * gasto anual a 25.000 km/año
@@ -213,6 +211,6 @@ class TestTier18BackendCapabilities:
         item = next(x for x in data["results"] if x["public_id"] == str(pending.public_id))
 
         assert item["photo_count"] == 0
-        assert item["seller_badge_es"] in ("Vendedor particular", "Concesionario verificado", "Profesional")
+        assert item["seller_badge_es"] in ("Vendedor particular", "Vendedor profesional")
         assert isinstance(item["moderation_readiness_es"], str) and len(item["moderation_readiness_es"]) > 5
         assert any("fotograf" in h.lower() for h in item["moderation_hints_es"])

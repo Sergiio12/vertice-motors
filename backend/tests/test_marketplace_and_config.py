@@ -115,7 +115,7 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
         "/api/v1/admin/config/sections/visual_identity/",
         {
             "values": {
-                "brand_tagline": "Showroom Certificado de Ingeniería",
+                "brand_tagline": "Showroom Especializado de Ingeniería",
                 "brand_accent": "#C6F752",
                 "text_on_accent": "#0A0F08",
             }
@@ -147,7 +147,7 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
     after_restart = anon.get("/api/v1/config/public/").json()
     assert after_restart["version"] == 2
     assert after_restart["sections"]["visual_identity"]["brand_accent"] == "#C6F752"
-    assert after_restart["sections"]["visual_identity"]["brand_tagline"] == "Showroom Certificado de Ingeniería"
+    assert after_restart["sections"]["visual_identity"]["brand_tagline"] == "Showroom Especializado de Ingeniería"
 
     # Revertir a v1
     rb_resp = admin_client.post("/api/v1/admin/config/rollback/1/", format="json")
@@ -182,7 +182,7 @@ def test_complete_marketplace_lifecycle_seller_moderator_buyer(users):
             "province": "Cáceres",
             "city": "Cáceres",
             "description": "Unidad impecable con mantenimiento oficial sellado y neumáticos Pirelli nuevos.",
-            "commercial_tags": ["Certificado VÉRTICE", "Único propietario"],
+            "commercial_tags": ["Entrega inmediata", "Único propietario"],
             "dynamic_attributes": {
                 "tipo_moto": "Naked",
                 "cilindrada_cc": 1103,

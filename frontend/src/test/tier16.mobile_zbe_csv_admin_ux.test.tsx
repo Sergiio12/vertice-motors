@@ -121,7 +121,7 @@ describe("TDD Tier 16 — Orden Móvil Semántico, Comprobador ZBE 100 % Backend
           is_featured: true,
           primary_image: "https://images.example.com/taycan.jpg",
           images: [{ id: 1, image_url: "https://images.example.com/taycan.jpg", alt_text: "Porsche Taycan", width: 1200, height: 800, display_order: 1 }],
-          commercial_tags: ["Certificado VÉRTICE"],
+          commercial_tags: ["Único propietario"],
           dynamic_attributes: {},
           environmental_badge: {
             code: "0",
@@ -130,9 +130,7 @@ describe("TDD Tier 16 — Orden Móvil Semántico, Comprobador ZBE 100 % Backend
           },
           seller: {
             display_name: "Vértice Selección Madrid",
-            seller_type: "dealer",
-            dealer_verified: true,
-            dealer_slug: "vertice-madrid",
+            seller_type: "professional",
           },
         };
       }
@@ -157,7 +155,7 @@ describe("TDD Tier 16 — Orden Móvil Semántico, Comprobador ZBE 100 % Backend
           },
           transfer: {
             region: "Madrid",
-            sale_mode: "dealer",
+            sale_mode: "professional",
             itp_rate_pct: 0,
             itp_eur: 0,
             dgt_fee_eur: 55,
@@ -252,8 +250,7 @@ describe("TDD Tier 16 — Orden Móvil Semántico, Comprobador ZBE 100 % Backend
             full_name: "Javier Ortega",
             role_slug: "seller",
             role_name: "Vendedor",
-            seller_type: "dealer",
-            dealer_verified: true,
+            seller_type: "professional",
             mfa_enabled: false,
             account_status: "active",
             permissions: ["marketplace.create_listings"],

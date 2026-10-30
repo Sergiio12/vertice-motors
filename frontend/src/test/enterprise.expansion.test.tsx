@@ -98,8 +98,8 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
               transmission: "automatico",
               province: "Madrid",
               city: "Madrid",
-              description: "Unidad certificada en estado de reestreno.",
-              commercial_tags: ["Certificado VÉRTICE"],
+              description: "Unidad revisada en estado de reestreno.",
+              commercial_tags: ["Único propietario"],
               dynamic_attributes: { carroceria: "Coupé" },
               primary_image: "/media/vehicles/porsche-911-gt.jpg",
               images: [],
@@ -113,7 +113,7 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
               is_featured: true,
               status: "published",
               is_favorited: false,
-              seller: { display_name: "VÉRTICE Selección", seller_type: "dealer", city: "Madrid" },
+              seller: { display_name: "VÉRTICE Selección", seller_type: "professional", city: "Madrid" },
               published_at: "2026-10-29T09:00:00Z",
             }),
             { status: 200 }
@@ -254,7 +254,7 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
                 full_name: "Sofía Admin",
                 phone: "",
                 city: "Madrid",
-                seller_type: "dealer",
+                seller_type: "professional",
                 company_name: "VÉRTICE",
                 role_slug: "admin",
                 role_name: "Administrador",
@@ -290,7 +290,6 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
               community: {
                 activeBuyers: 18,
                 activeSellers: 7,
-                verifiedDealers: 3,
                 openAbuseReports: 0,
                 resolvedAbuseReports: 2,
               },
@@ -307,7 +306,7 @@ describe("VÉRTICE Motors — Expansión Empresarial Frontend (TDD + Accesibilid
     await waitFor(() => {
       expect(screen.getByText(/Consultas de interesados/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Visitas y concesionarios/i)).toBeInTheDocument();
+    expect(screen.getByText(/Visitas y citas concertadas/i)).toBeInTheDocument();
     expect(screen.queryByText(/Cola asíncrona Outbox/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/SHA-256/i)).not.toBeInTheDocument();
 

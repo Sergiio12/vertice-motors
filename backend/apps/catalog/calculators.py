@@ -73,7 +73,7 @@ def calculate_vehicle_quote(
         "Otras comunidades": 5.0,
     }
     clean_region = region if region in rates_map else ("Madrid" if "Madrid" in rates_map else next(iter(rates_map)))
-    clean_mode = "dealer" if sale_mode == "dealer" else "private"
+    clean_mode = "professional" if sale_mode == "professional" else "private"
 
     dgt_fee = int(regional_cfg.get("dgt_transfer_fee_eur", 55))
     price_dec = Decimal(str(max(0, price_eur)))
@@ -202,7 +202,7 @@ def compute_comparison_highlights(
             calculate_vehicle_quote(
                 price_eur=v.price_eur,
                 region=clean_region,
-                sale_mode="dealer" if getattr(v.owner, "seller_type", "individual") == "dealer" else "private",
+                sale_mode="professional" if getattr(v.owner, "seller_type", "individual") == "professional" else "private",
             )["transfer"]["total_acquisition_eur"]
         )
         for v in listings
@@ -464,7 +464,7 @@ def build_safe_purchase_dossier(
             "title": "Firmar contrato de compraventa o exigir factura profesional",
             "detail": (
                 "Al tratarse de venta profesional, exige factura con IVA desglosado y cobertura de garantía legal."
-                if sale_mode == "dealer"
+                if sale_mode == "professional"
                 else "Entre particulares, firma contrato por duplicado indicando fecha y hora exacta de entrega."
             ),
         },
@@ -586,7 +586,7 @@ def calculate_affordability_budget(
         "Otras comunidades": 5.0,
     }
     clean_region = region if region in rates_map else ("Madrid" if "Madrid" in rates_map else next(iter(rates_map)))
-    clean_mode = "dealer" if sale_mode == "dealer" else "private"
+    clean_mode = "professional" if sale_mode == "professional" else "private"
     max_months = int(regional_cfg.get("max_financing_months", 96))
     clean_months = max(12, min(max_months, int(months)))
     clean_monthly = max(50, min(20000, int(max_monthly_eur)))
@@ -1004,7 +1004,7 @@ def recommend_vehicles_for_buyer(
             down_payment_eur=max(0, min(500000, int(down_payment_eur or 0))),
             months=max(12, min(120, int(months or 60))),
             region=region or "Madrid",
-            sale_mode="dealer",
+            sale_mode="professional",
         )
         effective_ceiling_eur = int(aff["max_vehicle_price_eur"])
     else:
@@ -1172,11 +1172,11 @@ def build_vehicle_inspection_guide(listing: Any) -> dict[str, Any]:
         points.append(
             {
                 "area": "Salud de la batería y recarga",
-                "what_to_look_for_es": "Solicitar certificado reciente del estado de salud de la batería (SoH) y verificar que incluye cable doméstico y cable Tipo 2.",
+                "what_to_look_for_es": "Solicitar informe reciente del estado de salud de la batería (SoH) y verificar que incluye cable doméstico y cable Tipo 2.",
                 "why_it_matters_es": "Determina la autonomía real diaria y ahorra el coste de adquirir cables adicionales.",
             }
         )
-        questions.append("¿Cuenta con certificado reciente de salud de la batería (SoH) y se entregan ambos cables de carga?")
+        questions.append("¿Cuenta con informe reciente de salud de la batería (SoH) y se entregan ambos cables de carga?")
     elif "enchufable" in fuel_norm or "hibrid" in fuel_norm or "híbrid" in fuel_norm:
         summary = "Vehículo híbrido: conviene comprobar tanto el sistema eléctrico de apoyo como el mantenimiento periódico del motor térmico."
         points.append(
@@ -1627,7 +1627,7 @@ def build_buyer_plain_summary_sheet(listing: Any) -> dict[str, Any]:
     quote = calculate_vehicle_quote(
         price_eur=listing.price_eur,
         region=listing.province or "Madrid",
-        sale_mode="dealer" if listing.owner.seller_type == "dealer" else "private",
+        sale_mode="professional" if listing.owner.seller_type == "professional" else "private",
         down_payment_pct=20,
         months=60,
     )
@@ -1684,7 +1684,7 @@ def compute_cash_vs_financing_comparison(
     Comparador llave en mano 100 % Backend: Pago al Contado vs. Financiación.
     Entrega todas las cifras cerradas y explicadas en español cotidiano sin que el navegador sume ni reste nada.
     """
-    sale_mode = "dealer" if getattr(listing.owner, "seller_type", "") == "dealer" else "private"
+    sale_mode = "professional" if getattr(listing.owner, "seller_type", "") == "professional" else "private"
     quote = calculate_vehicle_quote(
         price_eur=listing.price_eur,
         region=region or listing.province or "Madrid",
@@ -1845,7 +1845,7 @@ def compute_personal_economy_check(
     clean_months = max(12, min(max_months, int(months)))
     clean_km = max(3000, min(80_000, int(annual_km)))
 
-    sale_mode = "dealer" if getattr(listing.owner, "seller_type", "private") == "dealer" else "private"
+    sale_mode = "professional" if getattr(listing.owner, "seller_type", "private") == "professional" else "private"
     base_quote = calculate_vehicle_quote(
         price_eur=price_eur,
         region=region,

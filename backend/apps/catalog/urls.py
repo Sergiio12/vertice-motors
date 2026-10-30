@@ -5,8 +5,6 @@ from apps.catalog import views
 urlpatterns = [
     path("catalog/metadata/", views.CatalogMetadataView.as_view(), name="catalog-metadata"),
     path("catalog/pulse/", views.PublicCatalogPulseView.as_view(), name="catalog-pulse"),
-    path("catalog/dealers/", views.PublicDealerListView.as_view(), name="catalog-dealers"),
-    path("catalog/dealers/<slug:dealer_slug>/", views.PublicDealerDetailView.as_view(), name="catalog-dealer-detail"),
     path("catalog/listings/", views.PublicListingCollectionView.as_view(), name="catalog-listings"),
     path("catalog/compare/", views.PublicVehicleCompareView.as_view(), name="catalog-compare"),
     path("catalog/valuation-estimate/", views.PublicValuationEstimateView.as_view(), name="catalog-valuation-estimate"),

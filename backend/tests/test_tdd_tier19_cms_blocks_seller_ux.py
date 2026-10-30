@@ -1,4 +1,4 @@
-"""Suite TDD Tier 19: Red de concesionarios 100 % Backend, bloques editoriales CMS + aislamiento SEO Admin, gramática natural vendedor y location_label_es."""
+"""Suite TDD Tier 19: Bloques editoriales CMS + aislamiento SEO Admin, gramática natural vendedor y location_label_es."""
 from __future__ import annotations
 
 import json
@@ -27,61 +27,33 @@ def seeded_env(db):
 
 @pytest.mark.django_db
 class TestTier19BackendCapabilities:
-    def test_dealer_directory_and_showroom_perform_100pct_backend_filtering_sorting_and_response_rate(
+    def test_catalog_cards_compute_deduplicated_location_label_es_on_backend(
         self, client, seeded_env
     ):
-        dir_resp = client.get("/api/v1/catalog/dealers/")
-        assert dir_resp.status_code == 200
-        dir_data = _api_json(dir_resp)
-
-        assert "summary" in dir_data
-        assert dir_data["summary"]["total_dealers"] >= 3
-        assert dir_data["summary"]["total_published_vehicles"] >= 8
-
-        madrid_dealer = next(
-            d for d in dir_data["results"] if d["dealer_slug"] == "vertice-seleccion-madrid-norte"
-        )
-        # La consulta de demostración ya tiene respuesta del vendedor: nunca debe marcar 0 %
-        assert madrid_dealer["response_rate_pct"] == 100
-        assert madrid_dealer["initials"] == "VS"
-        assert madrid_dealer["cover_image_url"].startswith("/media/vehicles/")
-        assert "Porsche" in madrid_dealer["brands_summary_es"]
-        assert "Coches" in madrid_dealer["categories_summary_es"]
-        assert madrid_dealer["response_badge_es"]
-
-        # Filtrado 100 % Backend en exposición del concesionario (?category=motos&ordering=price_asc)
-        showroom_resp = client.get(
-            "/api/v1/catalog/dealers/vertice-seleccion-madrid-norte/?category=motos&ordering=price_asc"
-        )
-        assert showroom_resp.status_code == 200
-        sr_data = _api_json(showroom_resp)
-
-        assert sr_data["total_published_count"] == 6
-        assert len(sr_data["available_categories"]) == 2
-        assert all(item["category_slug"] == "motos" for item in sr_data["listings"])
-        prices = [item["price_eur"] for item in sr_data["listings"]]
-        assert prices == sorted(prices)
+        list_resp = client.get("/api/v1/catalog/listings/?page_size=24")
+        assert list_resp.status_code == 200
+        results = _api_json(list_resp)["results"]
 
         # Deduplicación universal de localidad en tarjetas (Sevilla en vez de Sevilla, Sevilla)
-        sevilla_item = next(i for i in sr_data["listings"] if i["city"] == "Sevilla")
+        sevilla_item = next(i for i in results if i["city"] == "Sevilla")
         assert sevilla_item["location_label_es"] == "Sevilla"
 
-        plasencia_item = next(i for i in sr_data["listings"] if i["city"] == "Plasencia")
+        plasencia_item = next(i for i in results if i["city"] == "Plasencia")
         assert plasencia_item["location_label_es"] == "Plasencia (Cáceres)"
 
     def test_cms_public_blocks_and_admin_cms_strictly_strips_and_rejects_technical_seo_fields(
         self, client, seeded_env
     ):
-        page = PublicPage.objects.get(slug="garantia-y-certificacion")
+        page = PublicPage.objects.get(slug="sobre-nosotros")
         page.body_markdown = (
-            "Los vehículos con **Certificado VÉRTICE** superan verificación completa.\n\n"
+            "Los vehículos en **VÉRTICE Motors** cuentan con especificaciones transparentes.\n\n"
             "## Qué revisamos antes de publicar\n\n"
             "- Historial oficial de mantenimiento y kilometraje\n"
             "- Coherencia documental e inspección visual"
         )
         page.save()
 
-        pub_resp = client.get("/api/v1/cms/pages/garantia-y-certificacion/")
+        pub_resp = client.get("/api/v1/cms/pages/sobre-nosotros/")
         assert pub_resp.status_code == 200
         pub_data = _api_json(pub_resp)
         blocks = pub_data.get("content_blocks", [])
@@ -101,7 +73,7 @@ class TestTier19BackendCapabilities:
             assert "is_indexable" not in row
 
         forbidden_patch = admin_client.patch(
-            "/api/v1/admin/cms/pages/garantia-y-certificacion/",
+            "/api/v1/admin/cms/pages/sobre-nosotros/",
             data={"meta_title": "SEO técnico prohibido"},
             format="json",
         )

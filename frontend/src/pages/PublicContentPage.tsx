@@ -6,7 +6,6 @@ import { usePlatform } from "../context/PlatformContext";
 import type { CmsContentBlock, PublicPageData } from "../types/domain";
 
 const PUBLIC_DOCS_LINKS = [
-  { slug: "garantia-y-certificacion", label: "Garantía y Certificación" },
   { slug: "sobre-nosotros", label: "Sobre VÉRTICE Motors" },
   { slug: "aviso-legal-operador", label: "Aviso Legal" },
   { slug: "privacidad", label: "Política de Privacidad" },
@@ -192,15 +191,12 @@ export const PublicContentPage: React.FC = () => {
             }}
           >
             <span style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-              ¿Deseas revisar las unidades certificadas actualmente disponibles?
+              ¿Deseas consultar los vehículos disponibles ahora mismo?
             </span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
               <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
-                <span>Explorar inventario verificado</span>
+                <span>Explorar catálogo</span>
                 <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-              <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
-                Ver concesionarios
               </Link>
             </div>
           </div>

@@ -28,107 +28,10 @@ async function expectZeroAxeViolations(container: HTMLElement) {
   expect(results.violations).toEqual([]);
 }
 
-describe("VÉRTICE Motors — Concesionarios, Citas, Financiación, Antifraude y RGPD (TDD + WCAG)", () => {
+describe("VÉRTICE Motors — Citas, Financiación, Antifraude y RGPD (TDD + WCAG)", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-  });
-
-  it("muestra directorio público de concesionarios verificados y micrositio oficial sin violaciones WCAG", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes("/api/v1/auth/me/")) {
-          return new Response(JSON.stringify({ authenticated: false, csrfToken: "csrf-1" }), { status: 200 });
-        }
-        if (url.includes("/api/v1/catalog/dealers/motor-iberica-sl/")) {
-          return new Response(
-            JSON.stringify({
-              dealer: {
-                dealer_slug: "motor-iberica-sl",
-                company_name: "Motor Ibérica S.L.",
-                city: "Madrid",
-                dealer_verified: true,
-                dealer_bio: "Especialistas en deportivos certificados con historial oficial.",
-                dealer_schedule: "Lunes a Sábado 10:00–20:00",
-                published_listings_count: 2,
-                response_rate_pct: 98,
-                member_since: "2025-01-10T10:00:00Z",
-              },
-              listings: [
-                {
-                  public_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-                  slug: "audi-rs6-avant",
-                  title: "Audi RS6 Avant Performance",
-                  category_slug: "coches",
-                  category_name: "Coches",
-                  brand_name: "Audi",
-                  brand_slug: "audi",
-                  model_name: "RS6 Avant",
-                  year: 2024,
-                  price_eur: 139000,
-                  mileage_km: 8500,
-                  power_cv: 630,
-                  fuel_type: "gasolina",
-                  transmission: "automatico",
-                  province: "Madrid",
-                  city: "Madrid",
-                  commercial_tags: ["Certificado VÉRTICE"],
-                  dynamic_attributes: {},
-                  primary_image: "/media/vehicles/porsche-911-gt.jpg",
-                  is_featured: true,
-                  status: "published",
-                  is_favorited: false,
-                  published_at: "2026-10-20T10:00:00Z",
-                },
-              ],
-            }),
-            { status: 200 }
-          );
-        }
-        if (url.includes("/api/v1/catalog/dealers/")) {
-          return new Response(
-            JSON.stringify({
-              results: [
-                {
-                  dealer_slug: "motor-iberica-sl",
-                  company_name: "Motor Ibérica S.L.",
-                  city: "Madrid",
-                  dealer_verified: true,
-                  dealer_bio: "Especialistas en deportivos certificados.",
-                  dealer_schedule: "Lunes a Sábado 10:00–20:00",
-                  published_listings_count: 2,
-                  response_rate_pct: 98,
-                  member_since: "2025-01-10T10:00:00Z",
-                },
-              ],
-            }),
-            { status: 200 }
-          );
-        }
-        return new Response(JSON.stringify({ categories: [], brands: [], models: [], dynamicAttributes: [] }), {
-          status: 200,
-        });
-      })
-    );
-
-    const { container, unmount } = renderWithProviders("/concesionarios");
-
-    await waitFor(() => {
-      expect(screen.getByText(/Motor Ibérica S\.L\./i)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Concesionario verificado/i)).toBeInTheDocument();
-    expect(screen.getByText(/98%/i)).toBeInTheDocument();
-    await expectZeroAxeViolations(container);
-    unmount();
-
-    const detailRender = renderWithProviders("/concesionario/motor-iberica-sl");
-    await waitFor(() => {
-      expect(screen.getByText(/Audi RS6 Avant Performance/i)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Lunes a Sábado 10:00–20:00/i)).toBeInTheDocument();
-    await expectZeroAxeViolations(detailRender.container);
   });
 
   it("muestra simulador financiero TIN/TAE, reserva de cita previa y reporte antifraude en ficha de vehículo", async () => {
@@ -170,24 +73,22 @@ describe("VÉRTICE Motors — Concesionarios, Citas, Financiación, Antifraude y
               color: "Gris Nardo",
               province: "Madrid",
               city: "Madrid",
-              commercial_tags: ["Certificado VÉRTICE"],
+              commercial_tags: ["Único propietario"],
               dynamic_attributes: {},
               primary_image: "/media/vehicles/porsche-911-gt.jpg",
               images: [],
               price_history: [],
               seller: {
                 display_name: "Motor Ibérica S.L.",
-                seller_type: "dealer",
+                seller_type: "professional",
                 city: "Madrid",
-                dealer_slug: "motor-iberica-sl",
-                dealer_verified: true,
               },
               is_featured: true,
               status: "published",
               is_favorited: false,
               is_owner: false,
               moderation_notes: "",
-              description: "Unidad nacional certificada en estado impecable.",
+              description: "Unidad nacional revisada en estado impecable.",
               published_at: "2026-10-20T10:00:00Z",
               created_at: "2026-10-15T10:00:00Z",
               updated_at: "2026-10-20T10:00:00Z",

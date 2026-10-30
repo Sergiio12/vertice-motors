@@ -6,7 +6,7 @@ import type { ServerVehicleQuoteResponse } from "../types/domain";
 interface TransferCostCalculatorProps {
   slug: string;
   priceEur: number;
-  sellerType?: "private" | "dealer";
+  sellerType?: "private" | "professional";
   defaultRegion?: string;
 }
 
@@ -35,7 +35,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   const startRegion = initialRegions.includes(defaultRegion) ? defaultRegion : initialRegions[0] ?? "Madrid";
 
   const [selectedRegion, setSelectedRegion] = useState<string>(startRegion);
-  const [saleMode, setSaleMode] = useState<"private" | "dealer">("private");
+  const [saleMode, setSaleMode] = useState<"private" | "professional">("private");
   const [quote, setQuote] = useState<ServerVehicleQuoteResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
@@ -82,7 +82,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
       </h2>
       <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9rem", marginTop: "4px" }}>
         Cálculo oficial procesado en servidor según tu comunidad autónoma y tipo de vendedor (este anuncio es de{" "}
-        {sellerType === "dealer" ? "un concesionario o profesional" : "un vendedor particular"}).
+        {sellerType === "professional" ? "un vendedor profesional" : "un vendedor particular"}).
       </p>
 
       <div
@@ -119,10 +119,10 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
             id="calc-regime"
             className="vm-select"
             value={saleMode}
-            onChange={(e) => setSaleMode(e.target.value as "private" | "dealer")}
+            onChange={(e) => setSaleMode(e.target.value as "private" | "professional")}
           >
             <option value="private">Particular (con impuesto ITP)</option>
-            <option value="dealer">Concesionario con factura (sin ITP)</option>
+            <option value="professional">Vendedor profesional con factura (sin ITP)</option>
           </select>
         </div>
       </div>

@@ -33,7 +33,7 @@ def _create_vehicle(owner, *, slug: str, price: int, year: int, fuel: str, km: i
         transmission="automatico",
         province="Madrid",
         city="Madrid",
-        description="Vehículo revisado en concesionario oficial con libro completo y factura demostrable.",
+        description="Vehículo revisado en taller especializado con libro completo y factura demostrable.",
         status="published",
     )
 

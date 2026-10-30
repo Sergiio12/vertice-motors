@@ -74,8 +74,8 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Si prefieres verlo, pulsa «Reservar cita o prueba», elige con un clic uno de los «Próximos horarios libres recomendados» que el sistema comprueba automáticamente y confirma.",
       "En «Mi cuenta → Mis consultas y citas» puedes leer en cualquier momento las respuestas de los vendedores y, si no puedes acudir a una reserva, pulsar «Cancelar mi cita» para liberar el horario.",
     ],
-    ctaLabel: "Ver concesionarios verificados",
-    ctaHref: "/concesionarios",
+    ctaLabel: "Explorar catálogo de vehículos",
+    ctaHref: "/catalogo",
     icon: <Calendar size={20} aria-hidden="true" />,
   },
   {

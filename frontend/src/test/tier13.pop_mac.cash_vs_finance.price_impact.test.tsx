@@ -148,7 +148,7 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
           return new Response(
             JSON.stringify({
               region: "Madrid",
-              sale_mode: "dealer",
+              sale_mode: "professional",
               cash_option: {
                 label_es: "Pago al contado llave en mano",
                 vehicle_price_eur: 34900,
@@ -205,8 +205,8 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
               seats: 5,
               province: "Madrid",
               city: "Madrid",
-              description: "Unidad nacional certificada en estado impecable.",
-              commercial_tags: ["Certificado VÉRTICE"],
+              description: "Unidad nacional revisada en estado impecable.",
+              commercial_tags: ["Único propietario"],
               dynamic_attributes: {},
               images: [],
               primary_image: "",
@@ -217,9 +217,7 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
               published_at: "2026-10-20T10:00:00Z",
               seller: {
                 display_name: "Vértice Madrid",
-                seller_type: "dealer",
-                dealer_slug: "vertice-madrid",
-                dealer_verified: true,
+                seller_type: "professional",
               },
             }),
             { status: 200 }
@@ -282,10 +280,7 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
                 email: "vendedor.demo@verticemotors.local",
                 full_name: "Marcos Vendedor",
                 phone: "+34600111333",
-                seller_type: "dealer",
-                dealer_company_name: "Vértice Norte",
-                dealer_slug: "vertice-norte",
-                dealer_verified: true,
+                seller_type: "professional",
                 role_slug: "seller",
                 role_name: "Vendedor",
                 permissions: ["marketplace.create_listings", "marketplace.manage_own_listings"],
@@ -353,7 +348,7 @@ describe("Tier 13 TDD — Prueba de Posesión HMAC-SHA256 por Petición, Contado
                   transmission: "automatico",
                   province: "Madrid",
                   city: "Madrid",
-                  commercial_tags: ["Certificado VÉRTICE"],
+                  commercial_tags: ["Único propietario"],
                   dynamic_attributes: {},
                   primary_image: "",
                   is_featured: false,

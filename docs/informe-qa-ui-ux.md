@@ -1,6 +1,6 @@
 # Informe de Auditoría Visual UI/UX (Antes vs. Después) y QA Integral — VÉRTICE Motors
 
-**Fecha de verificación:** 29 de octubre de 2026  
+**Fecha de verificación:** 30 de octubre de 2026  
 **Rama verificada:** `arena/d42a0358-vertice-motors`  
 **Entorno auditado:** Aplicación web desplegada en vivo (`Website` en `0.0.0.0:5173` con proxy a `API server` en `127.0.0.1:8000`) y auditada con navegador Chromium real (`1440×920` escritorio y `390×844` móvil Retina).
 
@@ -10,11 +10,11 @@
 
 | Categoría de Verificación | Herramienta / Método Real Ejecutado | Resultado Verificado |
 | :--- | :--- | :--- |
-| **Suite Backend (TDD, Criptografía, Negocio, Aislamiento Funcional Admin, Concesionarios y CMS 100 % Servidor)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **82 / 82 pruebas superadas** (`0` fallos) |
-| **Suite Frontend (TDD, Flujos Comerciales, Admin 100 % Funcional, Tema Persistente, Edición Vendedor, WCAG)** | `vitest` + Testing Library + `axe-core` | **50 / 50 pruebas superadas** (`19/19` suites · **132/132 total**) |
+| **Suite Backend (TDD, Criptografía, Negocio, Aislamiento Funcional Admin, CMS 100 % Servidor y Limpieza de Código Muerto)** | `pytest` (Django 5.2 + DRF + AES-256-GCM + ECDH P-256) | **82 / 82 pruebas superadas** (`0` fallos) |
+| **Suite Frontend (TDD, Flujos Comerciales, Admin 100 % Funcional, Tema Persistente, Edición Vendedor, Supresión Integral de Concesionarios/Certificaciones, WCAG)** | `vitest` + Testing Library + `axe-core` | **50 / 50 pruebas superadas** (`20/20` suites · **132/132 total**) |
 | **Compilación de Producción** | `tsc -b && vite build` | **Compilación limpia** (`0` errores TypeScript) |
-| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo (`/`, `/comparar`, `/concesionarios`, `/concesionario/...`, `/p/...`, `/ayuda`) y `frontend/src` (51 archivos) | **`0` anti-patrones · `0` avisos tipográficos o de contraste** |
-| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre **36 vistas públicas, privadas y subsecciones administrativas** (Modo Oscuro y Modo Claro) | **`0` violaciones WCAG** en todas las vistas y ambos temas |
+| **Auditoría de Anti-patrones UI y Contraste Real** | `npx impeccable detect` sobre Chromium en vivo (`/`, `/catalogo`, `/p/sobre-nosotros`, `/ayuda`, `/acceso`) | **`0` anti-patrones · `0` avisos tipográficos o de contraste** |
+| **Accesibilidad WCAG 2.2 AA en Navegador Real** | `axe-core` inyectado en Chromium sobre todas las rutas activas (Modo Oscuro y Modo Claro real) | **`0` violaciones WCAG** en todas las vistas y ambos temas |
 | **Salud de Consola, Red e Imágenes en Vivo** | Chromium CDP (`console`, `pageerror`, respuestas HTTP, `naturalWidth`) | **`0` errores consola · `0` errores HTTP · `0` imágenes rotas** |
 | **Diseño Responsivo y Desbordamiento Horizontal** | Medición `scrollWidth - innerWidth` en `1440×920` y `390×844` | **`0 px` de desbordamiento** en todas las vistas auditadas |
 | **Seguridad E2E, Cookies, Aislamiento Legal y Aislamiento Técnico Admin** | Flujo E2E Chromium (Visitante, Comprador, Vendedor, Superadmin MFA) | **`100 %` de peticiones API firmadas (`X-Vertice-Request-MAC`) y cifradas (`AES-256-GCM`), `0` fugas técnicas al administrador, `0` tokens en `localStorage`, `0` fugas de aviso interno** |
@@ -58,23 +58,7 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
-### 2.5. Red Nacional de Concesionarios Verificados (`/concesionarios` · `1440×920`)
-- **Diagnóstico Antes:** El directorio mostraba una única tarjeta aislada en el tercio izquierdo con dos columnas vacías a la derecha y botones secundarios discretos.
-- **Mejora Después:** Red nacional equilibrada en 3 columnas (**Madrid**, **Barcelona** y **Cáceres / Extremadura**) con monogramas corporativos en verde bosque, horarios de atención comercial, precio y cuota mínima formateados desde servidor y botón principal **«Ver exposición»**.
-
-![Comparativa Antes y Después — Concesionarios](capturas-qa/comparativas/05-concesionarios-antes-despues.png)
-
----
-
-### 2.6. Exposición Oficial de Concesionario (`/concesionario/:slug` · `1440×920`)
-- **Diagnóstico Antes:** Las tarjetas del inventario del concesionario heredaban etiquetas sobre foto con opacidad translúcida, kilometrajes de 4 cifras sin punto y botón de comparar sin texto.
-- **Mejora Después:** Cabecera institucional de concesionario verificado con métricas auditadas (unidades activas, precio desde contado, cuota orientativa y 100 % tasa de respuesta) e inventario con tarjetas de alto contraste WCAG AA.
-
-![Comparativa Antes y Después — Exposición de Concesionario](capturas-qa/comparativas/06-exposicion-concesionario-antes-despues.png)
-
----
-
-### 2.7. Guía Práctica Paso a Paso para Cualquier Usuario (`/ayuda` · `1440×920`)
+### 2.5. Guía Práctica Paso a Paso para Cualquier Usuario (`/ayuda` · `1440×920`)
 - **Diagnóstico Antes:** Listas de pasos con bordes laterales repetitivos que recargaban la lectura.
 - **Mejora Después:** Cabecera de bienvenida en lenguaje cotidiano con buscador instantáneo de dudas, filtros por tarea (*Comprar*, *Vender*, *Citas y mensajes*, *Gastos y cuotas*, *Mi cuenta y seguridad*) y listas numeradas limpias pensadas para personas sin conocimientos técnicos.
 
@@ -119,14 +103,6 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 - **Mejora Después:** Los filtros avanzados se mantienen recogidos bajo el botón **«Mostrar filtros»** en móvil, priorizando el asesor guiado en 3 pasos, el buscador en lenguaje natural y las etiquetas rápidas DGT con `0 px` de desbordamiento lateral.
 
 ![Comparativa Antes y Después — Móvil Catálogo](capturas-qa/comparativas/12-movil-catalogo-antes-despues.png)
-
----
-
-### 2.13. Páginas Informativas y Certificación VÉRTICE (`/p/garantia-y-certificacion` · `1440×920`)
-- **Diagnóstico Antes:** Texto suelto sobre el fondo negro sin contenedor editorial, sin navegación entre páginas legales/informativas y sin llamada a la acción siguiente.
-- **Mejora Después:** Navegación superior entre secciones institucionales (*Garantía y Certificación*, *Sobre VÉRTICE Motors*, *Aviso Legal*, *Política de Privacidad* y *Guía práctica*), tarjeta editorial de alta legibilidad y accesos directos al inventario verificado y a la red de concesionarios.
-
-![Comparativa Antes y Después — Certificación y Páginas Legales](capturas-qa/comparativas/13-pagina-certificacion-antes-despues.png)
 
 ---
 
@@ -196,15 +172,15 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ### 2.22. Administración Funcional — Resumen Comercial de la Tienda (`/panel-admin?tab=analytics` · `1440×920`)
 - **Diagnóstico Antes:** La vista *«Métricas y escalabilidad»* exponía al administrador asuntos internos del sistema como *«Cola asíncrona Outbox»* (`pendientes / entregados / fallidos`), *«Cadena criptográfica íntegra (SHA-256)»*, *«Hash cabecera: 09ddc2729daa42a7»* y slugs internos de base de datos `Coches (coches)`.
-- **Mejora Después:** Vista **«Resumen comercial»** 100 % enfocada al negocio: *Vehículos en escaparate*, *Valor del stock publicado*, *Consultas de interesados* (con porcentaje de atención), *Visitas y concesionarios verificados*, barras de distribución comercial por categoría y accesos rápidos a revisión de anuncios y avisos ciudadanos. La verificación criptográfica SHA-256 permanece gobernada en el servidor (`manage.py verify_audit_chain`).
+- **Mejora Después:** Vista **«Resumen comercial»** 100 % enfocada al negocio: *Vehículos en escaparate*, *Valor del stock publicado*, *Consultas de interesados* (con porcentaje de atención), *Visitas y citas concertadas*, barras de distribución comercial por categoría y accesos rápidos a revisión de anuncios y avisos ciudadanos. La verificación criptográfica SHA-256 permanece gobernada en el servidor (`manage.py verify_audit_chain`).
 
 ![Comparativa Antes y Después — Administración Resumen Comercial](capturas-qa/comparativas/24-admin-metricas-auditoria-antes-despues.png)
 
 ---
 
 ### 2.23. Administración Funcional — Directorio de Cuentas de Usuarios (`/panel-admin?tab=users` · `1440×920`)
-- **Diagnóstico Antes:** Mostraba estados en inglés (`Estado: active`), botones apilados en tres pisos, un botón *«Verificar concesionario»* incluso en perfiles administrativos y un constructor inferior de roles que pedía *«Identificador interno (slug)»*, *«Nivel 10–90»* y casillas de permisos técnicos crudos (`config.edit_*`).
-- **Mejora Después:** Directorio limpio en una sola línea horizontal por usuario, verificación de concesionario exclusiva para cuentas de vendedor profesional y gestión mediante perfiles funcionales claros sin exponer slugs ni niveles internos.
+- **Diagnóstico Antes:** Mostraba estados en inglés (`Estado: active`), botones apilados en tres pisos y un constructor inferior de roles que pedía *«Identificador interno (slug)»*, *«Nivel 10–90»* y casillas de permisos técnicos crudos (`config.edit_*`).
+- **Mejora Después:** Directorio limpio en una sola línea horizontal por usuario y gestión mediante perfiles funcionales claros sin exponer slugs ni niveles internos.
 
 ![Comparativa Antes y Después — Administración Cuentas de Usuarios](capturas-qa/comparativas/25-admin-usuarios-permisos-antes-despues.png)
 
@@ -219,7 +195,7 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 ---
 
 ### 2.25. Administración Funcional — Privacidad de Visitas e Historial en Español (`/panel-admin?tab=config` · `1440×920`)
-- **Diagnóstico Antes:** Exponía secciones de infraestructura (*«Integraciones externas»* con `Media storage mode: local_filesystem`, `External cdn domain`, `Dealer webhook notifications enabled` en inglés) y entradas de actividad con códigos en inglés (`Mfa verified`, `Internal notice viewed`).
+- **Diagnóstico Antes:** Exponía secciones de infraestructura (*«Integraciones externas»* con `Media storage mode: local_filesystem`, `External cdn domain` en inglés) y entradas de actividad con códigos en inglés (`Mfa verified`, `Internal notice viewed`).
 - **Mejora Después:** Sustituida toda exposición de infraestructura por el área funcional **«12. Privacidad de visitas»** (consentimiento y recuento estadístico del catálogo en español claro) y tabla de **«Actividad administrativa reciente»** 100 % traducida en servidor (*«Doble verificación completada»*, *«Consulta del aviso interno exclusivo»*, *«Dirección general»*).
 
 ![Comparativa Antes y Después — Administración Privacidad e Historial](capturas-qa/comparativas/28-admin-integraciones-auditoria-antes-despues.png)
@@ -228,7 +204,7 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ### 2.26. Administración Funcional — Revisión Comercial Asistida de Anuncios (`/panel-admin?tab=moderation` · `1440×920`)
 - **Diagnóstico Antes:** La cola de moderación carecía de miniaturas fotográficas y de acceso directo a la ficha, mostraba kilometrajes de 4 cifras sin punto (`1400 km`, `9400 km`) y repetía una caja truncada *«Observaciones para el vende»* incluso en anuncios ya publicados o vendidos.
-- **Mejora Después:** Cada tarjeta incorpora **miniatura fotográfica `96×68 px`**, botón **«Ver anuncio»**, sellos de perfil comercial (*«Concesionario verificado»* / *«Vendedor particular»*) e indicadores de preparación calculados 100 % en servidor (*«Listo para publicar»*, recuento de fotografías verificadas y extensión de la descripción), reservando las notas rápidas en 1 clic exclusivamente para los anuncios *En revisión* y formateando todos los kilometrajes con separador español (`1.400 km`, `9.400 km`).
+- **Mejora Después:** Cada tarjeta incorpora **miniatura fotográfica `96×68 px`**, botón **«Ver anuncio»**, sellos de perfil comercial (*«Vendedor profesional»* / *«Vendedor particular»*) e indicadores de preparación calculados 100 % en servidor (*«Listo para publicar»*, recuento de fotografías verificadas y extensión de la descripción), reservando las notas rápidas en 1 clic exclusivamente para los anuncios *En revisión* y formateando todos los kilometrajes con separador español (`1.400 km`, `9.400 km`).
 
 ![Comparativa Antes y Después — Administración Revisión de Anuncios](capturas-qa/comparativas/29-admin-moderacion-antes-despues.png)
 
@@ -258,23 +234,7 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
-### 2.30. Red de Concesionarios con Fotografía Real, Marcas y Atención Verificada (`/concesionarios` · `1440×920`)
-- **Diagnóstico Antes:** El directorio mostraba tarjetas solo textuales sin fotografía de exposición, carecía de filtros por especialidad u ordenación, calculaba iniciales en cliente y marcaba un erróneo `Respuesta: 0%` en `Vértice Selección Madrid Norte` pese a tener su consulta ya contestada.
-- **Mejora Después:** Resumen global en servidor (*Exposiciones activas*, *Verificadas VÉRTICE*, *Vehículos en stock*), filtros 100 % Backend por ciudad, especialidad (*Coches* / *Motos*), sedes rápidas y ordenación, portadas fotográficas `16:9` reales del inventario, marcas representadas (*«Especialista en Porsche, Land Rover y Ducati»*) y distintivo verificado **«100 % consultas atendidas»**.
-
-![Comparativa Antes y Después — Red de Concesionarios](capturas-qa/comparativas/33-concesionarios-red-antes-despues.png)
-
----
-
-### 2.31. Exposición del Concesionario 100 % Backend y Localidades sin Duplicar (`/concesionario/vertice-seleccion-madrid-norte` · `1440×920`)
-- **Diagnóstico Antes:** El buscador y los botones de categoría filtraban en el navegador en lugar de hacerlo en el servidor, recortaban el marcador *«Buscar marca o modelo.»*, carecían de contadores y ordenación, anidaban contenedor sobre contenedor (`[nested-cards]`) y repetían localidades en todas las tarjetas (`Sevilla, Sevilla`, `Cáceres, Cáceres`, `Madrid, Madrid`).
-- **Mejora Después:** Búsqueda, contadores por categoría (`Todas (6)`, `Coches (3)`, `Motos (3)`) y selector de ordenación ejecutados **100 % en Django** sobre el túnel cifrado `X-Vertice-Encrypted-Query`, jerarquía visual plana sin tarjetas anidadas y `location_label_es` calculado en servidor en todas las tarjetas de la tienda (`Sevilla`, `Cáceres`, `Madrid`, `Alcobendas (Madrid)`).
-
-![Comparativa Antes y Después — Exposición del Concesionario](capturas-qa/comparativas/34-exposicion-concesionario-antes-despues.png)
-
----
-
-### 2.32. Páginas Informativas Estructuradas en Servidor y Columna de Garantías (`/p/garantia-y-certificacion` · `1440×920`)
+### 2.30. Páginas Informativas Estructuradas en Servidor y Columna de Transparencia (`/p/sobre-nosotros` · `1440×920`)
 - **Diagnóstico Antes:** La vista pública no interpretaba subtítulos (`##`) ni listas de puntos (`- `) insertados desde el panel administrativo, superaba los `80` caracteres por línea (`[line-length]`) y dejaba un vacío negro en el tercio derecho de la pantalla; además, el serializador administrativo de páginas aún incluía campos SEO (`meta_title`, `meta_description`, `is_indexable`) en su JSON crudo.
 - **Mejora Después:** El servidor convierte el texto en bloques semánticos seguros (`content_blocks`: `heading`, `bullet_list`, `paragraph`) y calcula el tiempo de lectura (`Lectura rápida · 1 min`); el diseño incorpora ancho de lectura óptimo (`<75` caracteres) y columna lateral de **Compromisos de transparencia y Atención directa**, mientras `AdminFunctionalPageSerializer` suprime y bloquea (`403 technical_parameter_locked`) cualquier parámetro técnico SEO en administración.
 
@@ -282,11 +242,21 @@ Todas las capturas individuales se encuentran archivadas en `docs/capturas-qa/an
 
 ---
 
-### 2.33. Área del Vendedor con Edición Rápida en Línea y Español Natural (`/mi-cuenta` · `1440×920`)
+### 2.31. Área del Vendedor con Edición Rápida en Línea y Español Natural (`/mi-cuenta` · `1440×920`)
 - **Diagnóstico Antes:** El resumen del vendedor mostraba plurales robóticos (`1 anuncio(s) están...`), las tarjetas omitían el kilometraje, los vehículos ya vendidos seguían mostrando botones innecesarios (*Subir foto*, *Simular cambio de precio*), no había edición rápida en línea de los datos del anuncio y la pestaña de seguridad mencionaba jerga técnica (`Argon2id`).
 - **Mejora Después:** Gramática natural en servidor (*«Tienes 1 anuncio en revisión comercial; te avisaremos en cuanto quede publicado.»*), kilometraje formateado (`1.900 km`, `9.400 km`), enlace **«Ver anuncio»** en unidades publicadas, tarjeta limpia en unidades vendidas, formulario desplegable **«Modificar datos»** conectado a `PATCH /api/v1/seller/listings/<public_id>/`, descarga en 1 clic del archivo RGPD y eliminación total de tecnicismos criptográficos en la interfaz.
 
 ![Comparativa Antes y Después — Área del Vendedor](capturas-qa/comparativas/36-portal-vendedor-anuncios-antes-despues.png)
+
+---
+
+### 2.32. Revisión de Cliente (Tier 20) — Eliminación Total de Concesionarios, Certificaciones y Código Muerto (`/` y `/concesionarios` · `1440×920`)
+- **Alcance solicitado por el cliente:** Supresión absoluta de la sección y conceptos de **Concesionarios** y **Certificaciones**, junto con la erradicación total de cualquier código muerto o inutilizable en frontend, backend, base de datos y configuración.
+- **Resultado verificado:** Eliminadas las páginas `DealersPage.tsx` y `DealerShowroomPage.tsx`, rutas `/concesionarios` y `/concesionario/:slug`, endpoints `/api/v1/catalog/dealers/*`, campos `dealer_*` del modelo `User` mediante la migración `accounts.0007`, página CMS `garantia-y-certificacion`, etiqueta comercial `Certificado VÉRTICE`, enlaces de cabecera/pie, chips rápidos, KPIs y tipos obsoletos. Las antiguas rutas devuelven ahora un estado `404` limpio con recuperación directa hacia el catálogo.
+
+![Revisión de Cliente — Portada sin Concesionarios ni Certificación](capturas-qa/comparativas/37-revision-cliente-portada-sin-concesionarios-ni-certificacion.png)
+
+![Revisión de Cliente — Ruta /concesionarios Retirada con 404 Limpio](capturas-qa/comparativas/38-revision-cliente-ruta-concesionarios-retirada-404.png)
 
 ---
 

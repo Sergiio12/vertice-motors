@@ -7,8 +7,6 @@ import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { HomePage } from "./pages/HomePage";
 import { CatalogPage } from "./pages/CatalogPage";
-import { DealersPage } from "./pages/DealersPage";
-import { DealerShowroomPage } from "./pages/DealerShowroomPage";
 import { VehicleDetailPage } from "./pages/VehicleDetailPage";
 import { ComparePage } from "./pages/ComparePage";
 import { HelpManualPage } from "./pages/HelpManualPage";
@@ -26,8 +24,6 @@ export const AppShell: React.FC = () => {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/catalogo" element={<CatalogPage />} />
-          <Route path="/concesionarios" element={<DealersPage />} />
-          <Route path="/concesionario/:slug" element={<DealerShowroomPage />} />
           <Route path="/vehiculo/:slug" element={<VehicleDetailPage />} />
           <Route path="/comparar" element={<ComparePage />} />
           <Route path="/ayuda" element={<HelpManualPage />} />

@@ -273,7 +273,7 @@ def test_transactional_outbox_worker_hmac_signing_and_ssrf_protection(seeded_db)
 
     # Protección anti-SSRF estricta: rechaza HTTP plano, localhost, loopback, metadatos cloud e IPs privadas RFC1918
     for unsafe_url in [
-        "http://hooks.concesionario.es/vertice",
+        "http://hooks.operador-motor.es/vertice",
         "https://localhost/webhook",
         "https://127.0.0.1:8080/webhook",
         "https://169.254.169.254/latest/meta-data/",
@@ -284,7 +284,7 @@ def test_transactional_outbox_worker_hmac_signing_and_ssrf_protection(seeded_db)
         with pytest.raises(ValueError):
             validate_safe_webhook_url(unsafe_url)
 
-    assert validate_safe_webhook_url("https://erp.concesionario-oficial.es/webhooks/vertice") is True
+    assert validate_safe_webhook_url("https://erp.operador-motor.es/webhooks/vertice") is True
 
     sig = sign_webhook_payload(secret="shared-test-key", timestamp="1730000000", raw_body=b'{"event":"test"}')
     assert sig.startswith("sha256=") and len(sig) == 71
@@ -389,8 +389,8 @@ def test_admin_config_diff_engine_compares_versions_and_draft(users):
 
 
 @pytest.mark.django_db
-def test_dealer_bulk_csv_import_export_sanitizes_formula_injection_and_enforces_quota(users):
-    dealer_client = login_api_client(users["seller_b"], "SafePassword!2026#SelB")
+def test_seller_bulk_csv_import_export_sanitizes_formula_injection_and_enforces_quota(users):
+    seller_client = login_api_client(users["seller_b"], "SafePassword!2026#SelB")
 
     csv_content = (
         "category_slug,brand_slug,model_name,title,year,price_eur,mileage_km,power_cv,fuel_type,transmission,province,city,description\n"
@@ -398,7 +398,7 @@ def test_dealer_bulk_csv_import_export_sanitizes_formula_injection_and_enforces_
         "motos,bmw,R 1300 GS,=CMD|' /C calc'!A0 BMW R 1300 GS,2024,23400,2500,145,gasolina,manual,Cáceres,Cáceres,Trail bóxer equipada con maletas originales y suspensión electrónica adaptativa.\n"
     )
     upload = SimpleUploadedFile("inventario.csv", csv_content.encode("utf-8"), content_type="text/csv")
-    imp_resp = dealer_client.post("/api/v1/seller/listings/import-csv/", {"file": upload}, format="multipart")
+    imp_resp = seller_client.post("/api/v1/seller/listings/import-csv/", {"file": upload}, format="multipart")
     assert imp_resp.status_code == 201
     data = imp_resp.json()
     assert data["imported_count"] == 2
@@ -408,8 +408,8 @@ def test_dealer_bulk_csv_import_export_sanitizes_formula_injection_and_enforces_
     assert moto is not None
     assert not moto.title.startswith(("=", "+", "-", "@"))
 
-    # Exportación CSV devuelve solo el inventario propio del concesionario
-    exp_resp = dealer_client.get("/api/v1/seller/listings/export-csv/")
+    # Exportación CSV devuelve solo el inventario propio del vendedor profesional
+    exp_resp = seller_client.get("/api/v1/seller/listings/export-csv/")
     assert exp_resp.status_code == 200
     assert "text/csv" in exp_resp["Content-Type"]
     body_csv = exp_resp.content.decode("utf-8")
@@ -435,7 +435,7 @@ def test_scalability_constant_query_budget_etag_caching_and_deep_readiness_probe
             transmission="automatico",
             province="Madrid",
             city="Madrid",
-            description="Vehículo certificado con trazabilidad completa de kilómetros y mantenimiento oficial.",
+            description="Vehículo revisado con trazabilidad completa de kilómetros y mantenimiento oficial.",
             status="published",
         )
 

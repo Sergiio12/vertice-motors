@@ -196,9 +196,6 @@ export const HomePage: React.FC = () => {
                     <Link to="/catalogo?transmission=automatico" className="vm-quick-chip">
                       Cambio automático
                     </Link>
-                    <Link to="/concesionarios" className="vm-quick-chip">
-                      Concesionarios oficiales
-                    </Link>
                     <Link to="/ayuda" className="vm-quick-chip">
                       ¿Cómo funciona? Guía fácil
                     </Link>
@@ -313,9 +310,6 @@ export const HomePage: React.FC = () => {
                   <Link to="/catalogo?category=motos" className="vm-btn vm-btn-secondary vm-btn-sm">
                     Motos revisadas listas para estrenar
                   </Link>
-                  <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
-                    Exposiciones de concesionarios verificados
-                  </Link>
                 </div>
               </div>
 
@@ -364,14 +358,6 @@ export const HomePage: React.FC = () => {
                         </div>
                       </div>
                     ) : null}
-                    <div>
-                      <div className="vm-mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
-                        {pulse.verified_dealers_count ?? 0}
-                      </div>
-                      <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-secondary)" }}>
-                        Concesionarios oficiales y especialistas
-                      </div>
-                    </div>
                   </div>
 
                   {(pulse.price_drop_highlights ?? []).length > 0 && (
@@ -549,7 +535,7 @@ export const HomePage: React.FC = () => {
               <div>
                 <h3 style={{ fontSize: "1.125rem" }}>Trato directo y transparente</h3>
                 <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
-                  Comunicación verificada con concesionarios profesionales y vendedores particulares sin comisiones ocultas al comprador.
+                  Comunicación directa y protegida con vendedores profesionales y particulares sin comisiones ocultas al comprador.
                 </p>
               </div>
             </div>

@@ -18,7 +18,7 @@
 7. [Cómo preguntar al vendedor o reservar una cita / prueba](#7-cómo-preguntar-al-vendedor-o-reservar-una-cita--prueba)
 8. [Cómo crear tu cuenta, guardar favoritos y recibir avisos de bajadas de precio](#8-cómo-crear-tu-cuenta-guardar-favoritos-y-recibir-avisos-de-bajadas-de-precio)
 9. [Guía para vendedores: cómo publicar y vender tu vehículo paso a paso](#9-guía-para-vendedores-cómo-publicar-y-vender-tu-vehículo-paso-a-paso)
-10. [Guía para concesionarios profesionales](#10-guía-para-concesionarios-profesionales)
+10. [Carga y descarga masiva de anuncios (vendedores profesionales)](#10-carga-y-descarga-masiva-de-anuncios-vendedores-profesionales)
 11. [Guía para moderadores: revisión de anuncios y avisos antifraude](#11-guía-para-moderadores-revisión-de-anuncios-y-avisos-antifraude)
 12. [Guía para administradores del negocio: personalizar toda la tienda sin programar](#12-guía-para-administradores-del-negocio-personalizar-toda-la-tienda-sin-programar)
 13. [Privacidad, seguridad automática y tus derechos sobre tus datos](#13-privacidad-seguridad-automática-y-tus-derechos-sobre-tus-datos)
@@ -28,14 +28,14 @@
 
 ## 1. ¿Qué es VÉRTICE Motors y qué puedes hacer aquí?
 
-**VÉRTICE Motors** es un escaparate digital especializado en **coches y motocicletas**, donde tanto particulares como concesionarios oficiales pueden anunciar sus vehículos con total transparencia.
+**VÉRTICE Motors** es un escaparate digital especializado en **coches y motocicletas**, donde tanto propietarios particulares como vendedores profesionales pueden anunciar sus vehículos con total transparencia.
 
 Dependiendo de lo que necesites, puedes usar la aplicación de cinco maneras:
 
 - **Visitante (sin registrarte):** puedes ver todos los coches y motos disponibles, filtrar por precio o ciudad, comparar hasta 3 vehículos, calcular gastos de cambio de nombre o cuota mensual, enviar consultas a los vendedores y solicitar cita para ver el vehículo.
 - **Comprador registrado:** además de lo anterior, puedes guardar tus vehículos favoritos con un clic, crear avisos automáticos para que la web te notifique si entra el modelo que buscas o si baja de precio, y gestionar tus citas.
 - **Vendedor particular:** puedes subir el anuncio de tu coche o moto con fotografías, responder a las personas interesadas, confirmar citas de visita y marcarlo como vendido cuando cierres la operación.
-- **Concesionario / Profesional:** dispones de tu propia página pública de exposición (con horario, sello de verificación e inventario completo) y puedes cargar o descargar tu catálogo de vehículos en lote mediante hojas de cálculo (CSV).
+- **Vendedor profesional:** puedes gestionar un inventario más amplio de vehículos con factura profesional y cargar o descargar tu catálogo en lote mediante hojas de cálculo (CSV).
 - **Equipo de Moderación y Administración:** revisa que los anuncios sean reales antes de publicarlos, atiende reportes ciudadanos y personaliza colores, textos, impuestos, menús y normas de la tienda mediante formularios sencillos en español.
 
 ---
@@ -47,7 +47,7 @@ Nada más entrar en VÉRTICE Motors verás:
 1. **Barra superior fija (siempre a mano):**
    - **Logotipo VÉRTICE Motors:** si pulsas sobre él desde cualquier lugar, vuelves siempre al inicio.
    - **Catálogo / Coches / Motos:** acceso directo a los vehículos en venta.
-   - **Concesionarios:** listado de exposiciones profesionales verificadas.
+   - **Sobre VÉRTICE:** información oficial sobre el funcionamiento y transparencia del portal.
    - **Guía fácil:** abre la ayuda paso a paso dentro de la aplicación.
    - **Icono de Sol / Luna:** cambia el fondo entre modo oscuro elegante y modo claro luminoso según prefieras leer.
    - **Botón «Acceder» (o tu nombre si ya has entrado):** te lleva a tu área personal.
@@ -99,7 +99,7 @@ Al pulsar sobre la foto o el botón **«Ver ficha»** de cualquier vehículo ver
   - Debajo del precio verás una etiqueta automática calculada por nuestro servidor (**«Precio excelente»**, **«Buen precio»**, **«Precio en mercado»** o **«Unidad exclusiva»**) que compara ese coche o moto con la media orientativa de unidades de características similares en España, explicándote en lenguaje sencillo por qué es una buena oportunidad.
   - También verás explicado si ese vehículo puede entrar y aparcar sin restricciones en las Zonas de Bajas Emisiones (ZBE) de las ciudades españolas.
 - **Hoja Informativa de Compra Segura («Ver hoja de compra segura»):** al pulsar este botón, nuestro servidor genera al instante una guía personalizada para ese vehículo con su precio final llave en mano, su cuota mensual orientativa y los **6 pasos legales y mecánicos** que debes comprobar antes de pagar (informe oficial DGT, ITV, contrato o factura y seguro).
-- **Identificación del vendedor:** indica claramente si vende un **Particular** o un **Profesional / Concesionario**. Si es un concesionario con sello **«Concesionario verificado»**, puedes pulsar sobre su nombre para visitar su exposición completa.
+- **Identificación del vendedor:** indica claramente si vende un **Particular** o un **Vendedor profesional**, junto con su localidad.
 - **Botones de acción:** guardar en favoritos, añadir al comparador, enviar consulta escrita o reservar cita previa.
 - **Alternativas similares recomendadas:** al final de la ficha, nuestro servidor te sugiere automáticamente otros vehículos publicados de la misma categoría, marca o presupuesto parecido explicándote por qué pueden encajarte.
 
@@ -119,9 +119,9 @@ Para que nunca te lleves sorpresas y no tengas que hacer cuentas con calculadora
    - **Tu cuota mensual:** lo que pagarías cada mes.
 
 ### B. Calculadora orientativa de transferencia y cambio de nombre
-En España, al comprar un vehículo usado a un particular se abona el Impuesto de Transmisiones Patrimoniales (**ITP**, cuyo porcentaje depende de la Comunidad Autónoma donde resida el comprador) más la tasa oficial de Tráfico (**DGT**). Si compras a un concesionario con factura profesional, no pagas ITP adicional.
+En España, al comprar un vehículo usado a un particular se abona el Impuesto de Transmisiones Patrimoniales (**ITP**, cuyo porcentaje depende de la Comunidad Autónoma donde resida el comprador) más la tasa oficial de Tráfico (**DGT**). Si compras a un vendedor profesional con factura, no pagas ITP adicional.
 1. Elige tu **Comunidad Autónoma** en el desplegable.
-2. Elige si la compra es **entre particulares** o a **profesional / concesionario**.
+2. Elige si la compra es **entre particulares** o a **vendedor profesional con factura**.
 3. El sistema te muestra de inmediato el **Precio final llave en mano** con todos los trámites sumados.
 
 ### C. ¿Cuánto cuesta mantener el vehículo al año? (Gasto anual de uso)
@@ -143,7 +143,7 @@ Debajo de la calculadora de cambio de nombre verás el bloque **«¿Cuánto cues
 2. En la parte superior de la pantalla aparecerá el botón **«Comparar (2)»** o **«Comparar (3)»**.
 3. Púlsalo para abrir la tabla comparativa:
    - En **«Ajusta la comparativa a tu caso real»** puedes elegir tu **Comunidad Autónoma**, cuántos **kilómetros recorres al año** (`8.000`, `15.000`, `25.000` o `35.000 km/año`) y **cuántos años planeas tener el vehículo** (`3`, `5` o `7 años`).
-   - Nuestro servidor calcula al instante el **Precio llave en mano** en tu comunidad (diferenciando si es concesionario con factura e IVA incluido o particular sujeto a ITP + tasa DGT) y el **Desembolso total estimado** sumando compra y mantenimiento durante todos esos años.
+   - Nuestro servidor calcula al instante el **Precio llave en mano** en tu comunidad (diferenciando si es vendedor profesional con factura e IVA incluido o particular sujeto a ITP + tasa DGT) y el **Desembolso total estimado** sumando compra y mantenimiento durante todos esos años.
    - Arriba leerás un **Resumen objetivo en español claro** y verás insignias verdes destacando el **Mejor precio**, **Mejor llave en mano**, **Cuota más baja**, **Menor gasto anual**, **Menor coste total**, **Menos kilómetros** y **Mayor potencia**.
 
 ---
@@ -175,7 +175,7 @@ Al final de la columna derecha encontrarás el botón **«Reportar incidencia en
 2. Si ya tienes cuenta, introduce tu correo y contraseña. Si es tu primera vez, pulsa la pestaña **«Crear cuenta»**:
    - Escribe tu nombre completo y tu correo electrónico.
    - Crea una contraseña segura (mínimo 10 caracteres).
-   - Elige si usarás la cuenta para **Comprar / Guardar favoritos** o para **Vender vehículos** (indicando si eres particular o profesional/concesionario).
+   - Elige si usarás la cuenta para **Comprar / Guardar favoritos** o para **Vender vehículos** (indicando si eres propietario particular o vendedor profesional / empresa).
    - Marca la casilla de aceptación de condiciones y pulsa **«Crear cuenta»**.
 
 ### Tus herramientas como comprador en «Mi cuenta»
@@ -207,15 +207,13 @@ Al final de la columna derecha encontrarás el botón **«Reportar incidencia en
 
 ---
 
-## 10. Guía para concesionarios profesionales
+## 10. Carga y descarga masiva de anuncios (vendedores profesionales)
 
-Si al registrarte elegiste perfil **Profesional / Concesionario**:
-- En **«Mi cuenta → Perfil y sesiones»** puedes rellenar el nombre comercial de tu concesionario, descripción de tu exposición y horario de atención.
-- Cuando la administración verifique tu negocio, lucirás el sello oficial **«Concesionario verificado»** en todos tus vehículos y aparecerás en la sección pública **«Concesionarios»** con fotografía destacada de exposición, marcas representadas, filtros por especialidad y tu atención comercial verificada.
-- Dentro de tu exposición pública (`/concesionario/<nombre>`), los compradores pueden filtrar por categoría (*Coches* o *Motos*), buscar modelos y ordenar por precio o kilometraje (procesado 100 % en el servidor).
-- En **«Mis anuncios»** dispones además de dos botones profesionales:
+Si al registrarte elegiste perfil **Vendedor profesional / Empresa**:
+- En **«Mi cuenta → Perfil y sesiones»** puedes actualizar tu nombre comercial o de empresa y tus datos de contacto.
+- En **«Mis anuncios»** dispones además de dos botones para trabajar con varios vehículos a la vez:
   - **«Importar CSV»:** sube decenas de vehículos de golpe desde una tabla de Excel / CSV.
-  - **«Exportar CSV»:** descarga todo tu inventario actual en un archivo compatible con hojas de cálculo.
+  - **«Exportar CSV»:** descarga todo tu inventario actual de forma segura en un archivo compatible con hojas de cálculo.
 
 ---
 
@@ -243,11 +241,11 @@ Los responsables con rol de **Administrador** o **Superadministrador** cuentan c
 3. **Paso 3 — Publica en la tienda (o restaura cuando quieras):** cuando estés satisfecho, escribe una nota breve y pulsa **«Publicar en la tienda»**. Si más adelante prefieres volver a cómo estaba antes, en **«Historial de versiones publicadas»** puedes pulsar **«Restaurar esta versión»** sobre cualquier versión pasada.
 
 Además, desde las pestañas superiores de Administración puedes:
-- **Resumen comercial:** consultar vehículos en escaparate, valor total del stock publicado, consultas de interesados, citas solicitadas, concesionarios verificados y distribución por categoría.
+- **Resumen comercial:** consultar vehículos en escaparate, valor total del stock publicado, consultas de interesados, citas concertadas y distribución por categoría.
 - **Revisión de anuncios y Avisos de usuarios:** aprobar o pedir correcciones sobre vehículos pendientes, destacar unidades en portada y resolver avisos de la comunidad.
 - **Características y marcas:** añadir nuevas marcas oficiales o nuevas características a las fichas (por ejemplo, *Autonomía homologada* en `km`) escribiendo únicamente su nombre comercial; la plataforma genera y conecta todo internamente de forma automática.
 - **Páginas informativas y ayuda:** actualizar textos institucionales y preguntas frecuentes usando un asistente de títulos y listas sin códigos especiales.
-- **Cuentas de usuarios:** verificar exposiciones profesionales, asignar perfiles de trabajo predefinidos o suspender cuentas que incumplan las normas.
+- **Cuentas de usuarios:** asignar perfiles de trabajo predefinidos o suspender/reactivar cuentas que incumplan las normas.
 
 ---
 
@@ -290,8 +288,6 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Al pulsar **«Reservar cita o prueba»** en la ficha del vehículo, el servidor te muestra botones con los **próximos horarios libres reales** (descartando domingos y citas ya reservadas). Pulsa el que mejor te venga y quedará seleccionado al instante.
 - **«He enviado una consulta o reservado una cita: ¿dónde leo la respuesta o cómo cancelo si me surge un imprevisto?»**
   Entra en **Mi cuenta → Mis consultas y citas**. Allí tienes juntas todas las preguntas que enviaste con la respuesta privada de cada vendedor y todas tus citas reservadas. Si no puedes acudir, pulsa **«Cancelar mi cita»** y el tramo horario quedará libre al instante.
-- **«¿Cómo sé qué precios y facilidades tiene un concesionario antes de abrir todos sus coches?»**
-  En la sección **Concesionarios** verás en cada ficha desde qué precio y cuota mensual empiezan sus vehículos publicados. Y al abrir la exposición de cualquier concesionario dispones de un buscador interno y botones por tipo de vehículo para filtrar su stock en el acto.
 - **«Quiero consultar un coche con mi pareja o mi familia antes de decidirme: ¿puedo enviarles un resumen claro con todos los números?»**
   Sí. Dentro de la ficha de cualquier vehículo pulsa **«Resumen claro para compartir o guardar»**. El servidor prepara al instante un documento en español llano con el precio al contado, el total orientativo llave en mano (impuestos y gestoría incluidos), la cuota mensual orientativa, el gasto anual de mantenimiento y la etiqueta DGT. Puedes pulsar **«Copiar resumen»** para pegarlo en cualquier aplicación de mensajería o **«Descargar resumen (.txt)»** para guardarlo en tu teléfono u ordenador.
 - **«Soy vendedor y quiero saber cómo mejorar mi anuncio para atraer más compradores»**
@@ -318,7 +314,7 @@ No tienes que configurar nada complicado para estar protegido; **VÉRTICE Motors
   Si abres una dirección que haya cambiado o un anuncio finalizado, verás un aviso claro con un **buscador directo integrado** para escribir al instante la marca, el modelo o la ciudad que te interese sin tener que retroceder.
 - **«¿Puedo entrar con este coche o moto en la Zona de Bajas Emisiones (ZBE) de mi ciudad y cuánto ahorro al aparcar en la calle?»**
   Sí. En la ficha de cualquier vehículo verás el apartado **«Movilidad urbana ZBE»**: elige tu ciudad habitual (*Madrid, Barcelona, Cáceres, Valencia, Sevilla, Bilbao, Zaragoza o Málaga*), marca si sueles aparcar en la calle y pulsa **«Comprobar ZBE y ahorro en mi ciudad»**. Nuestro servidor calcula al instante si tienes acceso libre o condicionado y cuántos euros al año ahorras aproximadamente entre parquímetros regulados (SER/ORA) y bonificación en el impuesto municipal.
-- **«Soy vendedor o concesionario: ¿puedo descargar todo mi inventario en Excel / CSV de forma segura?»**
+- **«Soy vendedor profesional: ¿puedo descargar todo mi inventario en Excel / CSV de forma segura?»**
   Sí. En **Mi cuenta → Mis anuncios** pulsa **«Exportar CSV»**: el listado completo viaja cifrado de extremo a extremo desde el servidor hasta tu navegador y se descarga automáticamente listo para abrir en tu hoja de cálculo.
 
 

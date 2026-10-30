@@ -10,7 +10,6 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models, transaction
 from django.utils import timezone
-from django.utils.text import slugify
 
 from apps.accounts.permissions_catalog import ALL_PERMISSIONS, DEFAULT_ROLE_DEFINITIONS
 from vertice_config.crypto import EncryptedJSONField, EncryptedTextField
@@ -70,7 +69,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     ]
     SELLER_TYPE_CHOICES = [
         ("private", "Particular"),
-        ("dealer", "Profesional / Concesionario"),
+        ("professional", "Vendedor profesional"),
     ]
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
@@ -80,10 +79,6 @@ class User(AbstractBaseUser, PermissionsMixin):
     city = models.CharField(max_length=80, blank=True, default="")
     seller_type = models.CharField(max_length=24, choices=SELLER_TYPE_CHOICES, default="private")
     company_name = models.CharField(max_length=140, blank=True, default="")
-    dealer_slug = models.SlugField(max_length=160, unique=True, null=True, blank=True, db_index=True)
-    dealer_verified = models.BooleanField(default=False, db_index=True)
-    dealer_bio = models.CharField(max_length=600, blank=True, default="")
-    dealer_schedule = models.CharField(max_length=160, blank=True, default="")
 
     role_slug = models.SlugField(max_length=48, default="buyer", db_index=True)
     custom_permissions = EncryptedJSONField(
@@ -117,14 +112,6 @@ class User(AbstractBaseUser, PermissionsMixin):
     def save(self, *args, **kwargs):
         if self.full_name:
             self.full_name = self.full_name.strip()
-        if self.seller_type == "dealer" and not self.dealer_slug:
-            base = slugify(self.company_name or self.full_name) or "concesionario"
-            candidate = base[:140]
-            if User.objects.exclude(pk=self.pk).filter(dealer_slug=candidate).exists():
-                candidate = f"{base[:130]}-{str(self.public_id)[:6]}"
-            self.dealer_slug = candidate
-            if kwargs.get("update_fields") is not None:
-                kwargs["update_fields"] = list(set(kwargs["update_fields"]) | {"dealer_slug"})
         super().save(*args, **kwargs)
 
     def get_role_definition(self) -> dict:

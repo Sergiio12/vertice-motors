@@ -44,7 +44,7 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
     homepage: {
       hero_title: "Coches de altas prestaciones y motocicletas con historial transparente",
       hero_subtitle:
-        "Inspección documental, especificaciones verificadas y contacto directo con concesionarios y propietarios seleccionados en toda España.",
+        "Especificaciones contrastadas, precios llave en mano y contacto directo con propietarios y especialistas seleccionados en toda España.",
       hero_image_url: "/media/vehicles/porsche-911-gt.jpg",
       hero_primary_cta_label: "Ver inventario disponible",
       hero_primary_cta_href: "/catalogo",
@@ -53,9 +53,9 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
       show_quick_search: true,
       promo_banner_enabled: true,
       promo_banner_title: "Programa Selección VÉRTICE",
-      promo_banner_body: "Publicación guiada con verificación fotográfica y comparador técnico integrado.",
-      promo_banner_cta_label: "Conocer criterios de certificación",
-      promo_banner_cta_href: "/p/garantia-y-certificacion",
+      promo_banner_body: "Publicación guiada con revisión fotográfica y comparador llave en mano integrado.",
+      promo_banner_cta_label: "Explorar catálogo completo",
+      promo_banner_cta_href: "/catalogo",
       sections_order: [
         "hero",
         "featured_vehicles",
@@ -80,12 +80,10 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
         { label: "Catálogo", href: "/catalogo" },
         { label: "Coches", href: "/catalogo?category=coches" },
         { label: "Motos", href: "/catalogo?category=motos" },
-        { label: "Concesionarios", href: "/concesionarios" },
         { label: "Sobre VÉRTICE", href: "/p/sobre-nosotros" },
       ],
       footer_links: [
         { label: "Sobre VÉRTICE Motors", href: "/p/sobre-nosotros" },
-        { label: "Garantía y Certificación", href: "/p/garantia-y-certificacion" },
         { label: "Aviso Legal del Operador", href: "/p/aviso-legal-operador" },
         { label: "Política de Privacidad", href: "/p/privacidad" },
       ],
@@ -108,7 +106,7 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
         { value: "automatico", label: "Automático / Secuencial" },
         { value: "manual", label: "Manual" },
       ],
-      commercial_tags: ["Certificado VÉRTICE", "Único propietario", "IVA deducible", "Garantía 24 meses"],
+      commercial_tags: ["Único propietario", "IVA deducible", "Garantía 24 meses", "Entrega inmediata"],
       sort_options: [
         { value: "-published_at", label: "Más recientes" },
         { value: "price_asc", label: "Precio: menor a mayor" },
@@ -148,7 +146,6 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
       saved_search_alerts: true,
       transfer_cost_calculator: true,
       financing_simulator: true,
-      dealer_directory: true,
       appointment_booking: true,
       abuse_reporting: true,
       promotional_banners: true,

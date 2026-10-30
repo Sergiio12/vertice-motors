@@ -1254,19 +1254,6 @@ export const AdminWorkspacePage: React.FC = () => {
 
                   {u.public_id !== user.public_id && hasPerm("users.manage_accounts") && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                      {u.seller_type === "dealer" && u.role_slug === "seller" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleUpdateUserAccount(u.public_id, {
-                              dealer_verified: !u.dealer_verified,
-                            })
-                          }
-                          className="vm-btn vm-btn-secondary vm-btn-sm"
-                        >
-                          {u.dealer_verified ? "Retirar verificación" : "Verificar concesionario"}
-                        </button>
-                      )}
                       {hasPerm("users.manage_roles") && (
                         <select
                           aria-label={`Cambiar perfil de ${u.email}`}

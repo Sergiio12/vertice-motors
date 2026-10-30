@@ -71,13 +71,66 @@ class Command(BaseCommand):
                         if fk not in payload[sec_key]:
                             payload[sec_key][fk] = fv
                             state_dirty = True
-            # Asegurar enlace de navegación a Concesionarios si procede
-            if sec_key == "content_pages":
-                for payload in (cfg_state.published_config, cfg_state.draft_config):
-                    links = payload.get("content_pages", {}).get("header_links", [])
-                    if isinstance(links, list) and not any(item.get("href") == "/concesionarios" for item in links):
-                        links.insert(3, {"label": "Concesionarios", "href": "/concesionarios", "external": False})
+            # Limpiar cualquier rastro heredado de Concesionarios o Certificaciones en configuraciones previas
+            for payload in (cfg_state.published_config, cfg_state.draft_config):
+                cp = payload.get("content_pages", {})
+                if isinstance(cp, dict):
+                    h_links = cp.get("header_links", [])
+                    if isinstance(h_links, list):
+                        filtered_h = [
+                            item
+                            for item in h_links
+                            if item.get("href") not in ("/concesionarios", "/p/garantia-y-certificacion")
+                            and "certific" not in str(item.get("label", "")).lower()
+                            and "concesion" not in str(item.get("label", "")).lower()
+                        ]
+                        if filtered_h != h_links:
+                            cp["header_links"] = filtered_h
+                            state_dirty = True
+                    f_links = cp.get("footer_links", [])
+                    if isinstance(f_links, list):
+                        filtered_f = [
+                            item
+                            for item in f_links
+                            if item.get("href") not in ("/concesionarios", "/p/garantia-y-certificacion")
+                            and "certific" not in str(item.get("label", "")).lower()
+                            and "concesion" not in str(item.get("label", "")).lower()
+                        ]
+                        if filtered_f != f_links:
+                            cp["footer_links"] = filtered_f
+                            state_dirty = True
+                hp = payload.get("homepage", {})
+                if isinstance(hp, dict):
+                    if "concesionarios" in str(hp.get("hero_subtitle", "")).lower():
+                        hp["hero_subtitle"] = defaults["homepage"]["hero_subtitle"]
                         state_dirty = True
+                    if hp.get("promo_banner_cta_href") == "/p/garantia-y-certificacion" or "certific" in str(
+                        hp.get("promo_banner_cta_label", "")
+                    ).lower():
+                        hp["promo_banner_cta_label"] = defaults["homepage"]["promo_banner_cta_label"]
+                        hp["promo_banner_cta_href"] = defaults["homepage"]["promo_banner_cta_href"]
+                        hp["promo_banner_body"] = defaults["homepage"]["promo_banner_body"]
+                        state_dirty = True
+                cs = payload.get("catalog_schema", {})
+                if isinstance(cs, dict) and isinstance(cs.get("commercial_tags"), list):
+                    clean_tags = [
+                        t for t in cs["commercial_tags"] if "certific" not in str(t).lower()
+                    ]
+                    if clean_tags != cs["commercial_tags"]:
+                        cs["commercial_tags"] = clean_tags
+                        state_dirty = True
+                up = payload.get("users_permissions", {})
+                if isinstance(up, dict) and "max_active_listings_dealer" in up:
+                    up.setdefault("max_active_listings_professional", up.pop("max_active_listings_dealer"))
+                    state_dirty = True
+                mf = payload.get("modules_features", {})
+                if isinstance(mf, dict) and "dealer_directory" in mf:
+                    mf.pop("dealer_directory", None)
+                    state_dirty = True
+                integ = payload.get("integrations", {})
+                if isinstance(integ, dict) and "dealer_webhook_notifications_enabled" in integ:
+                    integ.pop("dealer_webhook_notifications_enabled", None)
+                    state_dirty = True
         if state_dirty:
             cfg_state.save(update_fields=["published_config", "draft_config", "updated_at"])
 
@@ -191,31 +244,24 @@ class Command(BaseCommand):
             )
 
         # 5. Páginas públicas informativas y legales del operador (separadas del aviso interno)
+        PublicPage.objects.filter(
+            slug__in=["garantia-y-certificacion", "certificacion", "certificaciones"]
+        ).delete()
+
         pages_spec = [
             (
                 "sobre-nosotros",
                 "Sobre VÉRTICE Motors",
                 "Plataforma especializada en compra-venta transparente de coches y motocicletas.",
                 (
-                    "VÉRTICE Motors conecta a compradores exigentes con concesionarios oficiales, especialistas "
-                    "multimarca y propietarios particulares en toda España.\n\n"
-                    "Cada anuncio incorpora especificaciones estructuradas, trazabilidad de estado comercial "
-                    "y herramientas de comparación técnica entre coches y motocicletas."
-                ),
-            ),
-            (
-                "garantia-y-certificacion",
-                "Criterios de Selección y Certificación",
-                "Estándares de verificación documental, kilometraje y revisión visual previa.",
-                (
-                    "Los vehículos identificados con la etiqueta **Certificado VÉRTICE** superan una revisión de "
-                    "coherencia documental, historial de mantenimiento y validación de fotografías reales.\n\n"
-                    "## Puntos verificados antes de publicar cada anuncio\n\n"
-                    "- Comprobación de kilometraje, titularidad y ausencia de inconsistencias en la ficha\n"
-                    "- Revisión de fotografías exteriores e interiores reales de la unidad anunciada\n"
-                    "- Transparencia total de precio al contado, impuestos autonómicos y cuota orientativa\n\n"
-                    "Antes de formalizar cualquier operación, recomendamos concertar inspección presencial o por "
-                    "videollamada y verificar las condiciones específicas de garantía con el vendedor correspondiente."
+                    "VÉRTICE Motors conecta a compradores exigentes con especialistas del motor "
+                    "y propietarios particulares en toda España.\n\n"
+                    "## Nuestro compromiso en cada operación\n\n"
+                    "- Especificaciones contrastadas de kilometraje, potencia, año y distintivo ambiental DGT\n"
+                    "- Cálculo inmediato del precio llave en mano según Comunidad Autónoma y opciones de cuota\n"
+                    "- Trato directo y protegido con reserva de visita presencial o videollamada\n\n"
+                    "Cada anuncio incorpora trazabilidad comercial completa y herramientas comparativas "
+                    "para elegir entre coches y motocicletas con total claridad."
                 ),
             ),
             (
@@ -259,7 +305,7 @@ class Command(BaseCommand):
         faqs_spec = [
             (
                 "¿Qué diferencia hay entre vendedores particulares y profesionales en VÉRTICE Motors?",
-                "Cada ficha identifica claramente si el anunciante actúa como concesionario profesional o como propietario particular, junto con la ubicación del vehículo y las etiquetas aplicables.",
+                "Cada ficha identifica claramente si el anunciante actúa como vendedor profesional con factura o como propietario particular, junto con la ubicación del vehículo y sus impuestos aplicables.",
                 1,
             ),
             (
@@ -293,10 +339,10 @@ class Command(BaseCommand):
     def _seed_synthetic_demo_data(self, cat_cars, cat_motos, brand_objs):
         # Cuentas sintéticas EXCLUSIVAMENTE para desarrollo/pruebas locales (nunca en producción)
         demo_accounts = [
-            ("superadmin.demo@verticemotors.local", "VerticeDemo!2026#Sup", "Elena Vázquez (Superadmin)", "superadmin", "dealer", "VÉRTICE Dirección Técnica", "Madrid", True, "JBSWY3DPEHPK3PXP"),
-            ("admin.demo@verticemotors.local", "VerticeDemo!2026#Adm", "Carlos Mendoza (Admin)", "admin", "dealer", "VÉRTICE Operaciones", "Madrid", True, "JBSWY3DPEHPK3PXQ"),
+            ("superadmin.demo@verticemotors.local", "VerticeDemo!2026#Sup", "Elena Vázquez (Superadmin)", "superadmin", "professional", "VÉRTICE Dirección Técnica", "Madrid", True, "JBSWY3DPEHPK3PXP"),
+            ("admin.demo@verticemotors.local", "VerticeDemo!2026#Adm", "Carlos Mendoza (Admin)", "admin", "professional", "VÉRTICE Operaciones", "Madrid", True, "JBSWY3DPEHPK3PXQ"),
             ("moderador.demo@verticemotors.local", "VerticeDemo!2026#Mod", "Laura Salas (Moderación)", "moderator", "private", "", "Cáceres", False, ""),
-            ("vendedor.demo@verticemotors.local", "VerticeDemo!2026#Sel", "Javier Ortega", "seller", "dealer", "Vértice Selección Madrid Norte", "Madrid", False, ""),
+            ("vendedor.demo@verticemotors.local", "VerticeDemo!2026#Sel", "Javier Ortega", "seller", "professional", "Vértice Selección Madrid Norte", "Madrid", False, ""),
             ("comprador.demo@verticemotors.local", "VerticeDemo!2026#Buy", "Marta Domínguez", "buyer", "private", "", "Cáceres", False, ""),
         ]
         users_by_role = {}
@@ -320,17 +366,12 @@ class Command(BaseCommand):
             if created:
                 user.set_password(pwd)
                 user.save()
+            elif user.seller_type != stype:
+                user.seller_type = stype
+                user.save(update_fields=["seller_type"])
             users_by_role[role] = user
 
         seller = users_by_role["seller"]
-        if not seller.dealer_verified or not seller.dealer_bio:
-            seller.dealer_verified = True
-            seller.dealer_bio = (
-                "Exposición especializada en deportivos europeos, híbridos de altas prestaciones y motocicletas "
-                "seleccionadas con inspección mecánica documentada."
-            )
-            seller.dealer_schedule = "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00"
-            seller.save()
 
         now = timezone.now()
 
@@ -352,7 +393,7 @@ class Command(BaseCommand):
                 "city": "Madrid",
                 "cover_image_url": "/media/vehicles/porsche-911-gt.jpg",
                 "extra_images": ["/media/vehicles/porsche-911-gt.jpg", "/media/vehicles/taycan-performance.jpg"],
-                "commercial_tags": ["Certificado VÉRTICE", "Único propietario", "Libro mantenimiento oficial"],
+                "commercial_tags": ["Único propietario", "Libro mantenimiento oficial"],
                 "dynamic_attributes": {
                     "carroceria": "Coupé",
                     "etiqueta_dgt": "C",
@@ -384,7 +425,7 @@ class Command(BaseCommand):
                 "city": "Alcobendas",
                 "cover_image_url": "/media/vehicles/taycan-performance.jpg",
                 "extra_images": ["/media/vehicles/taycan-performance.jpg"],
-                "commercial_tags": ["Certificado VÉRTICE", "IVA deducible", "Garantía 24 meses"],
+                "commercial_tags": ["IVA deducible", "Garantía 24 meses"],
                 "dynamic_attributes": {
                     "carroceria": "Berlina",
                     "etiqueta_dgt": "0 Emisiones",
@@ -415,7 +456,7 @@ class Command(BaseCommand):
                 "city": "Cáceres",
                 "cover_image_url": "/media/vehicles/suv-executive.jpg",
                 "extra_images": ["/media/vehicles/suv-executive.jpg"],
-                "commercial_tags": ["Certificado VÉRTICE", "Entrega inmediata", "Garantía 24 meses"],
+                "commercial_tags": ["Entrega inmediata", "Garantía 24 meses"],
                 "dynamic_attributes": {
                     "carroceria": "SUV",
                     "etiqueta_dgt": "0 Emisiones",
@@ -446,7 +487,7 @@ class Command(BaseCommand):
                 "city": "Las Rozas",
                 "cover_image_url": "/media/vehicles/ducati-panigale.jpg",
                 "extra_images": ["/media/vehicles/ducati-panigale.jpg"],
-                "commercial_tags": ["Certificado VÉRTICE", "Único propietario", "Libro mantenimiento oficial"],
+                "commercial_tags": ["Único propietario", "Libro mantenimiento oficial"],
                 "dynamic_attributes": {
                     "tipo_moto": "Superbike / Sport",
                     "cilindrada_cc": 1103,
@@ -477,7 +518,7 @@ class Command(BaseCommand):
                 "city": "Plasencia",
                 "cover_image_url": "/media/vehicles/bmw-adventure-moto.jpg",
                 "extra_images": ["/media/vehicles/bmw-adventure-moto.jpg"],
-                "commercial_tags": ["Certificado VÉRTICE", "Garantía 24 meses", "Entrega inmediata"],
+                "commercial_tags": ["Garantía 24 meses", "Entrega inmediata"],
                 "dynamic_attributes": {
                     "tipo_moto": "Adventure / Trail",
                     "cilindrada_cc": 1300,
@@ -539,7 +580,7 @@ class Command(BaseCommand):
                 "city": "Barcelona",
                 "cover_image_url": "/media/vehicles/porsche-911-gt.jpg",
                 "extra_images": ["/media/vehicles/porsche-911-gt.jpg"],
-                "commercial_tags": ["Certificado VÉRTICE"],
+                "commercial_tags": ["Libro mantenimiento oficial"],
                 "dynamic_attributes": {
                     "carroceria": "Familiar",
                     "etiqueta_dgt": "C",
@@ -632,18 +673,13 @@ class Command(BaseCommand):
                 action_url="/vehiculo/porsche-911-carrera-gts-2024",
             )
 
-        # Exposiciones regionales adicionales verificadas para mostrar la red nacional de concesionarios
-        regional_dealers = [
+        # Vendedores regionales adicionales para representar inventario multi-provincia en España
+        regional_sellers = [
             {
                 "email": "motorrad.demo@verticemotors.local",
                 "full_name": "Marc Serra",
                 "company_name": "Vértice Motorrad Ibérica",
                 "city": "Barcelona",
-                "bio": (
-                    "Especialistas en motocicletas europeas de alta cilindrada, ediciones limitadas "
-                    "y preparación touring certificada con garantía nacional."
-                ),
-                "schedule": "Lunes a Viernes 09:30–19:30 · Sábados 10:00–13:30",
                 "listing": {
                     "slug": "ducati-panigale-v4-sp2-barcelona-2025",
                     "category": cat_motos,
@@ -660,7 +696,7 @@ class Command(BaseCommand):
                     "province": "Barcelona",
                     "city": "Barcelona",
                     "cover_image_url": "/media/vehicles/ducati-panigale.jpg",
-                    "commercial_tags": ["Certificado VÉRTICE", "Edición numerada", "IVA deducible"],
+                    "commercial_tags": ["Edición numerada", "IVA deducible"],
                     "dynamic_attributes": {
                         "tipo_moto": "Superbike / Sport",
                         "cilindrada_cc": 1103,
@@ -680,11 +716,6 @@ class Command(BaseCommand):
                 "full_name": "Álvaro Cáceres",
                 "company_name": "Vértice Selección Extremadura",
                 "city": "Cáceres",
-                "bio": (
-                    "Delegación oficial en Extremadura dedicada a SUV híbridos de representación, berlinas ejecutivas "
-                    "y entrega a domicilio en toda la península."
-                ),
-                "schedule": "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00",
                 "listing": {
                     "slug": "range-rover-sport-d300-dynamic-caceres-2024",
                     "category": cat_cars,
@@ -701,7 +732,7 @@ class Command(BaseCommand):
                     "province": "Cáceres",
                     "city": "Cáceres",
                     "cover_image_url": "/media/vehicles/suv-executive.jpg",
-                    "commercial_tags": ["Certificado VÉRTICE", "Etiqueta ECO", "Garantía 24 meses"],
+                    "commercial_tags": ["Etiqueta ECO", "Garantía 24 meses"],
                     "dynamic_attributes": {
                         "carroceria": "SUV",
                         "etiqueta_dgt": "ECO",
@@ -718,37 +749,32 @@ class Command(BaseCommand):
             },
         ]
 
-        for rd in regional_dealers:
-            d_user, d_created = User.objects.get_or_create(
-                email=rd["email"],
+        for rs in regional_sellers:
+            s_user, s_created = User.objects.get_or_create(
+                email=rs["email"],
                 defaults={
-                    "full_name": rd["full_name"],
+                    "full_name": rs["full_name"],
                     "role_slug": "seller",
-                    "seller_type": "dealer",
-                    "company_name": rd["company_name"],
-                    "city": rd["city"],
+                    "seller_type": "professional",
+                    "company_name": rs["company_name"],
+                    "city": rs["city"],
                     "phone": "+34 927 000 420",
                     "email_verified": True,
-                    "dealer_verified": True,
-                    "dealer_bio": rd["bio"],
-                    "dealer_schedule": rd["schedule"],
                 },
             )
-            if d_created:
-                d_user.set_password("VerticeDemo!2026#Reg")
-                d_user.save()
-            elif not d_user.dealer_verified:
-                d_user.dealer_verified = True
-                d_user.dealer_bio = rd["bio"]
-                d_user.dealer_schedule = rd["schedule"]
-                d_user.save()
+            if s_created:
+                s_user.set_password("VerticeDemo!2026#Reg")
+                s_user.save()
+            elif s_user.seller_type != "professional":
+                s_user.seller_type = "professional"
+                s_user.save(update_fields=["seller_type"])
 
-            l_spec = dict(rd["listing"])
+            l_spec = dict(rs["listing"])
             l_slug = l_spec.pop("slug")
             reg_listing, _ = VehicleListing.objects.update_or_create(
                 slug=l_slug,
                 defaults={
-                    "owner": d_user,
+                    "owner": s_user,
                     "published_at": now,
                     **l_spec,
                 },
@@ -762,6 +788,14 @@ class Command(BaseCommand):
                     height=1000,
                     display_order=1,
                 )
+
+        # Limpiar etiqueta heredada Certificado VÉRTICE si existiera en anuncios previos
+        for existing_listing in VehicleListing.objects.all():
+            tags = existing_listing.commercial_tags or []
+            cleaned = [t for t in tags if "certific" not in str(t).lower()]
+            if cleaned != tags:
+                existing_listing.commercial_tags = cleaned
+                existing_listing.save(update_fields=["commercial_tags"])
 
         # Actividad comercial de demostración para comprador.demo (favoritos, consulta respondida y cita confirmada)
         buyer = users_by_role.get("buyer")
@@ -780,8 +814,8 @@ class Command(BaseCommand):
                     sender_email=buyer.email,
                     sender_phone="+34 611 240 890",
                     topic="Estado mecánico e historial",
-                    message="Buenas tardes, ¿podrían confirmarme la salud certificada de la batería Performance Plus y si incluye cargador doméstico?",
-                    reply_message="Hola Marta: dispone de certificado oficial Porsche con 98 % de salud de batería (SoH) e incluye cargador Mobile Charger Connect.",
+                    message="Buenas tardes, ¿podrían confirmarme el estado de salud de la batería Performance Plus y si incluye cargador doméstico?",
+                    reply_message="Hola Marta: dispone de informe oficial Porsche con 98 % de salud de batería (SoH) e incluye cargador Mobile Charger Connect.",
                     replied_at=now,
                     status="answered",
                 )
@@ -801,7 +835,7 @@ class Command(BaseCommand):
                     requester_email=buyer.email,
                     requester_phone="+34 611 240 890",
                     notes="Interesada en revisar autonomía real y opciones de entrega de vehículo actual.",
-                    seller_response="Cita confirmada en exposición de Madrid Norte. Tendremos la unidad cargada al 100 % para la prueba.",
+                    seller_response="Cita confirmada en Madrid Norte. Tendremos la unidad cargada al 100 % para la prueba.",
                     status="confirmed",
                 )
 

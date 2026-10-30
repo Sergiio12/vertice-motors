@@ -15,7 +15,7 @@ DOMAIN_LABELS_ES: dict[str, str] = {
     "platform_config": "Personalización de la tienda",
     "legal_internal": "Aviso interno exclusivo",
     "reports": "Avisos de la comunidad",
-    "appointments": "Visitas a concesionario",
+    "appointments": "Visitas y citas concertadas",
     "notifications": "Comunicaciones a clientes",
     "crypto": "Protección interna",
 }
@@ -62,7 +62,7 @@ ACTION_LABELS_ES: dict[str, str] = {
     "brand_created": "Alta de marca oficial",
     "dynamic_attribute_created": "Nueva característica añadida a las fichas",
     "dynamic_attribute_updated": "Actualización de característica de ficha",
-    "dealer_csv_imported": "Importación de inventario de concesionario",
+    "seller_csv_imported": "Importación de inventario por lote",
     "appointment_requested": "Solicitud de cita presencial",
     "appointment_cancelled_by_requester": "Cancelación de cita por el interesado",
     "appointment_updated": "Actualización de cita presencial",

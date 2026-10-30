@@ -26,7 +26,6 @@ const ADMIN_USER = {
   city: "Cáceres",
   seller_type: "private" as const,
   company_name: "",
-  dealer_verified: false,
   role_slug: "admin",
   role_name: "Administrador",
   account_status: "active",
@@ -295,14 +294,11 @@ describe("Tier 17 — Administración 100 % funcional sin exposición técnica",
           results: [
             {
               id: 1,
-              slug: "certificacion",
-              title: "Estándar de Certificación VÉRTICE",
-              summary: "Revisión documental",
+              slug: "sobre-nosotros",
+              title: "Sobre VÉRTICE Motors",
+              summary: "Plataforma especializada",
               body_markdown: "Contenido",
-              meta_title: "",
-              meta_description: "",
               is_published: true,
-              is_indexable: true,
               updated_at: "2026-10-29T10:00:00Z",
             },
           ],
@@ -344,10 +340,10 @@ describe("Tier 17 — Administración 100 % funcional sin exposición técnica",
     expect(screen.queryByText(/Nivel 10/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^buyer$/i)).not.toBeInTheDocument();
 
-    // Navegar a Páginas informativas y ayuda y verificar ausencia de '/p/certificacion' como código crudo
+    // Navegar a Páginas informativas y ayuda y verificar ausencia de '/p/sobre-nosotros' como código crudo
     fireEvent.click(screen.getByRole("button", { name: /Páginas informativas/i }));
-    expect(await screen.findByText(/Estándar de Certificación VÉRTICE/i)).toBeInTheDocument();
-    expect(screen.queryByText(/\/p\/certificacion/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Sobre VÉRTICE Motors/i)).toBeInTheDocument();
+    expect(screen.queryByText(/\/p\/sobre-nosotros/i)).not.toBeInTheDocument();
 
     const axeRes = await axe.run(container, {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
