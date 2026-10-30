@@ -17,7 +17,18 @@
 
 ## 2. Puesta en marcha rápida (Desarrollo local)
 
-### 2.1. Backend (Django + DRF)
+### 2.0. Arranque automatizado en Windows (PowerShell)
+Desde dos ventanas de PowerShell en la raíz del proyecto:
+```powershell
+# Consola 1 — Backend (crea/activa .venv, sincroniza pip, migraciones, seed y arranca API en 127.0.0.1:8000)
+.\arrancar-backend.ps1
+
+# Consola 2 — Frontend (sincroniza npm, limpia caché si cambió config y arranca Vite en localhost:5173)
+.\arrancar-frontend.ps1
+```
+Opciones útiles: `-Pull` (ejecuta `git pull --ff-only`), `-Check` (ejecuta tests/tipado/auditoría antes de levantar), `-ForceInstall` (reinstala paquetes) y `-OpenBrowser` (en frontend).
+
+### 2.1. Backend manual (Django + DRF)
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
