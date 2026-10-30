@@ -500,10 +500,8 @@ export const VehicleDetailPage: React.FC = () => {
               <div
                 key={kpi.k}
                 style={{
-                  padding: "10px 12px",
-                  borderRadius: "var(--vm-radius-md)",
-                  backgroundColor: "var(--vm-bg-surface)",
-                  border: "1px solid var(--vm-border-subtle)",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--vm-border-subtle)",
                 }}
               >
                 <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>{kpi.k}</div>
@@ -533,7 +531,14 @@ export const VehicleDetailPage: React.FC = () => {
             ))}
           </div>
 
-          <h1 style={{ fontSize: "1.6rem", marginBottom: "10px" }}>{vehicle.title}</h1>
+          <h1 style={{ fontSize: "1.6rem", marginBottom: vehicle.version_label ? "4px" : "10px" }}>
+            {vehicle.title}
+          </h1>
+          {vehicle.version_label && (
+            <div style={{ fontSize: "0.9rem", color: "var(--vm-text-secondary)", marginBottom: "12px" }}>
+              Versión: <strong style={{ color: "var(--vm-text-primary)" }}>{vehicle.version_label}</strong>
+            </div>
+          )}
 
           <div
             style={{
@@ -586,10 +591,9 @@ export const VehicleDetailPage: React.FC = () => {
             <div
               style={{
                 marginBottom: "14px",
-                padding: "10px 12px",
-                borderRadius: "var(--vm-radius-md)",
-                backgroundColor: "var(--vm-bg-elevated)",
-                border: "1px solid var(--vm-border-subtle)",
+                padding: "10px 0",
+                borderTop: "1px solid var(--vm-border-subtle)",
+                borderBottom: "1px solid var(--vm-border-subtle)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
@@ -657,10 +661,9 @@ export const VehicleDetailPage: React.FC = () => {
           {vehicle.environmental_badge?.zbe_summary && (
             <div
               style={{
-                backgroundColor: "var(--vm-bg-elevated)",
-                border: "1px solid var(--vm-border-subtle)",
-                padding: "12px 14px",
-                borderRadius: "var(--vm-radius-md)",
+                borderTop: "1px solid var(--vm-border-subtle)",
+                borderBottom: "1px solid var(--vm-border-subtle)",
+                padding: "12px 0",
                 marginBottom: "16px",
                 display: "grid",
                 gap: "10px",
@@ -1357,8 +1360,15 @@ export const VehicleDetailPage: React.FC = () => {
                   } as Record<string, string>)[vehicle.transmission] ?? vehicle.transmission,
                 ],
                 ["Color exterior", vehicle.color || "Consultar"],
+                ...(vehicle.consumption_label_es
+                  ? [["Consumo WLTP", vehicle.consumption_label_es]]
+                  : []),
                 ...categoryAttrs
-                  .filter((a) => vehicle.dynamic_attributes?.[a.key] !== undefined)
+                  .filter(
+                    (a) =>
+                      vehicle.dynamic_attributes?.[a.key] !== undefined &&
+                      !Array.isArray(vehicle.dynamic_attributes[a.key])
+                  )
                   .map((a) => [
                     a.label,
                     `${String(vehicle.dynamic_attributes[a.key])}${a.unit ? ` ${a.unit}` : ""}`,
@@ -1379,6 +1389,38 @@ export const VehicleDetailPage: React.FC = () => {
               ))}
             </dl>
           </section>
+
+          {(vehicle.equipment_list && vehicle.equipment_list.length > 0) && (
+            <section className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
+              <h2 style={{ marginTop: 0, fontSize: "1.25rem", marginBottom: "12px" }}>
+                Equipamiento destacado y configuración
+              </h2>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                {vehicle.equipment_list.map((eq) => (
+                  <div
+                    key={eq}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "8px 0",
+                      borderBottom: "1px solid var(--vm-border-subtle)",
+                      fontSize: "0.88rem",
+                    }}
+                  >
+                    <ShieldCheck size={15} aria-hidden="true" style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }} />
+                    <span>{eq}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section style={{ marginTop: "var(--vm-space-6)" }}>
             <h2 style={{ marginTop: 0 }}>Memoria descriptiva del vehículo</h2>
@@ -1926,7 +1968,7 @@ export const VehicleDetailPage: React.FC = () => {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-              <div style={{ fontWeight: 700, color: "#F3F6F4" }}>{vehicle.title}</div>
+              <div style={{ fontWeight: 700, color: "#EDF3EF" }}>{vehicle.title}</div>
               <button
                 type="button"
                 onClick={() => setLightboxOpen(false)}
@@ -1944,7 +1986,7 @@ export const VehicleDetailPage: React.FC = () => {
                 borderRadius: "var(--vm-radius-lg)",
                 overflow: "hidden",
                 border: "1px solid var(--vm-border-strong)",
-                backgroundColor: "#0A0D0B",
+                backgroundColor: "#050706",
                 maxHeight: "76vh",
                 display: "flex",
                 alignItems: "center",
@@ -1987,6 +2029,32 @@ export const VehicleDetailPage: React.FC = () => {
                 </>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Módulo de contacto móvil fijo para conversión fluida */}
+      {vehicle.status === "published" && (
+        <div className="vm-mobile-sticky-cta" role="region" aria-label="Acciones rápidas del anuncio">
+          <div>
+            <div style={{ fontSize: "0.72rem", color: "var(--vm-text-muted)" }}>{vehicle.brand_name}</div>
+            <div className="vm-mono" style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--vm-brand-accent)" }}>
+              {formatPrice(vehicle.price_eur)}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <a href="#contacto-vendedor" className="vm-btn vm-btn-primary vm-btn-sm">
+              Contactar
+            </a>
+            {isFeatureEnabled("appointment_booking") && (
+              <a
+                href="#contacto-vendedor"
+                onClick={() => setShowApptForm(true)}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                Solicitar prueba
+              </a>
+            )}
           </div>
         </div>
       )}

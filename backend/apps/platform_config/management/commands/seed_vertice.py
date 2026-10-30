@@ -111,13 +111,37 @@ class Command(BaseCommand):
                         hp["promo_banner_cta_href"] = defaults["homepage"]["promo_banner_cta_href"]
                         hp["promo_banner_body"] = defaults["homepage"]["promo_banner_body"]
                         state_dirty = True
+                vi = payload.get("visual_identity", {})
+                if isinstance(vi, dict) and vi.get("brand_accent") in ("#B8F23A", None):
+                    for vk in (
+                        "bg_primary",
+                        "bg_surface",
+                        "bg_elevated",
+                        "brand_forest",
+                        "brand_accent",
+                        "text_on_accent",
+                        "text_primary",
+                        "text_secondary",
+                        "border_subtle",
+                        "status_success",
+                        "allow_user_theme_toggle",
+                        "brand_tagline",
+                    ):
+                        vi[vk] = defaults["visual_identity"][vk]
+                    state_dirty = True
                 cs = payload.get("catalog_schema", {})
-                if isinstance(cs, dict) and isinstance(cs.get("commercial_tags"), list):
-                    clean_tags = [
-                        t for t in cs["commercial_tags"] if "certific" not in str(t).lower()
-                    ]
-                    if clean_tags != cs["commercial_tags"]:
-                        cs["commercial_tags"] = clean_tags
+                if isinstance(cs, dict):
+                    if isinstance(cs.get("commercial_tags"), list):
+                        clean_tags = [
+                            ("Historial verificado" if "garant" in str(t).lower() else t)
+                            for t in cs["commercial_tags"]
+                            if "certific" not in str(t).lower()
+                        ]
+                        if clean_tags != cs["commercial_tags"]:
+                            cs["commercial_tags"] = clean_tags
+                            state_dirty = True
+                    if cs.get("sort_options") != defaults["catalog_schema"]["sort_options"]:
+                        cs["sort_options"] = defaults["catalog_schema"]["sort_options"]
                         state_dirty = True
                 up = payload.get("users_permissions", {})
                 if isinstance(up, dict) and "max_active_listings_dealer" in up:
@@ -229,7 +253,9 @@ class Command(BaseCommand):
         models_spec = [
             ("porsche", cat_cars, "911-carrera-gts", "911 Carrera GTS", "Coupé"),
             ("porsche", cat_cars, "taycan-4s", "Taycan 4S Performance", "Berlina"),
+            ("porsche", cat_cars, "cayenne-e-hybrid", "Cayenne S E-Hybrid", "SUV"),
             ("land-rover", cat_cars, "range-rover-sport", "Range Rover Sport P550e", "SUV"),
+            ("mercedes-benz", cat_cars, "amg-e-53-hybrid", "AMG E 53 Hybrid 4MATIC+", "Berlina"),
             ("bmw", cat_cars, "m3-touring", "M3 Competition Touring", "Familiar"),
             ("ducati", cat_motos, "panigale-v4-s", "Panigale V4 S", "Superbike / Sport"),
             ("bmw", cat_motos, "r-1300-gs", "R 1300 GS Trophy", "Adventure / Trail"),
@@ -392,13 +418,27 @@ class Command(BaseCommand):
                 "province": "Madrid",
                 "city": "Madrid",
                 "cover_image_url": "/media/vehicles/porsche-911-gt.jpg",
-                "extra_images": ["/media/vehicles/porsche-911-gt.jpg", "/media/vehicles/taycan-performance.jpg"],
+                "extra_images": [
+                    "/media/vehicles/porsche-911-gt.jpg",
+                    "/media/vehicles/taycan-performance.jpg",
+                    "/media/vehicles/suv-executive.jpg",
+                ],
                 "commercial_tags": ["Único propietario", "Libro mantenimiento oficial"],
                 "dynamic_attributes": {
+                    "version": "3.0 Twin-Turbo PDK Sport Chrono",
                     "carroceria": "Coupé",
                     "etiqueta_dgt": "C",
                     "traccion": "Trasera (RWD)",
                     "puertas": 2,
+                    "estado_vehiculo": "Reestreno",
+                    "consumo_wltp": "10,7 l/100 km",
+                    "equipamiento": [
+                        "Paquete Sport Chrono",
+                        "Frenos cerámicos PCCB",
+                        "Eje trasero direccional",
+                        "Sistema de escape deportivo",
+                        "Sonido Bose Surround",
+                    ],
                 },
                 "is_featured": True,
                 "status": "published",
@@ -424,13 +464,26 @@ class Command(BaseCommand):
                 "province": "Madrid",
                 "city": "Alcobendas",
                 "cover_image_url": "/media/vehicles/taycan-performance.jpg",
-                "extra_images": ["/media/vehicles/taycan-performance.jpg"],
-                "commercial_tags": ["IVA deducible", "Garantía 24 meses"],
+                "extra_images": [
+                    "/media/vehicles/taycan-performance.jpg",
+                    "/media/vehicles/porsche-911-gt.jpg",
+                ],
+                "commercial_tags": ["IVA deducible", "Historial verificado"],
                 "dynamic_attributes": {
+                    "version": "Performance Battery Plus 800V AWD",
                     "carroceria": "Berlina",
                     "etiqueta_dgt": "0 Emisiones",
                     "traccion": "Total (AWD)",
                     "puertas": 4,
+                    "estado_vehiculo": "Reestreno",
+                    "consumo_wltp": "18,4 kWh/100 km",
+                    "equipamiento": [
+                        "Suspensión neumática PASM",
+                        "Techo panorámico fijo",
+                        "Cargador de a bordo 22 kW",
+                        "Faros HD-Matrix LED",
+                        "Pantalla del acompañante",
+                    ],
                 },
                 "is_featured": True,
                 "status": "published",
@@ -455,19 +508,120 @@ class Command(BaseCommand):
                 "province": "Cáceres",
                 "city": "Cáceres",
                 "cover_image_url": "/media/vehicles/suv-executive.jpg",
-                "extra_images": ["/media/vehicles/suv-executive.jpg"],
-                "commercial_tags": ["Entrega inmediata", "Garantía 24 meses"],
+                "extra_images": [
+                    "/media/vehicles/suv-executive.jpg",
+                    "/media/vehicles/taycan-performance.jpg",
+                ],
+                "commercial_tags": ["Entrega inmediata", "Historial verificado"],
                 "dynamic_attributes": {
+                    "version": "Autobiography PHEV AWD 550 CV",
                     "carroceria": "SUV",
                     "etiqueta_dgt": "0 Emisiones",
                     "traccion": "Total (AWD)",
                     "puertas": 5,
+                    "estado_vehiculo": "Seminuevo",
+                    "consumo_wltp": "1,6 l/100 km",
+                    "equipamiento": [
+                        "Techo panorámico deslizante",
+                        "Cuero Windsor perforado",
+                        "Sonido Meridian 3D Signature",
+                        "Suspensión neumática dinámica",
+                        "Cámaras periféricas 3D",
+                    ],
                 },
                 "is_featured": True,
                 "status": "published",
                 "description": (
                     "Híbrido enchufable de seis cilindros con autonomía eléctrica real superior a 100 km WLTP. "
                     "Acabado Autobiography con cuero Windsor perforado, techo panorámico deslizante y sonido Meridian 3D."
+                ),
+            },
+            {
+                "slug": "mercedes-amg-e-53-hybrid-4matic-2025",
+                "category": cat_cars,
+                "brand": brand_objs["mercedes-benz"],
+                "model_name": "AMG E 53 Hybrid 4MATIC+",
+                "title": "Mercedes-Benz AMG E 53 Hybrid 4MATIC+ Edition 1",
+                "year": 2025,
+                "price_eur": 118400,
+                "mileage_km": 4900,
+                "power_cv": 585,
+                "fuel_type": "hibrido",
+                "transmission": "automatico",
+                "color": "Verde Esmeralda Metalizado",
+                "province": "Madrid",
+                "city": "Pozuelo",
+                "cover_image_url": "/media/vehicles/taycan-performance.jpg",
+                "extra_images": [
+                    "/media/vehicles/taycan-performance.jpg",
+                    "/media/vehicles/porsche-911-gt.jpg",
+                ],
+                "commercial_tags": ["Único propietario", "IVA deducible", "Libro mantenimiento oficial"],
+                "dynamic_attributes": {
+                    "version": "AMG Edition 1 AMG Ride Control+",
+                    "carroceria": "Berlina",
+                    "etiqueta_dgt": "0 Emisiones",
+                    "traccion": "Total (AWD)",
+                    "puertas": 4,
+                    "estado_vehiculo": "Reestreno",
+                    "consumo_wltp": "1,4 l/100 km",
+                    "equipamiento": [
+                        "MBUX Superscreen",
+                        "Sonido Burmester 4D",
+                        "Eje trasero direccional AMG",
+                        "Asientos AMG Performance Nappa",
+                        "Digital Light con proyección",
+                    ],
+                },
+                "is_featured": True,
+                "status": "published",
+                "description": (
+                    "Berlina ejecutiva de altas prestaciones con seis cilindros en línea e hibridación enchufable AMG. "
+                    "Configuración Verde Esmeralda sobre cuero Nappa negro con historial oficial completo."
+                ),
+            },
+            {
+                "slug": "porsche-cayenne-s-e-hybrid-coupe-2025",
+                "category": cat_cars,
+                "brand": brand_objs["porsche"],
+                "model_name": "Cayenne S E-Hybrid",
+                "title": "Porsche Cayenne S E-Hybrid Coupé Paquete SportDesign",
+                "year": 2025,
+                "price_eur": 132600,
+                "mileage_km": 7800,
+                "power_cv": 519,
+                "fuel_type": "hibrido",
+                "transmission": "automatico",
+                "color": "Negro Cromita Metalizado",
+                "province": "Málaga",
+                "city": "Marbella",
+                "cover_image_url": "/media/vehicles/suv-executive.jpg",
+                "extra_images": [
+                    "/media/vehicles/suv-executive.jpg",
+                    "/media/vehicles/porsche-911-gt.jpg",
+                ],
+                "commercial_tags": ["IVA deducible", "Entrega inmediata"],
+                "dynamic_attributes": {
+                    "version": "Coupé SportDesign AWD Tiptronic S",
+                    "carroceria": "SUV",
+                    "etiqueta_dgt": "0 Emisiones",
+                    "traccion": "Total (AWD)",
+                    "puertas": 5,
+                    "estado_vehiculo": "Reestreno",
+                    "consumo_wltp": "1,7 l/100 km",
+                    "equipamiento": [
+                        "Paquete SportDesign en negro brillo",
+                        "Suspensión neumática adaptativa",
+                        "Llantas RS Spyder Design 22 pulgadas",
+                        "Head-Up Display",
+                        "Asientos confort ventilados 14 vías",
+                    ],
+                },
+                "is_featured": False,
+                "status": "published",
+                "description": (
+                    "SUV deportivo híbrido enchufable de 519 CV con etiqueta 0 Emisiones, paquete estético SportDesign "
+                    "y equipamiento ejecutivo íntegro con factura desglosada."
                 ),
             },
             {
@@ -518,7 +672,7 @@ class Command(BaseCommand):
                 "city": "Plasencia",
                 "cover_image_url": "/media/vehicles/bmw-adventure-moto.jpg",
                 "extra_images": ["/media/vehicles/bmw-adventure-moto.jpg"],
-                "commercial_tags": ["Garantía 24 meses", "Entrega inmediata"],
+                "commercial_tags": ["Historial verificado", "Entrega inmediata"],
                 "dynamic_attributes": {
                     "tipo_moto": "Adventure / Trail",
                     "cilindrada_cc": 1300,
@@ -732,7 +886,7 @@ class Command(BaseCommand):
                     "province": "Cáceres",
                     "city": "Cáceres",
                     "cover_image_url": "/media/vehicles/suv-executive.jpg",
-                    "commercial_tags": ["Etiqueta ECO", "Garantía 24 meses"],
+                    "commercial_tags": ["Etiqueta ECO", "Historial verificado"],
                     "dynamic_attributes": {
                         "carroceria": "SUV",
                         "etiqueta_dgt": "ECO",

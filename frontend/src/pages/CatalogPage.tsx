@@ -56,16 +56,24 @@ export const CatalogPage: React.FC = () => {
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
+  const modelFilter = searchParams.get("model") ?? "";
   const q = searchParams.get("q") ?? "";
   const province = searchParams.get("province") ?? "";
+  const originCity = searchParams.get("origin_city") ?? "";
+  const distanceKm = searchParams.get("distance_km") ?? "";
   const fuelType = searchParams.get("fuel_type") ?? "";
   const transmission = searchParams.get("transmission") ?? "";
+  const bodyStyle = searchParams.get("body_style") ?? "";
+  const vehicleCondition = searchParams.get("vehicle_condition") ?? "";
+  const equipment = searchParams.get("equipment") ?? "";
   const minPrice = searchParams.get("min_price") ?? "";
   const maxPrice = searchParams.get("max_price") ?? "";
   const maxMonthlyEur = searchParams.get("max_monthly_eur") ?? "";
   const environmentalBadge = searchParams.get("environmental_badge") ?? "";
   const minYear = searchParams.get("min_year") ?? "";
+  const maxYear = searchParams.get("max_year") ?? "";
   const maxMileage = searchParams.get("max_mileage") ?? "";
+  const minPower = searchParams.get("min_power") ?? "";
   const includeSold = searchParams.get("include_sold") === "1";
   const sort = searchParams.get("sort") ?? config.sections.catalog_schema.default_sort;
   const page = Number(searchParams.get("page") ?? "1") || 1;
@@ -747,7 +755,26 @@ export const CatalogPage: React.FC = () => {
       )}
 
       {/* Chips visuales de filtros activos para compra intuitiva */}
-      {(category || brand || q || province || fuelType || transmission || minPrice || maxPrice || maxMonthlyEur || environmentalBadge || minYear || maxMileage) && (
+      {(category ||
+        brand ||
+        modelFilter ||
+        q ||
+        province ||
+        originCity ||
+        distanceKm ||
+        fuelType ||
+        transmission ||
+        bodyStyle ||
+        vehicleCondition ||
+        equipment ||
+        minPrice ||
+        maxPrice ||
+        maxMonthlyEur ||
+        environmentalBadge ||
+        minYear ||
+        maxYear ||
+        minPower ||
+        maxMileage) && (
         <div
           aria-label="Filtros aplicados actualmente"
           style={{
@@ -775,13 +802,22 @@ export const CatalogPage: React.FC = () => {
                   label: `Marca: ${(metadata.brands ?? []).find((b) => b.slug === brand)?.name ?? brand}`,
                 }
               : null,
+            modelFilter ? { key: "model", label: `Modelo: ${modelFilter}` } : null,
+            bodyStyle ? { key: "body_style", label: `Carrocería: ${bodyStyle}` } : null,
+            vehicleCondition ? { key: "vehicle_condition", label: `Estado: ${vehicleCondition}` } : null,
+            equipment ? { key: "equipment", label: `Equipamiento: ${equipment}` } : null,
             q ? { key: "q", label: `Búsqueda: ${q}` } : null,
             province ? { key: "province", label: `Provincia: ${province}` } : null,
+            originCity && distanceKm
+              ? { key: "distance_km", label: `A <= ${distanceKm} km de ${originCity}` }
+              : null,
             fuelType ? { key: "fuel_type", label: `Combustible: ${fuelType}` } : null,
             transmission ? { key: "transmission", label: `Cambio: ${transmission}` } : null,
+            minPower ? { key: "min_power", label: `Desde ${minPower} CV` } : null,
             maxPrice ? { key: "max_price", label: `Hasta ${maxPrice} €` } : null,
             maxMonthlyEur ? { key: "max_monthly_eur", label: `Hasta ${maxMonthlyEur} €/mes` } : null,
             minYear ? { key: "min_year", label: `Desde ${minYear}` } : null,
+            maxYear ? { key: "max_year", label: `Hasta ${maxYear}` } : null,
           ]
             .filter((item): item is { key: string; label: string } => item !== null)
             .map((chip) => (
@@ -862,7 +898,14 @@ export const CatalogPage: React.FC = () => {
                   id="f-brand"
                   className="vm-select"
                   value={brand}
-                  onChange={(e) => updateFilter("brand", e.target.value)}
+                  onChange={(e) => {
+                    const next = new URLSearchParams(searchParams);
+                    if (e.target.value) next.set("brand", e.target.value);
+                    else next.delete("brand");
+                    next.delete("model");
+                    next.delete("page");
+                    setSearchParams(next);
+                  }}
                 >
                   <option value="">Todas</option>
                   {(metadata.brands ?? [])
@@ -876,8 +919,68 @@ export const CatalogPage: React.FC = () => {
               </div>
 
               <div className="vm-field">
+                <label htmlFor="f-model" className="vm-label">
+                  Modelo
+                </label>
+                <select
+                  id="f-model"
+                  className="vm-select"
+                  value={modelFilter}
+                  onChange={(e) => updateFilter("model", e.target.value)}
+                >
+                  <option value="">Todos los modelos</option>
+                  {(metadata.models ?? [])
+                    .filter((m) => (!brand || m.brand_slug === brand) && (!category || m.category_slug === category))
+                    .map((m) => (
+                      <option key={m.slug} value={m.slug}>
+                        {m.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div className="vm-field">
+                  <label htmlFor="f-body-style" className="vm-label">
+                    Carrocería
+                  </label>
+                  <select
+                    id="f-body-style"
+                    className="vm-select"
+                    value={bodyStyle}
+                    onChange={(e) => updateFilter("body_style", e.target.value)}
+                  >
+                    <option value="">Todas</option>
+                    <option value="Coupé">Coupé</option>
+                    <option value="Berlina">Berlina</option>
+                    <option value="SUV">SUV</option>
+                    <option value="Familiar">Familiar</option>
+                    <option value="Cabrio">Cabrio</option>
+                    <option value="Sport">Superbike / Sport</option>
+                    <option value="Adventure">Adventure / Trail</option>
+                  </select>
+                </div>
+
+                <div className="vm-field">
+                  <label htmlFor="f-condition" className="vm-label">
+                    Estado del vehículo
+                  </label>
+                  <select
+                    id="f-condition"
+                    className="vm-select"
+                    value={vehicleCondition}
+                    onChange={(e) => updateFilter("vehicle_condition", e.target.value)}
+                  >
+                    <option value="">Todos</option>
+                    <option value="Reestreno">Reestreno</option>
+                    <option value="Seminuevo">Seminuevo</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="vm-field">
                 <label htmlFor="f-province" className="vm-label">
-                  Provincia o ciudad
+                  Ubicación (provincia o ciudad)
                 </label>
                 <input
                   id="f-province"
@@ -887,6 +990,54 @@ export const CatalogPage: React.FC = () => {
                   value={province}
                   onChange={(e) => updateFilter("province", e.target.value)}
                 />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: "10px" }}>
+                <div className="vm-field">
+                  <label htmlFor="f-origin-city" className="vm-label">
+                    Desde ciudad
+                  </label>
+                  <select
+                    id="f-origin-city"
+                    className="vm-select"
+                    value={originCity}
+                    onChange={(e) => updateFilter("origin_city", e.target.value)}
+                  >
+                    <option value="">Sin origen</option>
+                    {[
+                      "Madrid",
+                      "Barcelona",
+                      "Cáceres",
+                      "Valencia",
+                      "Sevilla",
+                      "Málaga",
+                      "Bilbao",
+                      "Zaragoza",
+                    ].map((ct) => (
+                      <option key={ct} value={ct}>
+                        {`Origen: ${ct}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="vm-field">
+                  <label htmlFor="f-distance-km" className="vm-label">
+                    Distancia
+                  </label>
+                  <select
+                    id="f-distance-km"
+                    className="vm-select"
+                    value={distanceKm}
+                    onChange={(e) => updateFilter("distance_km", e.target.value)}
+                  >
+                    <option value="">Toda España</option>
+                    <option value="50">50 km</option>
+                    <option value="150">150 km</option>
+                    <option value="320">320 km</option>
+                    <option value="500">500 km</option>
+                  </select>
+                </div>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -997,6 +1148,24 @@ export const CatalogPage: React.FC = () => {
                 </div>
 
                 <div className="vm-field">
+                  <label htmlFor="f-max-year" className="vm-label">
+                    Año hasta
+                  </label>
+                  <input
+                    id="f-max-year"
+                    type="number"
+                    min={1970}
+                    max={2027}
+                    className="vm-input vm-mono"
+                    placeholder="2026"
+                    value={maxYear}
+                    onChange={(e) => updateFilter("max_year", e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div className="vm-field">
                   <label htmlFor="f-max-km" className="vm-label">
                     Kilometraje máx.
                   </label>
@@ -1011,6 +1180,54 @@ export const CatalogPage: React.FC = () => {
                     onChange={(e) => updateFilter("max_mileage", e.target.value)}
                   />
                 </div>
+
+                <div className="vm-field">
+                  <label htmlFor="f-min-power" className="vm-label">
+                    Potencia mín. (CV)
+                  </label>
+                  <input
+                    id="f-min-power"
+                    type="number"
+                    min={0}
+                    step={25}
+                    className="vm-input vm-mono"
+                    placeholder="Ej. 300"
+                    value={minPower}
+                    onChange={(e) => updateFilter("min_power", e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="f-dgt-badge" className="vm-label">
+                  Etiqueta medioambiental DGT
+                </label>
+                <select
+                  id="f-dgt-badge"
+                  className="vm-select"
+                  value={environmentalBadge}
+                  onChange={(e) => updateFilter("environmental_badge", e.target.value)}
+                >
+                  <option value="">Todas las etiquetas</option>
+                  <option value="0">Distintivo CERO (0)</option>
+                  <option value="ECO">Distintivo ECO</option>
+                  <option value="C">Distintivo C</option>
+                  <option value="B">Distintivo B</option>
+                </select>
+              </div>
+
+              <div className="vm-field">
+                <label htmlFor="f-equipment" className="vm-label">
+                  Equipamiento destacado
+                </label>
+                <input
+                  id="f-equipment"
+                  type="text"
+                  className="vm-input"
+                  placeholder="Ej. techo panorámico, frenos cerámicos..."
+                  value={equipment}
+                  onChange={(e) => updateFilter("equipment", e.target.value)}
+                />
               </div>
 
               {filterableDynamicAttrs.map((attr) =>

@@ -406,10 +406,27 @@ export const ComparePage: React.FC = () => {
                 render: (v: (typeof vehicles)[number]) => FUEL_HUMAN[v.fuel_type] ?? v.fuel_type,
               },
               {
+                label: "Consumo homologado (WLTP)",
+                winnerId: null,
+                winnerLabel: "",
+                render: (v: (typeof vehicles)[number]) => v.consumption_label_es || "Consultar ficha",
+              },
+              {
                 label: "Cambio de marchas",
                 winnerId: null,
                 winnerLabel: "",
                 render: (v: (typeof vehicles)[number]) => TRANSMISSION_HUMAN[v.transmission] ?? v.transmission,
+              },
+              {
+                label: "Equipamiento diferencial",
+                winnerId: null,
+                winnerLabel: "",
+                render: (v: (typeof vehicles)[number]) => {
+                  const diff = highlights?.differential_equipment?.[v.public_id];
+                  const fallbackEq = v.equipment_list ?? v.commercial_tags ?? [];
+                  const shown = diff && diff.length > 0 ? diff : fallbackEq;
+                  return shown.length > 0 ? shown.slice(0, 4).join(" · ") : "Equipamiento de serie";
+                },
               },
               {
                 label: "Dónde se encuentra",
@@ -443,7 +460,7 @@ export const ComparePage: React.FC = () => {
                       style={{
                         padding: "14px 16px",
                         borderBottom: "1px solid var(--vm-border-subtle)",
-                        backgroundColor: isWinner ? "rgba(184, 242, 58, 0.06)" : "transparent",
+                        backgroundColor: isWinner ? "rgba(53, 200, 121, 0.11)" : "transparent",
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

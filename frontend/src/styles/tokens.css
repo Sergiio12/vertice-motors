@@ -1,70 +1,74 @@
-/* VÉRTICE Motors — Design Tokens (sincronizados dinámicamente desde PlatformConfig) */
 :root {
-  --vm-bg-primary: #0A0D0B;
-  --vm-bg-surface: #111814;
-  --vm-bg-elevated: #16231C;
-  --vm-brand-forest: #1B3B2B;
-  --vm-brand-accent: #B8F23A;
-  --vm-accent-ink: #B8F23A;
-  --vm-text-on-accent: #0A0F08;
-  --vm-text-primary: #F3F6F4;
-  --vm-text-secondary: #B3C2B9;
-  --vm-text-muted: #95A89D;
-  --vm-border-subtle: #24352B;
-  --vm-border-strong: #344D3E;
+  /* Paleta oficial BLACK EMERALD LUXURY (WCAG AAA sobre negro absoluto y bosque profundo) */
+  --vm-bg-primary: #050706;          /* Negro absoluto */
+  --vm-bg-surface: #090D0A;          /* Negro carbón */
+  --vm-forest-deep: #071C15;         /* Verde bosque profundo */
+  --vm-brand-forest: #103D2B;        /* Verde esmeralda oscuro */
+  --vm-emerald-elegant: #17613E;     /* Verde elegante */
+  --vm-brand-accent: #35C879;        /* Verde luminoso */
+  --vm-bg-elevated: #19231D;         /* Gris verdoso */
+  --vm-text-primary: #EDF3EF;        /* Blanco premium (~17.5:1 sobre #050706) */
+  --vm-text-secondary: #A3ADA6;      /* Gris secundario (~8.2:1 sobre #050706) */
+  --vm-text-muted: #8E9C94;          /* Gris técnico (~6.4:1 sobre #050706) */
+  --vm-text-on-accent: #050706;      /* Negro absoluto sobre #35C879 (~9.6:1) */
+  --vm-accent-ink: #35C879;          /* Verde luminoso para indicadores y micro-acentos */
 
-  --vm-status-success: #5CE08A;
-  --vm-status-warning: #F5B942;
-  --vm-status-danger: #F26464;
-  --vm-status-info: #66B8FF;
+  /* Bordes finos de precisión automovilística */
+  --vm-border-subtle: #19231D;
+  --vm-border-strong: #26382E;
+  --vm-border-emerald: rgba(53, 200, 121, 0.34);
 
-  --vm-font-display: "Sora", "Manrope", system-ui, -apple-system, sans-serif;
-  --vm-font-body: "Manrope", system-ui, -apple-system, sans-serif;
-  --vm-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  /* Estados semánticos sobrios */
+  --vm-status-success: #35C879;
+  --vm-status-warning: #E5B24A;
+  --vm-status-danger: #E86A6A;
 
-  --vm-radius-sm: 4px;
-  --vm-radius-md: 8px;
-  --vm-radius-lg: 12px;
-  --vm-radius-pill: 9999px;
+  /* Tipografías ejecutivas automovilísticas */
+  --vm-font-display: "Sora", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --vm-font-body: "Plus Jakarta Sans", "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --vm-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --vm-space-1: 4px;
-  --vm-space-2: 8px;
-  --vm-space-3: 12px;
-  --vm-space-4: 16px;
-  --vm-space-5: 24px;
-  --vm-space-6: 32px;
-  --vm-space-7: 48px;
-  --vm-space-8: 64px;
-  --vm-space-9: 96px;
-
-  --vm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --vm-shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.36);
-}
-
-[data-theme="light"] {
-  --vm-bg-primary: #F5F7F5;
-  --vm-bg-surface: #FFFFFF;
-  --vm-bg-elevated: #EBF0EC;
-  --vm-brand-forest: #DFEDE4;
-  --vm-brand-accent: #B8F23A;
-  --vm-accent-ink: #145331;
-  --vm-text-on-accent: #0A0F08;
-  --vm-text-primary: #0B120E;
-  --vm-text-secondary: #35473D;
-  --vm-text-muted: #4A5E53;
-  --vm-border-subtle: #D4DFD8;
-  --vm-border-strong: #B2C4B9;
-  --vm-shadow-elevated: 0 12px 28px rgba(11, 18, 14, 0.08);
-}
-
-[data-radius="sharp"] {
-  --vm-radius-sm: 2px;
-  --vm-radius-md: 4px;
-  --vm-radius-lg: 6px;
-}
-
-[data-radius="soft"] {
-  --vm-radius-sm: 8px;
-  --vm-radius-md: 12px;
+  /* Radios y espaciado arquitectónico */
+  --vm-radius-sm: 6px;
+  --vm-radius-md: 10px;
   --vm-radius-lg: 16px;
+  --vm-radius-xl: 22px;
+
+  --vm-space-1: 0.25rem;
+  --vm-space-2: 0.5rem;
+  --vm-space-3: 0.75rem;
+  --vm-space-4: 1rem;
+  --vm-space-5: 1.5rem;
+  --vm-space-6: 2rem;
+  --vm-space-7: 3rem;
+  --vm-space-8: 4.75rem;
+
+  --vm-container-max: 1320px;
+  --vm-shadow-elevated: 0 22px 54px rgba(0, 0, 0, 0.62);
+  --vm-shadow-card: 0 14px 36px rgba(0, 0, 0, 0.48);
+  --vm-ease-luxury: cubic-bezier(0.22, 1, 0.36, 1);
+
+  color-scheme: dark;
+}
+
+/* Incluso si una preferencia heredada solicita variante alternativa, jamás se usan fondos blancos:
+   se proyecta la variante Atelier Bosque Profundo manteniendo identidad Black Emerald Luxury */
+[data-theme="light"] {
+  --vm-bg-primary: #071C15;
+  --vm-bg-surface: #090D0A;
+  --vm-bg-elevated: #19231D;
+  --vm-brand-forest: #103D2B;
+  --vm-emerald-elegant: #17613E;
+  --vm-brand-accent: #35C879;
+  --vm-accent-ink: #35C879;
+  --vm-text-on-accent: #050706;
+  --vm-text-primary: #EDF3EF;
+  --vm-text-secondary: #A3ADA6;
+  --vm-text-muted: #93A39A;
+  --vm-border-subtle: #19231D;
+  --vm-border-strong: #26382E;
+  --vm-status-success: #35C879;
+  --vm-status-warning: #E5B24A;
+  --vm-status-danger: #E86A6A;
+  color-scheme: dark;
 }

@@ -9,34 +9,34 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
     visual_identity: {
       brand_name: "VÉRTICE Motors",
       brand_monogram: "VM",
-      brand_tagline: "Ingeniería seleccionada en coches y motos",
+      brand_tagline: "Ingeniería automovilística de alta gama con trazabilidad íntegra",
       logo_primary_url: "",
       logo_alt_url: "",
       favicon_url: "/favicon.svg",
       theme_mode: "dark",
-      allow_user_theme_toggle: true,
-      bg_primary: "#0A0D0B",
-      bg_surface: "#111814",
-      bg_elevated: "#16231C",
-      brand_forest: "#1B3B2B",
-      brand_accent: "#B8F23A",
-      text_on_accent: "#0A0F08",
-      text_primary: "#F3F6F4",
-      text_secondary: "#B3C2B9",
-      border_subtle: "#24352B",
-      status_success: "#5CE08A",
-      status_warning: "#F5B942",
-      status_danger: "#F26464",
+      allow_user_theme_toggle: false,
+      bg_primary: "#050706",
+      bg_surface: "#090D0A",
+      bg_elevated: "#19231D",
+      brand_forest: "#103D2B",
+      brand_accent: "#35C879",
+      text_on_accent: "#050706",
+      text_primary: "#EDF3EF",
+      text_secondary: "#A3ADA6",
+      border_subtle: "#19231D",
+      status_success: "#35C879",
+      status_warning: "#E5B24A",
+      status_danger: "#E86A6A",
       font_display: "Sora",
-      font_body: "Manrope",
-      font_mono: "IBM Plex Mono",
+      font_body: "Plus Jakarta Sans",
+      font_mono: "JetBrains Mono",
       radius_profile: "precision",
       card_density: "balanced",
       ui_labels: {
         cta_explore: "Explorar catálogo",
-        cta_sell: "Vender vehículo",
+        cta_sell: "Publicar vehículo",
         cta_contact_seller: "Solicitar información al vendedor",
-        search_placeholder: "Ej. 911, Taycan, Madrid",
+        search_placeholder: "Ej. 911 GTS, Taycan, AMG, Madrid",
         empty_catalog_title: "No hay vehículos que coincidan con estos criterios",
         empty_catalog_action: "Restablecer filtros",
       },
@@ -106,13 +106,14 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
         { value: "automatico", label: "Automático / Secuencial" },
         { value: "manual", label: "Manual" },
       ],
-      commercial_tags: ["Único propietario", "IVA deducible", "Garantía 24 meses", "Entrega inmediata"],
+      commercial_tags: ["Único propietario", "IVA deducible", "Historial verificado", "Entrega inmediata"],
       sort_options: [
         { value: "-published_at", label: "Más recientes" },
         { value: "price_asc", label: "Precio: menor a mayor" },
         { value: "price_desc", label: "Precio: mayor a menor" },
         { value: "mileage_asc", label: "Menor kilometraje" },
         { value: "year_desc", label: "Año más reciente" },
+        { value: "power_desc", label: "Mayor potencia (CV)" },
       ],
       default_sort: "-published_at",
       default_page_size: 12,
@@ -316,15 +317,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       root.style.setProperty("--vm-bg-primary", vis.bg_primary);
       root.style.setProperty("--vm-bg-surface", vis.bg_surface);
       root.style.setProperty("--vm-bg-elevated", vis.bg_elevated);
-      root.style.setProperty(
-        "--vm-brand-forest",
-        effectiveTheme === "light" ? "#DFEDE4" : vis.brand_forest
-      );
+      root.style.setProperty("--vm-brand-forest", vis.brand_forest);
       root.style.setProperty("--vm-brand-accent", vis.brand_accent);
-      root.style.setProperty(
-        "--vm-accent-ink",
-        effectiveTheme === "light" ? "#145331" : vis.brand_accent
-      );
+      root.style.setProperty("--vm-accent-ink", vis.brand_accent);
       root.style.setProperty("--vm-text-on-accent", vis.text_on_accent);
       root.style.setProperty("--vm-text-primary", vis.text_primary);
       root.style.setProperty("--vm-text-secondary", vis.text_secondary);

@@ -182,6 +182,7 @@ def compute_comparison_highlights(
             "turnkey_price_eur": {},
             "annual_tco_eur": {},
             "horizon_total_outlay_eur": {},
+            "differential_equipment": {},
             "verdict_es": "",
         }
 
@@ -248,6 +249,16 @@ def compute_comparison_highlights(
     has_distinct_monthly = len(set(monthly_by_id.values())) > 1
     has_distinct_tco = len(set(annual_tco_by_id.values())) > 1
 
+    equip_by_id = {str(v.public_id): extract_listing_equipment_list(v) for v in listings}
+    all_equip_counts: dict[str, int] = {}
+    for eq_list in equip_by_id.values():
+        for item in set(eq_list):
+            all_equip_counts[item] = all_equip_counts.get(item, 0) + 1
+    differential_equipment = {
+        pid: [item for item in eq_list if all_equip_counts.get(item, 0) < len(listings)]
+        for pid, eq_list in equip_by_id.items()
+    }
+
     return {
         "best_price_public_id": str(best_price.public_id) if has_distinct_price else None,
         "best_turnkey_public_id": str(best_turnkey.public_id) if has_distinct_turnkey else None,
@@ -261,6 +272,7 @@ def compute_comparison_highlights(
         "turnkey_price_eur": turnkey_by_id,
         "annual_tco_eur": annual_tco_by_id,
         "horizon_total_outlay_eur": horizon_outlay_by_id,
+        "differential_equipment": differential_equipment,
         "verdict_es": verdict_es,
     }
 
@@ -2078,6 +2090,128 @@ def compute_zbe_urban_mobility_check(
         "parks_on_street": bool(parks_on_street),
         "estimated_annual_urban_saving_eur": annual_saving_eur,
     }
+
+
+SPANISH_CITY_COORDS: dict[str, tuple[float, float]] = {
+    "madrid": (40.4168, -3.7038),
+    "alcobendas": (40.5475, -3.6420),
+    "las rozas": (40.4929, -3.8737),
+    "pozuelo": (40.4329, -3.8146),
+    "barcelona": (41.3874, 2.1686),
+    "caceres": (39.4753, -6.3724),
+    "plasencia": (40.0312, -6.0885),
+    "badajoz": (38.8794, -6.9707),
+    "merida": (38.9161, -6.3437),
+    "sevilla": (37.3891, -5.9845),
+    "valencia": (39.4699, -0.3763),
+    "malaga": (36.7213, -4.4214),
+    "marbella": (36.5101, -4.8824),
+    "bilbao": (43.2630, -2.9350),
+    "vizcaya": (43.2630, -2.9350),
+    "bizkaia": (43.2630, -2.9350),
+    "san sebastian": (43.3183, -1.9812),
+    "zaragoza": (41.6488, -0.8891),
+    "a coruna": (43.3623, -8.4115),
+    "vigo": (42.2406, -8.7207),
+    "pontevedra": (42.4310, -8.6444),
+    "alicante": (38.3452, -0.4810),
+    "murcia": (37.9922, -1.1307),
+    "valladolid": (41.6523, -4.7245),
+    "salamanca": (40.9701, -5.6635),
+    "toledo": (39.8628, -4.0273),
+    "cordoba": (37.8882, -4.7794),
+    "granada": (37.1773, -3.5986),
+    "oviedo": (43.3619, -5.8494),
+    "asturias": (43.3619, -5.8494),
+    "santander": (43.4623, -3.8099),
+    "cantabria": (43.4623, -3.8099),
+    "pamplona": (42.8125, -1.6458),
+    "navarra": (42.8125, -1.6458),
+    "palma": (39.5696, 2.6502),
+    "baleares": (39.5696, 2.6502),
+}
+
+
+def compute_city_distance_km(origin_name: str, target_city: str, target_province: str) -> int | None:
+    """Calcula en servidor la distancia geodésica aproximada (Haversine) en kilómetros entre localidades españolas."""
+    import math
+
+    orig_key = _norm_token(origin_name)
+    if not orig_key or orig_key not in SPANISH_CITY_COORDS:
+        return None
+
+    tgt_city_key = _norm_token(target_city)
+    tgt_prov_key = _norm_token(target_province)
+    target_coords = SPANISH_CITY_COORDS.get(tgt_city_key) or SPANISH_CITY_COORDS.get(tgt_prov_key)
+    if target_coords is None:
+        return None
+
+    lat1, lon1 = SPANISH_CITY_COORDS[orig_key]
+    lat2, lon2 = target_coords
+    if abs(lat1 - lat2) < 1e-5 and abs(lon1 - lon2) < 1e-5:
+        return 0
+
+    r_km = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
+    )
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return int(round(r_km * c))
+
+
+def extract_listing_equipment_list(listing: VehicleListing) -> list[str]:
+    """Extrae de forma normalizada y limpia en servidor el equipamiento destacado de un anuncio."""
+    dyn = listing.dynamic_attributes if isinstance(listing.dynamic_attributes, dict) else {}
+    raw_eq = dyn.get("equipamiento")
+    items: list[str] = []
+    if isinstance(raw_eq, list):
+        items.extend(str(x).strip() for x in raw_eq if str(x).strip())
+    elif isinstance(raw_eq, str) and raw_eq.strip():
+        items.extend(part.strip() for part in raw_eq.split(",") if part.strip())
+
+    traccion = str(dyn.get("traccion") or "").strip()
+    if traccion and traccion not in items:
+        items.append(f"Tracción {traccion}")
+
+    tags = listing.commercial_tags if isinstance(listing.commercial_tags, list) else []
+    for tag in tags:
+        clean_tag = str(tag).strip()
+        if clean_tag and clean_tag not in items:
+            items.append(clean_tag)
+
+    return items[:10]
+
+
+def compute_consumption_label_es(listing: VehicleListing) -> str:
+    """Devuelve el consumo homologado WLTP registrado o una estimación técnica coherente calculada en servidor."""
+    dyn = listing.dynamic_attributes if isinstance(listing.dynamic_attributes, dict) else {}
+    explicit = str(dyn.get("consumo_wltp") or "").strip()
+    if explicit:
+        return explicit
+
+    fuel_norm = _norm_token(listing.fuel_type)
+    cv = max(40, int(listing.power_cv or 120))
+    cat_slug = getattr(listing.category, "slug", "coches")
+
+    if "electric" in fuel_norm:
+        kwh = round(15.2 + (cv / 120.0) * 1.15, 1)
+        return f"{str(kwh).replace('.', ',')} kWh/100 km"
+    if "hibrid" in fuel_norm:
+        liters = round(1.4 + (cv / 260.0) * 0.9, 1)
+        return f"{str(liters).replace('.', ',')} l/100 km (PHEV/HEV)"
+    if cat_slug == "motos":
+        liters = round(4.2 + (cv / 95.0) * 0.85, 1)
+        return f"{str(liters).replace('.', ',')} l/100 km"
+    if "diesel" in fuel_norm:
+        liters = round(4.8 + (cv / 110.0) * 0.75, 1)
+        return f"{str(liters).replace('.', ',')} l/100 km"
+
+    liters = round(6.4 + (cv / 95.0) * 0.85, 1)
+    return f"{str(liters).replace('.', ',')} l/100 km"
+
 
 
 

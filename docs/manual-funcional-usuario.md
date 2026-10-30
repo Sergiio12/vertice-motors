@@ -40,19 +40,23 @@ Dependiendo de lo que necesites, puedes usar la aplicación de cinco maneras:
 
 ---
 
-## 2. Recorrido por la pantalla principal
+## 2. Recorrido por la pantalla principal (Estética Black Emerald Luxury)
+
+Toda la plataforma **VÉRTICE Motors** emplea una identidad visual oscura de alta gama (**Black Emerald Luxury** en negro absoluto, carbón y verde esmeralda oscuro, sin fondos blancos que deslumbren), diseñada para destacar la fotografía real de cada vehículo y facilitar la lectura descansada tanto en ordenador como en móvil.
 
 Nada más entrar en VÉRTICE Motors verás:
 
-1. **Barra superior fija (siempre a mano):**
-   - **Logotipo VÉRTICE Motors:** si pulsas sobre él desde cualquier lugar, vuelves siempre al inicio.
-   - **Catálogo / Coches / Motos:** acceso directo a los vehículos en venta.
-   - **Sobre VÉRTICE:** información oficial sobre el funcionamiento y transparencia del portal.
-   - **Guía fácil:** abre la ayuda paso a paso dentro de la aplicación.
-   - **Icono de Sol / Luna:** cambia el fondo entre modo oscuro elegante y modo claro luminoso según prefieras leer.
-   - **Botón «Acceder» (o tu nombre si ya has entrado):** te lleva a tu área personal.
-2. **Buscador rápido de portada:** elige tipo de vehículo, marca o escribe directamente un modelo o ciudad y pulsa **«Buscar»**. Debajo tienes botones directos como *«Hasta 40.000 €»* o *«Cambio automático»*.
-3. **Unidades seleccionadas:** vehículos destacados listos para consultar.
+1. **Cabecera superior fija (siempre a mano):**
+   - **Logotipo VÉRTICE Motors (Atelier Automovilístico):** si pulsas sobre él desde cualquier pantalla, vuelves siempre al inicio.
+   - **Vehículos:** acceso inmediato al inventario completo filtrable.
+   - **Comprar (menú desplegable):** accesos rápidos por segmento (*Todos los vehículos, SUV premium, Deportivos y Coupés, Berlinas ejecutivas, Híbridos y Eléctricos, Motocicletas*).
+   - **Vender:** acceso directo al área de publicación asistida.
+   - **Favoritos y Comparador:** acceso rápido a tus vehículos guardados y a la comparativa técnica (con contador en vivo de unidades seleccionadas).
+   - **Ayuda:** abre la guía práctica paso a paso dentro de la aplicación (`/ayuda`).
+   - **Acceso a cuenta (o tu nombre si ya has iniciado sesión) y botón destacado «Publicar vehículo»:** acceso directo a tu Centro de Control Privado y al asistente de venta.
+2. **Presentación principal con buscador integrado:** selecciona categoría, marca, carrocería, precio máximo o escribe un modelo o ciudad y pulsa **«Buscar vehículos»**.
+3. **12 colecciones y secciones curadas en portada:**
+   1. *Vehículos destacados* · 2. *Últimas incorporaciones* · 3. *Oportunidades exclusivas (con rebaja reciente auditada)* · 4. *Marcas más buscadas* · 5. *Vehículos deportivos* · 6. *SUV premium* · 7. *Berlinas* · 8. *Vehículos híbridos y eléctricos* · 9. *Selección editorial de automóviles* · 10. *Ventajas de nuestra plataforma* · 11. *Confianza y seguridad* · 12. *Llamada final para comprar o publicar*.
 4. **Pie de página:** teléfono y horario de atención al cliente, páginas informativas y textos legales.
 
 ---
@@ -178,24 +182,31 @@ Al final de la columna derecha encontrarás el botón **«Reportar incidencia en
    - Elige si usarás la cuenta para **Comprar / Guardar favoritos** o para **Vender vehículos** (indicando si eres propietario particular o vendedor profesional / empresa).
    - Marca la casilla de aceptación de condiciones y pulsa **«Crear cuenta»**.
 
-### Tus herramientas como comprador en «Mi cuenta»
-- **Favoritos:** todos los vehículos donde pulsaste el corazón quedan guardados aquí. Si el vendedor baja el precio de cualquiera de ellos, recibirás automáticamente una notificación.
-- **Centro de notificaciones (icono de campana):** te avisa cuando un vendedor responde a tu mensaje, confirma tu cita o cuando aparece un vehículo nuevo que coincide con tus búsquedas guardadas.
-- **Guardar una búsqueda:** en la pantalla de Catálogo, tras elegir tus filtros (por ejemplo: *Coches · Porsche · hasta 120.000 €*), pulsa **«Guardar búsqueda»** y ponle un nombre. El sistema vigilará el catálogo por ti.
+### Tus herramientas en el «Centro de Control Privado» (`/mi-cuenta`)
+Al entrar en tu cuenta dispones de un **menú lateral izquierdo de control** claro y ordenado con:
+- **Resumen de actividad:** estadísticas visuales en tiempo real de tu cartera, anuncios activos, favoritos, mensajes y alertas.
+- **Mis vehículos publicados:** control completo de tus anuncios, calidad comercial y edición rápida.
+- **Mis favoritos:** todos los vehículos donde pulsaste el corazón; si alguno baja de precio, recibirás aviso automático.
+- **Mis búsquedas:** tus filtros guardados en el catálogo para vigilar nuevas entradas (incluyendo carrocería, estado, distancia en kilómetros desde tu ciudad o equipamiento específico).
+- **Comparador:** acceso directo a tu comparativa activa (con consumo homologado WLTP y equipamiento exclusivo diferencial de cada unidad).
+- **Mensajes y consultas / Mis consultas y citas:** bandeja bidireccional cifrada con vendedores o interesados y gestión en un clic de citas presenciales, pruebas dinámicas o videollamadas.
+- **Notificaciones:** avisos de respuestas, citas confirmadas y rebajas de precio.
+- **Datos personales · Perfil y sesiones:** gestión de tus datos, sesiones abiertas en dispositivos y descarga inmediata de tus datos personales (RGPD).
 
 ---
 
-## 9. Guía para vendedores: cómo publicar y vender tu vehículo paso a paso
+## 9. Guía para vendedores: cómo publicar y vender tu vehículo en 8 pasos guiados
 
-1. Entra en **«Mi cuenta»** y abre la pestaña **«Mis anuncios»**.
-2. Pulsa **«Nuevo anuncio»** y completa los datos sencillos:
-   - Categoría (Coche o Moto), Marca y Modelo.
-   - Año, kilómetros actuales, potencia (CV), combustible, cambio, color, provincia y localidad.
-   - Precio de venta en euros.
-   - **¿No sabes qué precio ponerle ni cómo redactar el título?** Pulsa el botón **«Calcular precio recomendado y título»**: nuestro servidor analiza al instante anuncios comparables, años, kilómetros, potencia y etiqueta ambiental DGT, te muestra una horquilla justa de mercado (mínimo, ideal y máximo) y te permite rellenar el precio y el título con un solo clic pulsando **«Aplicar precio y título recomendados»**.
-   - Título claro (por ejemplo: *«BMW Serie 3 320d Automático Único Propietario»*) y una descripción sincera del estado, mantenimiento y equipamiento.
-   - Marca las etiquetas comerciales que correspondan (por ejemplo: *Libro de mantenimiento*, *IVA deducible*).
-3. Pulsa **«Guardar borrador de anuncio»**. Tu vehículo se guarda inicialmente como **Borrador** (todavía nadie externo lo ve, para que puedas revisarlo sin prisa).
+1. Pulsa **«Publicar vehículo»** en la cabecera (o entra en **«Mi cuenta → Mis vehículos publicados»** y pulsa **«Nuevo anuncio»**).
+2. Se abrirá el **Asistente Guiado de Publicación en 8 pasos** con indicador de progreso, **autoguardado automático** en tu sesión y **previsualización en vivo del anuncio**:
+   - **Paso 1 · Identificación del vehículo:** Categoría (Coche o Moto), Marca, Modelo y Versión / Acabado.
+   - **Paso 2 · Características técnicas:** Año, kilómetros actuales, potencia (CV), combustible, transmisión, carrocería, estado del vehículo, puertas, plazas y color exterior.
+   - **Paso 3 · Equipamiento:** selecciona los extras destacados (frenos carbocerámicos, suspensión neumática, techo panorámico, sonido premium, cámara 360°, etc.) y etiquetas verificables (*Libro mantenimiento oficial*, *Historial verificado*, *IVA deducible*, *Único propietario*).
+   - **Paso 4 · Fotografías:** preparación para añadir imágenes reales desde tu móvil u ordenador tras guardar el borrador (el servidor limpia automáticamente cualquier metadato GPS oculto).
+   - **Paso 5 · Precio y tasación inteligente:** introduce el precio en euros o pulsa **«Calcular precio recomendado y título»** para que el servidor calcule al instante la horquilla justa de mercado (mínimo, ideal y máximo) y redacte el título óptimo en un clic.
+   - **Paso 6 · Descripción:** memoria descriptiva clara del estado mecánico, revisiones y configuración.
+   - **Paso 7 · Datos de contacto y ubicación:** provincia y localidad donde se encuentra el vehículo.
+   - **Paso 8 · Publicación y previsualización:** revisa cómo verán tu tarjeta los compradores y pulsa **«Guardar borrador de anuncio»**.
 4. En la tarjeta de tu anuncio, pulsa **«Subir foto»** para añadir las imágenes desde tu móvil u ordenador. *(Por tu seguridad, el sistema borra automáticamente las coordenadas GPS ocultas de las fotos de tu móvil).*
 5. Cuando todo esté listo, pulsa **«Enviar a publicación»**:
    - Tu anuncio pasará al estado **En revisión** hasta que un moderador compruebe que todo es correcto y pase a **Publicado**.

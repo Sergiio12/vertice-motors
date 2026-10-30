@@ -103,7 +103,7 @@ def test_insecure_and_invalid_configurations_rejected_preserving_consistency(use
     # Verificar que el sistema sigue consistente tras los rechazos
     pub_after = APIClient().get("/api/v1/config/public/")
     assert pub_after.status_code == 200
-    assert pub_after.json()["sections"]["visual_identity"]["bg_primary"] == "#0A0D0B"
+    assert pub_after.json()["sections"]["visual_identity"]["bg_primary"] == "#050706"
 
 
 def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
@@ -126,7 +126,7 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
     assert draft_resp.json()["hasUnpublishedChanges"] is True
 
     # Visitante público sigue viendo v1 publicada
-    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#B8F23A"
+    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#35C879"
 
     # Admin previsualiza borrador con ?preview=1 antes de publicar
     preview_data = admin_client.get("/api/v1/config/public/?preview=1").json()
@@ -153,7 +153,7 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
     rb_resp = admin_client.post("/api/v1/admin/config/rollback/1/", format="json")
     assert rb_resp.status_code == 200
     assert rb_resp.json()["publishedVersion"] == 3
-    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#B8F23A"
+    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#35C879"
 
 
 def test_complete_marketplace_lifecycle_seller_moderator_buyer(users):

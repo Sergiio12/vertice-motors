@@ -173,6 +173,14 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
     brand_name = serializers.CharField(source="brand.name", read_only=True)
     brand_slug = serializers.CharField(source="brand.slug", read_only=True)
     primary_image = serializers.SerializerMethodField()
+    gallery_preview_urls = serializers.SerializerMethodField()
+    image_count = serializers.SerializerMethodField()
+    version_label = serializers.SerializerMethodField()
+    condition_label = serializers.SerializerMethodField()
+    equipment_preview = serializers.SerializerMethodField()
+    equipment_list = serializers.SerializerMethodField()
+    consumption_label_es = serializers.SerializerMethodField()
+    distance_km_from_origin = serializers.SerializerMethodField()
     is_favorited = serializers.SerializerMethodField()
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     allowed_actions = serializers.SerializerMethodField()
@@ -192,6 +200,8 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "brand_name",
             "brand_slug",
             "model_name",
+            "version_label",
+            "condition_label",
             "year",
             "price_eur",
             "monthly_from_eur",
@@ -200,13 +210,19 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "power_cv",
             "fuel_type",
             "transmission",
+            "consumption_label_es",
             "province",
             "city",
             "location_label_es",
+            "distance_km_from_origin",
             "commercial_tags",
+            "equipment_preview",
+            "equipment_list",
             "dynamic_attributes",
             "environmental_badge",
             "primary_image",
+            "gallery_preview_urls",
+            "image_count",
             "is_featured",
             "status",
             "status_label",
@@ -220,6 +236,65 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
         if imgs:
             return imgs[0].image_url
         return obj.cover_image_url or "/media/vehicles/porsche-911-gt.jpg"
+
+    def get_gallery_preview_urls(self, obj: VehicleListing) -> list[str]:
+        imgs = [img.image_url for img in obj.images.all() if img.image_url]
+        cover = obj.cover_image_url or "/media/vehicles/porsche-911-gt.jpg"
+        ordered: list[str] = []
+        for u in [cover, *imgs]:
+            if u and u not in ordered:
+                ordered.append(u)
+        return ordered[:5]
+
+    def get_image_count(self, obj: VehicleListing) -> int:
+        return len(self.get_gallery_preview_urls(obj))
+
+    def get_version_label(self, obj: VehicleListing) -> str:
+        dyn = obj.dynamic_attributes if isinstance(obj.dynamic_attributes, dict) else {}
+        explicit = str(dyn.get("version") or "").strip()
+        if explicit:
+            return explicit
+        prefix = f"{obj.brand.name} {obj.model_name}".strip()
+        if obj.title and obj.title.lower().startswith(prefix.lower()):
+            rest = obj.title[len(prefix) :].strip(" -·")
+            if rest:
+                return rest
+        body = str(dyn.get("carroceria") or dyn.get("tipo_moto") or "").strip()
+        return f"{body} · {obj.power_cv} CV".strip(" ·")
+
+    def get_condition_label(self, obj: VehicleListing) -> str:
+        if obj.status == "sold":
+            return "Vendido"
+        dyn = obj.dynamic_attributes if isinstance(obj.dynamic_attributes, dict) else {}
+        explicit = str(dyn.get("estado_vehiculo") or "").strip()
+        if explicit:
+            return explicit
+        if obj.mileage_km <= 8000 and obj.year >= 2024:
+            return "Reestreno"
+        if obj.mileage_km <= 35000:
+            return "Seminuevo"
+        return "Disponible"
+
+    def get_equipment_list(self, obj: VehicleListing) -> list[str]:
+        from apps.catalog.calculators import extract_listing_equipment_list
+
+        return extract_listing_equipment_list(obj)
+
+    def get_equipment_preview(self, obj: VehicleListing) -> list[str]:
+        return self.get_equipment_list(obj)[:3]
+
+    def get_consumption_label_es(self, obj: VehicleListing) -> str:
+        from apps.catalog.calculators import compute_consumption_label_es
+
+        return compute_consumption_label_es(obj)
+
+    def get_distance_km_from_origin(self, obj: VehicleListing) -> int | None:
+        origin_city = str(self.context.get("origin_city") or "").strip()
+        if not origin_city:
+            return None
+        from apps.catalog.calculators import compute_city_distance_km
+
+        return compute_city_distance_km(origin_city, obj.city, obj.province)
 
     def get_is_favorited(self, obj: VehicleListing) -> bool:
         fav_ids: set[int] = self.context.get("favorited_ids", set())

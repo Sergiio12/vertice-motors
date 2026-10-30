@@ -4,6 +4,7 @@ import { Download, LogOut, Plus, Upload } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
+import { useCompare } from "../context/CompareContext";
 import type {
   SellerDashboardSummaryResponse,
   SellerListingQualityScore,
@@ -82,7 +83,16 @@ interface SessionItem {
   is_current: boolean;
 }
 
-type PortalTab = "listings" | "inquiries" | "my_activity" | "favorites" | "notifications" | "security";
+type PortalTab =
+  | "overview"
+  | "listings"
+  | "inquiries"
+  | "my_activity"
+  | "favorites"
+  | "searches"
+  | "compare"
+  | "notifications"
+  | "security";
 
 const APPOINTMENT_KIND_LABELS: Record<string, string> = {
   visita_presencial: "Visita presencial",
@@ -100,16 +110,35 @@ const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
 export const AccountPortalPage: React.FC = () => {
   const { user, loading, logout, refreshSession, hasPerm } = useAuth();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled } = usePlatform();
+  const { compared } = useCompare();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const canSell = hasPerm("marketplace.create_listings") || user?.role_slug === "seller";
   const defaultTab: PortalTab = canSell ? "listings" : "favorites";
-  const tabParam = searchParams.get("tab") as PortalTab | null;
-  const activeTab: PortalTab =
-    tabParam && ["listings", "inquiries", "my_activity", "favorites", "notifications", "security"].includes(tabParam)
-      ? tabParam
-      : defaultTab;
+  const rawTabParam = searchParams.get("tab");
+  const normalizedTabParam: PortalTab | null =
+    rawTabParam === "publicar"
+      ? canSell
+        ? "listings"
+        : "overview"
+      : rawTabParam === "favoritos"
+      ? "favorites"
+      : rawTabParam &&
+        [
+          "overview",
+          "listings",
+          "inquiries",
+          "my_activity",
+          "favorites",
+          "searches",
+          "compare",
+          "notifications",
+          "security",
+        ].includes(rawTabParam)
+      ? (rawTabParam as PortalTab)
+      : null;
+  const activeTab: PortalTab = normalizedTabParam ?? defaultTab;
 
   const setActiveTab = (next: PortalTab) => setSearchParams({ tab: next });
 
@@ -146,11 +175,17 @@ export const AccountPortalPage: React.FC = () => {
   const [pendingReauthAction, setPendingReauthAction] = useState<(() => Promise<void>) | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Creación de nuevo anuncio
-  const [showCreateForm, setShowCreateForm] = useState(false);
+  // Creación de nuevo anuncio — Asistente guiado de 8 pasos con autoguardado de sesión
+  const [showCreateForm, setShowCreateForm] = useState(() => searchParams.get("tab") === "publicar");
+  const [wizardStep, setWizardStep] = useState<number>(1);
   const [catSlug, setCatSlug] = useState("coches");
   const [brandSlug, setBrandSlug] = useState("porsche");
   const [modelName, setModelName] = useState("");
+  const [versionInput, setVersionInput] = useState("");
+  const [equipmentInput, setEquipmentInput] = useState("");
+  const [initialPhotoFile, setInitialPhotoFile] = useState<File | null>(null);
+  const [submitDirectToReview, setSubmitDirectToReview] = useState(false);
+  const [autosaveTimestamp, setAutosaveTimestamp] = useState<string>("");
   const [title, setTitle] = useState("");
   const [year, setYear] = useState(2024);
   const [priceEur, setPriceEur] = useState(35000);
@@ -166,6 +201,60 @@ export const AccountPortalPage: React.FC = () => {
   const [dynValues, setDynValues] = useState<Record<string, string | number | boolean>>({});
   const [valuationHint, setValuationHint] = useState<ValuationEstimateResponse | null>(null);
   const [valuating, setValuating] = useState(false);
+
+  useEffect(() => {
+    if (rawTabParam === "publicar" && canSell) {
+      setShowCreateForm(true);
+    }
+  }, [rawTabParam, canSell]);
+
+  useEffect(() => {
+    if (!showCreateForm) return;
+    try {
+      window.sessionStorage.setItem(
+        "vm_sell_wizard_draft_v21",
+        JSON.stringify({
+          catSlug,
+          brandSlug,
+          modelName,
+          versionInput,
+          equipmentInput,
+          title,
+          year,
+          priceEur,
+          mileageKm,
+          powerCv,
+          fuelType,
+          transmission,
+          color,
+          province,
+          city,
+          description,
+        })
+      );
+      setAutosaveTimestamp(new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
+    } catch {
+      // Ignorado en modo privado estricto
+    }
+  }, [
+    showCreateForm,
+    catSlug,
+    brandSlug,
+    modelName,
+    versionInput,
+    equipmentInput,
+    title,
+    year,
+    priceEur,
+    mileageKm,
+    powerCv,
+    fuelType,
+    transmission,
+    color,
+    province,
+    city,
+    description,
+  ]);
 
   // Perfil & borrado
   const [fullName, setFullName] = useState(user?.full_name ?? "");
@@ -240,7 +329,15 @@ export const AccountPortalPage: React.FC = () => {
     e.preventDefault();
     setFeedback(null);
     try {
-      await apiRequest("/api/v1/seller/listings/", {
+      const mergedDyn: Record<string, unknown> = { ...dynValues };
+      if (versionInput.trim()) mergedDyn.version = versionInput.trim();
+      if (equipmentInput.trim()) {
+        mergedDyn.equipamiento = equipmentInput
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+      const created = await apiRequest<{ public_id?: string }>("/api/v1/seller/listings/", {
         method: "POST",
         body: {
           category_slug: catSlug,
@@ -258,16 +355,41 @@ export const AccountPortalPage: React.FC = () => {
           city,
           description,
           commercial_tags: selectedTags,
-          dynamic_attributes: dynValues,
+          dynamic_attributes: mergedDyn,
         },
       });
+      if (created?.public_id && initialPhotoFile) {
+        const fd = new FormData();
+        fd.append("image", initialPhotoFile);
+        await apiRequest(`/api/v1/seller/listings/${created.public_id}/images/`, {
+          method: "POST",
+          body: fd,
+          isFormData: true,
+        }).catch(() => null);
+      }
+      if (created?.public_id && submitDirectToReview) {
+        await apiRequest(`/api/v1/seller/listings/${created.public_id}/transition/`, {
+          method: "POST",
+          body: { action: "submit_for_review" },
+        }).catch(() => null);
+      }
       setShowCreateForm(false);
       setTitle("");
       setModelName("");
+      setVersionInput("");
+      setEquipmentInput("");
+      setInitialPhotoFile(null);
       setDescription("");
+      try {
+        window.sessionStorage.removeItem("vm_sell_wizard_draft_v21");
+      } catch {
+        // Ignorado
+      }
       setFeedback({
         ok: true,
-        text: "Anuncio guardado en borrador. Puede subir fotografías y enviarlo a revisión para su publicación.",
+        text: submitDirectToReview
+          ? "Vehículo registrado y enviado a revisión de moderación para su publicación."
+          : "Anuncio guardado en borrador. Puede subir fotografías y enviarlo a revisión para su publicación.",
       });
       await loadAllPortalData();
     } catch (err) {
@@ -519,56 +641,261 @@ export const AccountPortalPage: React.FC = () => {
         </div>
       )}
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "var(--vm-space-5)" }}>
-        {canSell && (
-          <button
-            type="button"
-            className={`vm-btn vm-btn-sm ${activeTab === "listings" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-            onClick={() => setActiveTab("listings")}
-          >
-            Mis anuncios ({myListings.length})
-          </button>
-        )}
-        {canSell && (
-          <button
-            type="button"
-            className={`vm-btn vm-btn-sm ${activeTab === "inquiries" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-            onClick={() => setActiveTab("inquiries")}
-          >
-            Consultas recibidas ({inquiries.length})
-          </button>
-        )}
-        <button
-          type="button"
-          className={`vm-btn vm-btn-sm ${activeTab === "favorites" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-          onClick={() => setActiveTab("favorites")}
+      <div className="vm-control-layout">
+        <aside
+          className="vm-panel"
+          style={{
+            padding: "16px",
+            position: "sticky",
+            top: "92px",
+          }}
         >
-          Favoritos ({favorites.length})
-        </button>
-        <button
-          type="button"
-          className={`vm-btn vm-btn-sm ${activeTab === "my_activity" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-          onClick={() => setActiveTab("my_activity")}
-        >
-          Mis consultas y citas ({mySentInquiries.length + myBookedAppointments.length})
-        </button>
-        {isFeatureEnabled("notifications_center") && (
-          <button
-            type="button"
-            className={`vm-btn vm-btn-sm ${activeTab === "notifications" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-            onClick={() => setActiveTab("notifications")}
-          >
-            Notificaciones y alertas ({unreadCount})
-          </button>
-        )}
-        <button
-          type="button"
-          className={`vm-btn vm-btn-sm ${activeTab === "security" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-          onClick={() => setActiveTab("security")}
-        >
-          Perfil y sesiones
-        </button>
-      </div>
+          <div style={{ marginBottom: "14px", paddingBottom: "12px", borderBottom: "1px solid var(--vm-border-subtle)" }}>
+            <div style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--vm-brand-accent)", fontWeight: 700 }}>
+              Centro de control privado
+            </div>
+            <div style={{ fontWeight: 700, fontSize: "0.95rem", marginTop: "3px" }}>{user.full_name}</div>
+          </div>
+
+          <nav aria-label="Navegación del centro de control" style={{ display: "grid", gap: "6px" }}>
+            <button
+              type="button"
+              className={`vm-btn vm-btn-sm ${activeTab === "overview" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              style={{ justifyContent: "space-between", width: "100%" }}
+              onClick={() => setActiveTab("overview")}
+            >
+              <span>Resumen de actividad</span>
+            </button>
+
+            {canSell && (
+              <button
+                type="button"
+                className={`vm-btn vm-btn-sm ${activeTab === "listings" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                style={{ justifyContent: "space-between", width: "100%" }}
+                onClick={() => setActiveTab("listings")}
+              >
+                <span>Mis vehículos publicados</span>
+                <span className="vm-mono">({myListings.length})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`vm-btn vm-btn-sm ${activeTab === "favorites" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              style={{ justifyContent: "space-between", width: "100%" }}
+              onClick={() => setActiveTab("favorites")}
+            >
+              <span>Mis favoritos</span>
+              <span className="vm-mono">({favorites.length})</span>
+            </button>
+
+            <button
+              type="button"
+              className={`vm-btn vm-btn-sm ${activeTab === "searches" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              style={{ justifyContent: "space-between", width: "100%" }}
+              onClick={() => setActiveTab("searches")}
+            >
+              <span>Mis búsquedas</span>
+              <span className="vm-mono">({savedAlerts.length})</span>
+            </button>
+
+            <button
+              type="button"
+              className={`vm-btn vm-btn-sm ${activeTab === "compare" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              style={{ justifyContent: "space-between", width: "100%" }}
+              onClick={() => setActiveTab("compare")}
+            >
+              <span>Comparador</span>
+              <span className="vm-mono">({compared.length}/3)</span>
+            </button>
+
+            {canSell && (
+              <button
+                type="button"
+                className={`vm-btn vm-btn-sm ${activeTab === "inquiries" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                style={{ justifyContent: "space-between", width: "100%" }}
+                onClick={() => setActiveTab("inquiries")}
+              >
+                <span>Mensajes y consultas</span>
+                <span className="vm-mono">({inquiries.length})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`vm-btn vm-btn-sm ${activeTab === "my_activity" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              style={{ justifyContent: "space-between", width: "100%" }}
+              onClick={() => setActiveTab("my_activity")}
+            >
+              <span>Mis consultas y citas</span>
+              <span className="vm-mono">({mySentInquiries.length + myBookedAppointments.length})</span>
+            </button>
+
+            {isFeatureEnabled("notifications_center") && (
+              <button
+                type="button"
+                className={`vm-btn vm-btn-sm ${activeTab === "notifications" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                style={{ justifyContent: "space-between", width: "100%" }}
+                onClick={() => setActiveTab("notifications")}
+              >
+                <span>Notificaciones</span>
+                <span className="vm-mono">({unreadCount})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`vm-btn vm-btn-sm ${activeTab === "security" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              style={{ justifyContent: "space-between", width: "100%" }}
+              onClick={() => setActiveTab("security")}
+            >
+              <span>Datos personales · Perfil y sesiones</span>
+            </button>
+          </nav>
+        </aside>
+
+        <div style={{ minWidth: 0 }}>
+          {activeTab === "overview" && (
+            <section className="vm-panel" style={{ display: "grid", gap: "18px" }}>
+              <div>
+                <h2 style={{ margin: "0 0 6px" }}>Resumen de actividad</h2>
+                <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                  Indicadores reales de su cartera, seguimiento de mercado, mensajes y alertas activas.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                  gap: "12px",
+                }}
+              >
+                {[
+                  { label: "Vehículos publicados", val: myListings.length, max: Math.max(5, myListings.length) },
+                  { label: "Favoritos guardados", val: favorites.length, max: Math.max(8, favorites.length) },
+                  { label: "Búsquedas activas", val: savedAlerts.length, max: Math.max(5, savedAlerts.length) },
+                  {
+                    label: "Mensajes y citas",
+                    val: inquiries.length + mySentInquiries.length + myBookedAppointments.length,
+                    max: Math.max(8, inquiries.length + mySentInquiries.length + myBookedAppointments.length),
+                  },
+                ].map((metric) => {
+                  const pct = Math.min(100, Math.round((metric.val / Math.max(1, metric.max)) * 100));
+                  return (
+                    <div key={metric.label} className="vm-subsurface">
+                      <div className="vm-mono" style={{ fontSize: "1.45rem", fontWeight: 700, color: "var(--vm-brand-accent)" }}>
+                        {metric.val}
+                      </div>
+                      <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)", marginBottom: "8px" }}>
+                        {metric.label}
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          height: "5px",
+                          borderRadius: "999px",
+                          backgroundColor: "rgba(237, 243, 239, 0.08)",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            height: "100%",
+                            width: `${Math.max(10, pct)}%`,
+                            backgroundColor: "var(--vm-brand-accent)",
+                            borderRadius: "999px",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
+                  Explorar catálogo
+                </Link>
+                {canSell && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={() => {
+                      setActiveTab("listings");
+                      setShowCreateForm(true);
+                    }}
+                  >
+                    Iniciar venta en 8 pasos
+                  </button>
+                )}
+                <Link to="/comparar" className="vm-btn vm-btn-secondary vm-btn-sm">
+                  Abrir comparador ({compared.length}/3)
+                </Link>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "searches" && (
+            <section className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                <h2 style={{ margin: 0 }}>Mis búsquedas guardadas ({savedAlerts.length})</h2>
+                <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
+                  Crear nueva alerta desde el catálogo
+                </Link>
+              </div>
+              {savedAlerts.length === 0 ? (
+                <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                  Aún no tiene búsquedas guardadas. Filtre vehículos en el catálogo y guarde su alerta personalizada.
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: "10px" }}>
+                  {savedAlerts.map((al) => (
+                    <div
+                      key={al.public_id}
+                      className="vm-subsurface"
+                      style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700 }}>{al.name}</div>
+                        <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                          {al.criteria_summary_es || "Criterios personalizados"} ·{" "}
+                          <strong style={{ color: "var(--vm-brand-accent)" }}>
+                            {al.live_matches_count ?? al.matches_count} coincidencias activas
+                          </strong>
+                        </div>
+                      </div>
+                      <Link to={al.catalog_url || "/catalogo"} className="vm-btn vm-btn-secondary vm-btn-sm">
+                        Ver vehículos
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === "compare" && (
+            <section className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                <h2 style={{ margin: 0 }}>Mi comparador activo ({compared.length}/3)</h2>
+                <Link to="/comparar" className="vm-btn vm-btn-primary vm-btn-sm">
+                  Abrir matriz comparativa completa
+                </Link>
+              </div>
+              {compared.length === 0 ? (
+                <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+                  Añada hasta tres unidades desde cualquier tarjeta del catálogo para contrastar precio llave en mano, consumo WLTP y equipamiento diferencial.
+                </p>
+              ) : (
+                <div className="vm-vehicle-grid">
+                  {compared.map((v) => (
+                    <VehicleCard key={v.public_id} vehicle={v} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
       {activeTab === "listings" && canSell && (
         <section>
@@ -679,273 +1006,393 @@ export const AccountPortalPage: React.FC = () => {
           </div>
 
           {showCreateForm && (
-            <form onSubmit={handleCreateListing} className="vm-panel" style={{ marginBottom: "24px", display: "grid", gap: "16px" }}>
-              <div>
-                <h3 style={{ margin: "0 0 4px" }}>Alta guiada de vehículo</h3>
-                <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-secondary)", maxWidth: "72ch" }}>
-                  Rellena los datos principales de tu coche o moto; si tienes dudas con el precio o el título, usa el asistente automático de mercado más abajo.
-                </p>
+            <form onSubmit={handleCreateListing} className="vm-panel" style={{ marginBottom: "24px", display: "grid", gap: "18px" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+                <div>
+                  <h3 style={{ margin: "0 0 4px" }}>Publicación guiada de vehículo (8 pasos)</h3>
+                  <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--vm-text-secondary)" }}>
+                    Complete las 8 secciones guiadas con validación en tiempo real y previsualización instantánea.
+                  </p>
+                </div>
+                {autosaveTimestamp && (
+                  <span className="vm-badge vm-badge-accent">
+                    Autoguardado activo · {autosaveTimestamp}
+                  </span>
+                )}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "14px" }}>
-                <div className="vm-field">
-                  <label htmlFor="nl-cat" className="vm-label">Categoría</label>
-                  <select
-                    id="nl-cat"
-                    className="vm-select"
-                    value={catSlug}
-                    onChange={(e) => {
-                      const nextCat = e.target.value;
-                      setCatSlug(nextCat);
-                      const firstBrand = metadata.brands.find((b) => b.category_slugs.includes(nextCat));
-                      if (firstBrand) setBrandSlug(firstBrand.slug);
-                      setDynValues({});
-                    }}
-                  >
-                    {metadata.categories.map((c) => (
-                      <option key={c.slug} value={c.slug}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-brand" className="vm-label">Marca</label>
-                  <select
-                    id="nl-brand"
-                    className="vm-select"
-                    value={brandSlug}
-                    onChange={(e) => setBrandSlug(e.target.value)}
-                  >
-                    {availableBrands.map((b) => (
-                      <option key={b.slug} value={b.slug}>{b.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-model" className="vm-label">Modelo</label>
-                  <input
-                    id="nl-model"
-                    type="text"
-                    required
-                    className="vm-input"
-                    placeholder="Ej. 911 Carrera / Panigale V4"
-                    value={modelName}
-                    onChange={(e) => setModelName(e.target.value)}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-year" className="vm-label">Año</label>
-                  <input
-                    id="nl-year"
-                    type="number"
-                    required
-                    min={1950}
-                    max={2027}
-                    className="vm-input vm-mono"
-                    value={year}
-                    onChange={(e) => setYear(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-price" className="vm-label">Precio (€)</label>
-                  <input
-                    id="nl-price"
-                    type="number"
-                    required
-                    min={250}
-                    className="vm-input vm-mono"
-                    value={priceEur}
-                    onChange={(e) => setPriceEur(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-km" className="vm-label">Kilometraje (km)</label>
-                  <input
-                    id="nl-km"
-                    type="number"
-                    required
-                    min={0}
-                    className="vm-input vm-mono"
-                    value={mileageKm}
-                    onChange={(e) => setMileageKm(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-cv" className="vm-label">Potencia (CV)</label>
-                  <input
-                    id="nl-cv"
-                    type="number"
-                    required
-                    min={5}
-                    className="vm-input vm-mono"
-                    value={powerCv}
-                    onChange={(e) => setPowerCv(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-fuel" className="vm-label">Combustible</label>
-                  <select
-                    id="nl-fuel"
-                    className="vm-select"
-                    value={fuelType}
-                    onChange={(e) => setFuelType(e.target.value)}
-                  >
-                    {config.sections.catalog_schema.allowed_fuel_types.map((f) => (
-                      <option key={f.value} value={f.value}>{f.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-trans" className="vm-label">Transmisión</label>
-                  <select
-                    id="nl-trans"
-                    className="vm-select"
-                    value={transmission}
-                    onChange={(e) => setTransmission(e.target.value)}
-                  >
-                    {config.sections.catalog_schema.allowed_transmissions.map((t) => (
-                      <option key={t.value} value={t.value}>{t.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-color" className="vm-label">Color exterior</label>
-                  <input
-                    id="nl-color"
-                    type="text"
-                    className="vm-input"
-                    value={color}
-                    onChange={(e) => setColor(e.target.value)}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-prov" className="vm-label">Provincia</label>
-                  <input
-                    id="nl-prov"
-                    type="text"
-                    required
-                    className="vm-input"
-                    value={province}
-                    onChange={(e) => setProvince(e.target.value)}
-                  />
-                </div>
-
-                <div className="vm-field">
-                  <label htmlFor="nl-city" className="vm-label">Ciudad</label>
-                  <input
-                    id="nl-city"
-                    type="text"
-                    required
-                    className="vm-input"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                  />
-                </div>
-
-                {categoryDynamicAttrs.map((attr) => {
-                  const showUnit =
-                    Boolean(attr.unit) && attr.unit.trim().toLowerCase() !== attr.label.trim().toLowerCase();
+              {/* Indicador visual interactivo de progreso en 8 pasos */}
+              <div
+                role="navigation"
+                aria-label="Progreso de publicación en 8 pasos"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                  gap: "8px",
+                }}
+              >
+                {[
+                  { n: 1, label: "Identificación del vehículo" },
+                  { n: 2, label: "Características técnicas" },
+                  { n: 3, label: "Equipamiento" },
+                  { n: 4, label: "Fotografías" },
+                  { n: 5, label: "Precio" },
+                  { n: 6, label: "Descripción" },
+                  { n: 7, label: "Datos de contacto" },
+                  { n: 8, label: "Publicación" },
+                ].map((st) => {
+                  const isCurrent = wizardStep === st.n;
                   return (
-                  <div key={attr.id} className="vm-field">
-                    <label htmlFor={`nl-dyn-${attr.key}`} className="vm-label">
-                      {attr.label}
-                      {showUnit ? ` (${attr.unit})` : ""}
-                      {attr.is_required ? " *" : ""}
-                    </label>
-                    {attr.field_type === "select" ? (
-                      <select
-                        id={`nl-dyn-${attr.key}`}
-                        required={attr.is_required}
-                        className="vm-select"
-                        value={String(dynValues[attr.key] ?? "")}
-                        onChange={(e) => setDynValues({ ...dynValues, [attr.key]: e.target.value })}
-                      >
-                        <option value="">Seleccionar...</option>
-                        {attr.options.map((o) => (
-                          <option key={o} value={o}>{o}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        id={`nl-dyn-${attr.key}`}
-                        type={attr.field_type === "number" ? "number" : "text"}
-                        required={attr.is_required}
-                        className="vm-input"
-                        value={String(dynValues[attr.key] ?? "")}
-                        onChange={(e) =>
-                          setDynValues({
-                            ...dynValues,
-                            [attr.key]: attr.field_type === "number" ? Number(e.target.value) : e.target.value,
-                          })
-                        }
-                      />
-                    )}
-                  </div>
+                    <button
+                      key={st.n}
+                      type="button"
+                      onClick={() => {
+                        setWizardStep(st.n);
+                        document.getElementById(`wizard-step-${st.n}`)?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "nearest",
+                        });
+                      }}
+                      style={{
+                        textAlign: "left",
+                        padding: "9px 11px",
+                        borderRadius: "var(--vm-radius-md)",
+                        border: isCurrent
+                          ? "1px solid var(--vm-brand-accent)"
+                          : "1px solid var(--vm-border-subtle)",
+                        backgroundColor: isCurrent ? "rgba(53, 200, 121, 0.14)" : "rgba(7, 28, 21, 0.34)",
+                        color: "var(--vm-text-primary)",
+                        cursor: "pointer",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span className="vm-mono" style={{ color: "var(--vm-brand-accent)", marginRight: "5px" }}>
+                        {st.n}/8
+                      </span>
+                      {st.label}
+                    </button>
                   );
                 })}
               </div>
 
-              <div
-                style={{
-                  backgroundColor: "var(--vm-bg-elevated)",
-                  border: "1px solid var(--vm-border-subtle)",
-                  borderRadius: "var(--vm-radius-md)",
-                  padding: "14px",
-                  display: "grid",
-                  gap: "10px",
-                }}
-              >
-                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>
-                      ¿No sabe qué precio poner ni cómo redactar el título?
-                    </div>
-                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      Nuestro servidor calcula al instante el rango recomendado de mercado y un título atractivo.
-                    </div>
+              {/* PASO 1: IDENTIFICACIÓN DEL VEHÍCULO */}
+              <div id="wizard-step-1" className="vm-subsurface" onFocus={() => setWizardStep(1)}>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  1. Identificación del vehículo
+                </h4>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "12px" }}>
+                  <div className="vm-field">
+                    <label htmlFor="nl-cat" className="vm-label">Categoría</label>
+                    <select
+                      id="nl-cat"
+                      className="vm-select"
+                      value={catSlug}
+                      onChange={(e) => {
+                        const nextCat = e.target.value;
+                        setCatSlug(nextCat);
+                        const firstBrand = metadata.brands.find((b) => b.category_slugs.includes(nextCat));
+                        if (firstBrand) setBrandSlug(firstBrand.slug);
+                        setDynValues({});
+                      }}
+                    >
+                      {metadata.categories.map((c) => (
+                        <option key={c.slug} value={c.slug}>{c.name}</option>
+                      ))}
+                    </select>
                   </div>
-                  <button
-                    type="button"
-                    disabled={valuating}
-                    onClick={async () => {
-                      setValuating(true);
-                      try {
-                        const est = await apiRequest<ValuationEstimateResponse>(
-                          "/api/v1/catalog/valuation-estimate/",
-                          {
-                            method: "POST",
-                            body: {
-                              category_slug: catSlug,
-                              brand_slug: brandSlug,
-                              model_name: modelName,
-                              year,
-                              mileage_km: mileageKm,
-                              power_cv: powerCv,
-                              fuel_type: fuelType,
-                              transmission,
-                            },
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-brand" className="vm-label">Marca</label>
+                    <select
+                      id="nl-brand"
+                      className="vm-select"
+                      value={brandSlug}
+                      onChange={(e) => setBrandSlug(e.target.value)}
+                    >
+                      {availableBrands.map((b) => (
+                        <option key={b.slug} value={b.slug}>{b.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-model" className="vm-label">Modelo</label>
+                    <input
+                      id="nl-model"
+                      type="text"
+                      required
+                      className="vm-input"
+                      placeholder="Ej. 911 Carrera / Panigale V4"
+                      value={modelName}
+                      onChange={(e) => setModelName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-version" className="vm-label">Versión / Acabado</label>
+                    <input
+                      id="nl-version"
+                      type="text"
+                      className="vm-input"
+                      placeholder="Ej. GTS Sport Chrono PDK"
+                      value={versionInput}
+                      onChange={(e) => setVersionInput(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-year" className="vm-label">Año</label>
+                    <input
+                      id="nl-year"
+                      type="number"
+                      required
+                      min={1950}
+                      max={2027}
+                      className="vm-input vm-mono"
+                      value={year}
+                      onChange={(e) => setYear(Number(e.target.value))}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* PASO 2: CARACTERÍSTICAS TÉCNICAS */}
+              <div id="wizard-step-2" className="vm-subsurface" onFocus={() => setWizardStep(2)}>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  2. Características técnicas
+                </h4>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "12px" }}>
+                  <div className="vm-field">
+                    <label htmlFor="nl-km" className="vm-label">Kilometraje (km)</label>
+                    <input
+                      id="nl-km"
+                      type="number"
+                      required
+                      min={0}
+                      className="vm-input vm-mono"
+                      value={mileageKm}
+                      onChange={(e) => setMileageKm(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-cv" className="vm-label">Potencia (CV)</label>
+                    <input
+                      id="nl-cv"
+                      type="number"
+                      required
+                      min={5}
+                      className="vm-input vm-mono"
+                      value={powerCv}
+                      onChange={(e) => setPowerCv(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-fuel" className="vm-label">Combustible</label>
+                    <select
+                      id="nl-fuel"
+                      className="vm-select"
+                      value={fuelType}
+                      onChange={(e) => setFuelType(e.target.value)}
+                    >
+                      {config.sections.catalog_schema.allowed_fuel_types.map((f) => (
+                        <option key={f.value} value={f.value}>{f.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-trans" className="vm-label">Transmisión</label>
+                    <select
+                      id="nl-trans"
+                      className="vm-select"
+                      value={transmission}
+                      onChange={(e) => setTransmission(e.target.value)}
+                    >
+                      {config.sections.catalog_schema.allowed_transmissions.map((t) => (
+                        <option key={t.value} value={t.value}>{t.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-color" className="vm-label">Color exterior</label>
+                    <input
+                      id="nl-color"
+                      type="text"
+                      className="vm-input"
+                      placeholder="Ej. Verde Esmeralda Metalizado"
+                      value={color}
+                      onChange={(e) => setColor(e.target.value)}
+                    />
+                  </div>
+
+                  {categoryDynamicAttrs.map((attr) => {
+                    const showUnit =
+                      Boolean(attr.unit) && attr.unit.trim().toLowerCase() !== attr.label.trim().toLowerCase();
+                    return (
+                      <div key={attr.id} className="vm-field">
+                        <label htmlFor={`nl-dyn-${attr.key}`} className="vm-label">
+                          {attr.label}
+                          {showUnit ? ` (${attr.unit})` : ""}
+                          {attr.is_required ? " *" : ""}
+                        </label>
+                        {attr.field_type === "select" ? (
+                          <select
+                            id={`nl-dyn-${attr.key}`}
+                            required={attr.is_required}
+                            className="vm-select"
+                            value={String(dynValues[attr.key] ?? "")}
+                            onChange={(e) => setDynValues({ ...dynValues, [attr.key]: e.target.value })}
+                          >
+                            <option value="">Seleccionar...</option>
+                            {attr.options.map((o) => (
+                              <option key={o} value={o}>{o}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            id={`nl-dyn-${attr.key}`}
+                            type={attr.field_type === "number" ? "number" : "text"}
+                            required={attr.is_required}
+                            className="vm-input"
+                            value={String(dynValues[attr.key] ?? "")}
+                            onChange={(e) =>
+                              setDynValues({
+                                ...dynValues,
+                                [attr.key]: attr.field_type === "number" ? Number(e.target.value) : e.target.value,
+                              })
+                            }
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* PASO 3: EQUIPAMIENTO */}
+              <div id="wizard-step-3" className="vm-subsurface" onFocus={() => setWizardStep(3)}>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  3. Equipamiento y trazabilidad
+                </h4>
+                <div className="vm-field" style={{ marginBottom: "12px" }}>
+                  <label htmlFor="nl-equip" className="vm-label">
+                    Equipamiento destacado (separado por comas)
+                  </label>
+                  <input
+                    id="nl-equip"
+                    type="text"
+                    className="vm-input"
+                    placeholder="Ej. Techo panorámico, Suspensión neumática, Sonido Burmester, Frenos cerámicos"
+                    value={equipmentInput}
+                    onChange={(e) => setEquipmentInput(e.target.value)}
+                  />
+                </div>
+                <span className="vm-label" style={{ display: "block", marginBottom: "8px" }}>
+                  Etiquetas comerciales aplicables
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                  {config.sections.catalog_schema.commercial_tags.map((tag) => {
+                    const checked = selectedTags.includes(tag);
+                    return (
+                      <label key={tag} style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.875rem" }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setSelectedTags(
+                              e.target.checked
+                                ? [...selectedTags, tag]
+                                : selectedTags.filter((t) => t !== tag)
+                            )
                           }
-                        );
-                        setValuationHint(est);
-                      } catch {
-                        // Ignorado si no disponible
-                      } finally {
-                        setValuating(false);
-                      }
-                    }}
-                    className="vm-btn vm-btn-secondary vm-btn-sm"
-                  >
-                    Calcular precio recomendado y título
-                  </button>
+                        />
+                        <span>{tag}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* PASO 4: FOTOGRAFÍAS */}
+              <div id="wizard-step-4" className="vm-subsurface" onFocus={() => setWizardStep(4)}>
+                <h4 style={{ margin: "0 0 8px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  4. Fotografías reales del vehículo
+                </h4>
+                <p style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginBottom: "10px" }}>
+                  Adjunte una imagen principal verificada ahora o añada su galería completa tras guardar el anuncio (máx.{" "}
+                  {config.sections.operational_public.max_photos_per_listing} fotografías).
+                </p>
+                <div className="vm-field">
+                  <label htmlFor="nl-initial-photo" className="vm-label">
+                    Fotografía de portada (opcional en este paso)
+                  </label>
+                  <input
+                    id="nl-initial-photo"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="vm-input"
+                    onChange={(e) => setInitialPhotoFile(e.target.files?.[0] ?? null)}
+                  />
+                </div>
+              </div>
+
+              {/* PASO 5: PRECIO Y VALORACIÓN EN SERVIDOR */}
+              <div id="wizard-step-5" className="vm-subsurface" onFocus={() => setWizardStep(5)}>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  5. Precio y posicionamiento de mercado
+                </h4>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(200px, 280px) 1fr", gap: "14px", alignItems: "end", marginBottom: "12px" }}>
+                  <div className="vm-field">
+                    <label htmlFor="nl-price" className="vm-label">Precio (€)</label>
+                    <input
+                      id="nl-price"
+                      type="number"
+                      required
+                      min={250}
+                      className="vm-input vm-mono"
+                      value={priceEur}
+                      onChange={(e) => setPriceEur(Number(e.target.value))}
+                    />
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      disabled={valuating}
+                      onClick={async () => {
+                        setValuating(true);
+                        try {
+                          const est = await apiRequest<ValuationEstimateResponse>(
+                            "/api/v1/catalog/valuation-estimate/",
+                            {
+                              method: "POST",
+                              body: {
+                                category_slug: catSlug,
+                                brand_slug: brandSlug,
+                                model_name: modelName,
+                                year,
+                                mileage_km: mileageKm,
+                                power_cv: powerCv,
+                                fuel_type: fuelType,
+                                transmission,
+                              },
+                            }
+                          );
+                          setValuationHint(est);
+                        } catch {
+                          // Ignorado si no disponible
+                        } finally {
+                          setValuating(false);
+                        }
+                      }}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Calcular precio recomendado y título
+                    </button>
+                  </div>
                 </div>
 
                 {valuationHint && (
@@ -986,63 +1433,136 @@ export const AccountPortalPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="vm-field">
-                <label htmlFor="nl-title" className="vm-label">Titular comercial del anuncio</label>
-                <input
-                  id="nl-title"
-                  type="text"
-                  required
-                  className="vm-input"
-                  placeholder="Ej. Porsche 911 Carrera GTS PDK Nacional"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </div>
+              {/* PASO 6: DESCRIPCIÓN */}
+              <div id="wizard-step-6" className="vm-subsurface" onFocus={() => setWizardStep(6)}>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  6. Titular y memoria descriptiva
+                </h4>
+                <div className="vm-field" style={{ marginBottom: "12px" }}>
+                  <label htmlFor="nl-title" className="vm-label">Titular comercial del anuncio</label>
+                  <input
+                    id="nl-title"
+                    type="text"
+                    required
+                    className="vm-input"
+                    placeholder="Ej. Porsche 911 Carrera GTS PDK Nacional"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </div>
 
-              <div className="vm-field">
-                <label htmlFor="nl-desc" className="vm-label">
-                  Descripción detallada (mínimo {config.sections.forms_workflows.listing_min_description_chars} caracteres)
-                </label>
-                <textarea
-                  id="nl-desc"
-                  required
-                  className="vm-textarea"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <span className="vm-label" style={{ display: "block", marginBottom: "8px" }}>
-                  Etiquetas comerciales aplicables
-                </span>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-                  {config.sections.catalog_schema.commercial_tags.map((tag) => {
-                    const checked = selectedTags.includes(tag);
-                    return (
-                      <label key={tag} style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.875rem" }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setSelectedTags(
-                              e.target.checked
-                                ? [...selectedTags, tag]
-                                : selectedTags.filter((t) => t !== tag)
-                            )
-                          }
-                        />
-                        <span>{tag}</span>
-                      </label>
-                    );
-                  })}
+                <div className="vm-field">
+                  <label htmlFor="nl-desc" className="vm-label">
+                    Descripción detallada (mínimo {config.sections.forms_workflows.listing_min_description_chars} caracteres)
+                  </label>
+                  <textarea
+                    id="nl-desc"
+                    required
+                    className="vm-textarea"
+                    placeholder="Detalle historial de revisiones, estado de neumáticos, número de propietarios y extras..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                  />
                 </div>
               </div>
 
-              <div>
-                <button type="submit" className="vm-btn vm-btn-primary">
-                  Guardar borrador de anuncio
-                </button>
+              {/* PASO 7: DATOS DE CONTACTO Y UBICACIÓN */}
+              <div id="wizard-step-7" className="vm-subsurface" onFocus={() => setWizardStep(7)}>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  7. Datos de contacto y ubicación del vehículo
+                </h4>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "12px" }}>
+                  <div className="vm-field">
+                    <label htmlFor="nl-prov" className="vm-label">Provincia</label>
+                    <input
+                      id="nl-prov"
+                      type="text"
+                      required
+                      className="vm-input"
+                      value={province}
+                      onChange={(e) => setProvince(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <label htmlFor="nl-city" className="vm-label">Ciudad</label>
+                    <input
+                      id="nl-city"
+                      type="text"
+                      required
+                      className="vm-input"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vm-field">
+                    <span className="vm-label">Canal verificado de recepción</span>
+                    <div style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)", paddingTop: "8px" }}>
+                      {user.full_name} · {user.email}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* PASO 8: PREVISUALIZACIÓN Y PUBLICACIÓN */}
+              <div id="wizard-step-8" className="vm-subsurface" onFocus={() => setWizardStep(8)}>
+                <h4 style={{ margin: "0 0 10px", fontSize: "0.98rem", color: "var(--vm-brand-accent)" }}>
+                  8. Previsualización del anuncio y confirmación de publicación
+                </h4>
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "#050706",
+                    border: "1px solid rgba(53, 200, 121, 0.28)",
+                    marginBottom: "14px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--vm-brand-accent)", fontWeight: 700 }}>
+                      {brandSlug.toUpperCase()} · {year} · {city} ({province})
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: "1.05rem", marginTop: "2px" }}>
+                      {title || `${brandSlug.toUpperCase()} ${modelName || "Modelo"} ${versionInput}`.trim()}
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                      {formatMileage(mileageKm)} · {powerCv} CV · {fuelType} · {transmission}
+                    </div>
+                  </div>
+                  <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--vm-brand-accent)" }}>
+                    {formatPrice(priceEur)}
+                  </div>
+                </div>
+
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "0.875rem", marginBottom: "14px", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={submitDirectToReview}
+                    onChange={(e) => setSubmitDirectToReview(e.target.checked)}
+                  />
+                  <span>Enviar directamente a revisión de moderación al guardar</span>
+                </label>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                  <button type="submit" className="vm-btn vm-btn-primary">
+                    {submitDirectToReview ? "Guardar y solicitar publicación" : "Guardar borrador de anuncio"}
+                  </button>
+                  {wizardStep < 8 && (
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary"
+                      onClick={() => setWizardStep((s) => Math.min(8, s + 1))}
+                    >
+                      Siguiente paso ({wizardStep + 1}/8)
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
           )}
@@ -2234,6 +2754,8 @@ export const AccountPortalPage: React.FC = () => {
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 };

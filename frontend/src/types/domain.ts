@@ -257,6 +257,8 @@ export interface VehicleListing {
   brand_name: string;
   brand_slug: string;
   model_name: string;
+  version_label?: string;
+  condition_label?: string;
   year: number;
   price_eur: number;
   monthly_from_eur?: number;
@@ -268,19 +270,25 @@ export interface VehicleListing {
   power_cv: number;
   fuel_type: string;
   transmission: string;
+  consumption_label_es?: string;
   color?: string;
   province: string;
   city: string;
   location_label_es?: string;
+  distance_km_from_origin?: number | null;
   description?: string;
   commercial_tags: string[];
-  dynamic_attributes: Record<string, string | number | boolean>;
+  equipment_preview?: string[];
+  equipment_list?: string[];
+  dynamic_attributes: Record<string, string | number | boolean | string[]>;
   environmental_badge?: {
     code: string;
     label: string;
     zbe_summary: string;
   };
   primary_image: string;
+  gallery_preview_urls?: string[];
+  image_count?: number;
   cover_image_url?: string;
   photo_count?: number;
   seller_badge_es?: string;
@@ -301,6 +309,34 @@ export interface VehicleListing {
     city: string;
   };
   published_at: string | null;
+}
+
+export interface HomeCuratedResponse {
+  summary: {
+    published_total: number;
+    dgt_eco_zero_count: number;
+    min_monthly_from_eur: number;
+    brands_active_count: number;
+  };
+  featured_vehicles: VehicleListing[];
+  latest_arrivals: VehicleListing[];
+  exclusive_opportunities: VehicleListing[];
+  most_searched_brands: {
+    slug: string;
+    name: string;
+    country_origin: string;
+    published_count: number;
+    min_price_eur: number;
+  }[];
+  sports_vehicles: VehicleListing[];
+  premium_suvs: VehicleListing[];
+  executive_sedans: VehicleListing[];
+  hybrid_electric_vehicles: VehicleListing[];
+  editorial_selection: {
+    vehicle: VehicleListing;
+    curatorial_headline_es: string;
+    curatorial_note_es: string;
+  } | null;
 }
 
 export interface PaginatedResponse<T> {
@@ -401,6 +437,7 @@ export interface ServerComparisonResponse {
     turnkey_price_eur?: Record<string, number>;
     annual_tco_eur?: Record<string, number>;
     horizon_total_outlay_eur?: Record<string, number>;
+    differential_equipment?: Record<string, string[]>;
     verdict_es?: string;
   };
 }

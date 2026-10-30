@@ -109,6 +109,10 @@ class PublicListingCollectionView(APIView):
         if brand_slug:
             qs = qs.filter(brand__slug=brand_slug)
 
+        model_filter = str(request.query_params.get("model", "")).strip()
+        if model_filter:
+            qs = qs.filter(Q(vehicle_model__slug=model_filter) | Q(model_name__icontains=model_filter))
+
         q = str(request.query_params.get("q", "")).strip()
         if q:
             qs = qs.filter(
@@ -131,6 +135,58 @@ class PublicListingCollectionView(APIView):
         if transmission:
             qs = qs.filter(transmission=transmission)
 
+        body_style = str(request.query_params.get("body_style", "")).strip()
+        if body_style:
+            from apps.catalog.calculators import _norm_token
+
+            target_body = _norm_token(body_style)
+            body_pks: list[int] = []
+            for cand_id, dyn_map in qs.values_list("id", "dynamic_attributes"):
+                if isinstance(dyn_map, dict):
+                    c_val = _norm_token(str(dyn_map.get("carroceria") or ""))
+                    m_val = _norm_token(str(dyn_map.get("tipo_moto") or ""))
+                    if c_val == target_body or (target_body and target_body in m_val):
+                        body_pks.append(cand_id)
+            qs = qs.filter(pk__in=body_pks)
+
+        vehicle_condition = str(request.query_params.get("vehicle_condition", "")).strip()
+        if vehicle_condition:
+            from apps.catalog.calculators import _norm_token
+
+            cond_norm = _norm_token(vehicle_condition)
+            cond_pks: list[int] = []
+            for cand_id, dyn_map, cand_km, cand_yr in qs.values_list("id", "dynamic_attributes", "mileage_km", "year"):
+                explicit_cond = _norm_token(str((dyn_map or {}).get("estado_vehiculo") or "")) if isinstance(dyn_map, dict) else ""
+                if explicit_cond == cond_norm:
+                    cond_pks.append(cand_id)
+                elif not explicit_cond and cond_norm == "reestreno" and cand_km <= 8000 and cand_yr >= 2024:
+                    cond_pks.append(cand_id)
+                elif not explicit_cond and cond_norm == "seminuevo" and 8000 < cand_km <= 35000:
+                    cond_pks.append(cand_id)
+            qs = qs.filter(pk__in=cond_pks)
+
+        equipment = str(request.query_params.get("equipment", "")).strip()
+        if equipment:
+            from apps.catalog.calculators import _norm_token
+
+            eq_token = _norm_token(equipment)
+            eq_pks: list[int] = []
+            for cand_id, dyn_map, c_tags, desc_txt in qs.values_list(
+                "id", "dynamic_attributes", "commercial_tags", "description"
+            ):
+                haystack_parts = [str(desc_txt or "")]
+                if isinstance(c_tags, list):
+                    haystack_parts.extend(str(x) for x in c_tags)
+                if isinstance(dyn_map, dict):
+                    for dv in dyn_map.values():
+                        if isinstance(dv, list):
+                            haystack_parts.extend(str(x) for x in dv)
+                        else:
+                            haystack_parts.append(str(dv))
+                if eq_token in _norm_token(" ".join(haystack_parts)):
+                    eq_pks.append(cand_id)
+            qs = qs.filter(pk__in=eq_pks)
+
         if str(request.query_params.get("featured", "")).lower() in ("1", "true") and mods.get("featured_vehicles", True):
             qs = qs.filter(is_featured=True)
 
@@ -138,8 +194,10 @@ class PublicListingCollectionView(APIView):
             ("min_price", "price_eur__gte"),
             ("max_price", "price_eur__lte"),
             ("min_year", "year__gte"),
+            ("max_year", "year__lte"),
             ("max_mileage", "mileage_km__lte"),
             ("min_power", "power_cv__gte"),
+            ("max_power", "power_cv__lte"),
         ):
             raw_val = request.query_params.get(param)
             if raw_val not in (None, ""):
@@ -172,23 +230,50 @@ class PublicListingCollectionView(APIView):
                 attr_key = key[5:]
                 qs = qs.filter(**{f"dynamic_attributes__{attr_key}": val})
 
+        # Filtro geodésico Haversine en servidor por ciudad de origen y radio en km
+        origin_city = str(request.query_params.get("origin_city", "")).strip()
+        raw_distance = request.query_params.get("distance_km")
+        if origin_city and raw_distance not in (None, ""):
+            try:
+                max_dist_km = max(5, int(raw_distance))
+                from apps.catalog.calculators import compute_city_distance_km
+
+                matched_pks: list[int] = []
+                for cand_id, cand_city, cand_prov in qs.values_list("id", "city", "province"):
+                    dist = compute_city_distance_km(origin_city, cand_city, cand_prov)
+                    if dist is not None and dist <= max_dist_km:
+                        matched_pks.append(cand_id)
+                qs = qs.filter(pk__in=matched_pks)
+            except ValueError:
+                pass
+
         sort_map = {
             "-published_at": ["-is_featured", "-published_at", "-created_at"],
             "price_asc": ["price_eur", "-published_at"],
             "price_desc": ["-price_eur", "-published_at"],
             "mileage_asc": ["mileage_km", "-published_at"],
             "year_desc": ["-year", "-published_at"],
+            "power_desc": ["-power_cv", "-published_at"],
         }
         requested_sort = str(request.query_params.get("sort", cat_cfg.get("default_sort", "-published_at")))
         qs = qs.order_by(*sort_map.get(requested_sort, sort_map["-published_at"]))
 
         paginator = SafePageNumberPagination()
-        paginator.page_size = min(50, max(1, int(cat_cfg.get("default_page_size", 12))))
+        try:
+            custom_ps = int(request.query_params.get("page_size", 0) or 0)
+        except ValueError:
+            custom_ps = 0
+        default_ps = int(cat_cfg.get("default_page_size", 12))
+        paginator.page_size = min(50, max(1, custom_ps if custom_ps > 0 else default_ps))
         page = paginator.paginate_queryset(qs, request, view=self)
         ser = VehicleListingListSerializer(
             page,
             many=True,
-            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+            context={
+                "request": request,
+                "favorited_ids": _user_favorited_ids(request),
+                "origin_city": origin_city,
+            },
         )
         paginated_resp = paginator.get_paginated_response(ser.data)
 
@@ -1917,6 +2002,161 @@ class PublicListingSimilarView(APIView):
             serialized["affinity_reason_es"] = reason_es
             results.append(serialized)
         return Response({"results": results}, status=status.HTTP_200_OK)
+
+
+class PublicCatalogHomeCuratedView(APIView):
+    """Entrega todas las colecciones editoriales y métricas curadas 100 % en servidor para la portada Black Emerald Luxury."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from django.db.models import Count, F, Min
+
+        from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
+
+        base_qs = (
+            VehicleListing.objects.filter(status="published", category__is_active=True)
+            .select_related("category", "brand", "owner")
+            .prefetch_related("images")
+        )
+        fav_ids = _user_favorited_ids(request)
+        ser_ctx = {"request": request, "favorited_ids": fav_ids}
+
+        published_total = base_qs.count()
+        min_price_val = base_qs.aggregate(m=Min("price_eur"))["m"] or 0
+        min_monthly_from_eur = compute_quick_monthly_from_eur(int(min_price_val)) if min_price_val else 0
+        q_zero = build_dgt_badge_q("0")
+        q_eco = build_dgt_badge_q("ECO")
+        dgt_eco_zero_count = (
+            base_qs.filter(q_zero | q_eco).count() if (q_zero is not None and q_eco is not None) else 0
+        )
+
+        featured_list = list(base_qs.filter(is_featured=True).order_by("-published_at", "-created_at")[:6])
+        if not featured_list:
+            featured_list = list(base_qs.order_by("-published_at", "-created_at")[:6])
+
+        latest_list = list(base_qs.order_by("-published_at", "-created_at")[:6])
+
+        # Oportunidades exclusivas: rebajas verificadas recientes + mejores indicadores de mercado
+        drop_listing_ids = list(
+            ListingPriceHistory.objects.filter(
+                listing__status="published",
+                listing__category__is_active=True,
+                new_price_eur__lt=F("previous_price_eur"),
+            )
+            .order_by("-created_at")
+            .values_list("listing_id", flat=True)[:6]
+        )
+        opportunities_list = list(base_qs.filter(pk__in=drop_listing_ids))
+        if len(opportunities_list) < 3:
+            extra_opps = list(
+                base_qs.exclude(pk__in=[v.pk for v in opportunities_list]).order_by("mileage_km", "price_eur")[: 3 - len(opportunities_list)]
+            )
+            opportunities_list.extend(extra_opps)
+
+        # Marcas más buscadas con stock real publicado
+        brands_agg = (
+            Brand.objects.filter(is_active=True)
+            .annotate(
+                published_count=Count("listings", filter=Q(listings__status="published")),
+                min_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
+            )
+            .filter(published_count__gt=0)
+            .order_by("-published_count", "name")[:8]
+        )
+        most_searched_brands = [
+            {
+                "slug": b.slug,
+                "name": b.name,
+                "country_origin": b.country_origin,
+                "published_count": int(b.published_count or 0),
+                "min_price_eur": int(b.min_price_eur or 0),
+            }
+            for b in brands_agg
+        ]
+
+        # Deportivos (Coupés, Cabrios, Superbikes o alta potencia)
+        all_candidates = list(base_qs.order_by("-power_cv", "-published_at")[:60])
+        from apps.catalog.calculators import _norm_token
+
+        sports_list = [
+            v
+            for v in all_candidates
+            if _norm_token(str((v.dynamic_attributes or {}).get("carroceria") or "")) in ("coupe", "cabrio")
+            or "sport" in _norm_token(str((v.dynamic_attributes or {}).get("tipo_moto") or ""))
+            or "superbike" in _norm_token(str((v.dynamic_attributes or {}).get("tipo_moto") or ""))
+            or (v.category.slug == "coches" and v.power_cv >= 450)
+            or (v.category.slug == "motos" and v.power_cv >= 180)
+        ][:4]
+
+        # SUV premium
+        suvs_list = sorted(
+            [
+                v
+                for v in all_candidates
+                if _norm_token(str((v.dynamic_attributes or {}).get("carroceria") or "")) == "suv"
+                or "suv" in _norm_token(v.title)
+                or "range rover" in _norm_token(v.model_name)
+                or "cayenne" in _norm_token(v.model_name)
+            ],
+            key=lambda x: (-x.price_eur, -x.power_cv),
+        )[:4]
+
+        # Berlinas ejecutivas
+        sedans_list = sorted(
+            [
+                v
+                for v in all_candidates
+                if _norm_token(str((v.dynamic_attributes or {}).get("carroceria") or "")) in ("berlina", "familiar")
+                or "berlina" in _norm_token(v.title)
+                or "taycan" in _norm_token(v.model_name)
+            ],
+            key=lambda x: (-x.price_eur, -x.power_cv),
+        )[:4]
+
+        # Híbridos y eléctricos
+        hybrid_ev_list = list(
+            base_qs.filter(fuel_type__in=["electrico", "hibrido"]).order_by("-power_cv", "-published_at")[:4]
+        )
+
+        # Selección editorial del director de producto
+        flagship = base_qs.order_by("-price_eur", "-power_cv").first()
+        editorial_selection = None
+        if flagship is not None:
+            editorial_selection = {
+                "vehicle": VehicleListingListSerializer(flagship, context=ser_ctx).data,
+                "curatorial_headline_es": (
+                    f"{flagship.brand.name} {flagship.model_name}: arquitectura de {flagship.power_cv} CV "
+                    f"con procedencia contrastada en {flagship.city}"
+                ),
+                "curatorial_note_es": (
+                    flagship.description[:240].rstrip() + ("…" if len(flagship.description) > 240 else "")
+                ),
+            }
+
+        return Response(
+            {
+                "summary": {
+                    "published_total": published_total,
+                    "dgt_eco_zero_count": dgt_eco_zero_count,
+                    "min_monthly_from_eur": min_monthly_from_eur,
+                    "brands_active_count": len(most_searched_brands),
+                },
+                "featured_vehicles": VehicleListingListSerializer(featured_list, many=True, context=ser_ctx).data,
+                "latest_arrivals": VehicleListingListSerializer(latest_list, many=True, context=ser_ctx).data,
+                "exclusive_opportunities": VehicleListingListSerializer(
+                    opportunities_list, many=True, context=ser_ctx
+                ).data,
+                "most_searched_brands": most_searched_brands,
+                "sports_vehicles": VehicleListingListSerializer(sports_list, many=True, context=ser_ctx).data,
+                "premium_suvs": VehicleListingListSerializer(suvs_list, many=True, context=ser_ctx).data,
+                "executive_sedans": VehicleListingListSerializer(sedans_list, many=True, context=ser_ctx).data,
+                "hybrid_electric_vehicles": VehicleListingListSerializer(
+                    hybrid_ev_list, many=True, context=ser_ctx
+                ).data,
+                "editorial_selection": editorial_selection,
+            }
+        )
 
 
 class PublicCatalogPulseView(APIView):
