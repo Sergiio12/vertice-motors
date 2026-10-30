@@ -356,6 +356,10 @@ def test_admin_complete_platform_customization_colors_shapes_and_deletable_texts
     )
     assert r_home.status_code == 200
 
+    initial_public = APIClient().get("/api/v1/config/public/").json()["sections"]
+    assert initial_public["content_pages"]["announcement_enabled"] is False
+    assert initial_public["content_pages"]["announcement_text"] == ""
+
     r_content = admin_client.patch(
         "/api/v1/admin/config/sections/content_pages/",
         {

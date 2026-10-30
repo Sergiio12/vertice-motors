@@ -528,4 +528,198 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
 
     await expectZeroAxeViolations(container);
   });
+
+  it("elimina el banner verde superior y renderiza Header y Footer simétricos de alta precisión sin colisiones de ruta activa", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me/")) {
+          return new Response(JSON.stringify({ authenticated: false, user: null }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/v1/config/public/")) {
+          return new Response(
+            JSON.stringify({
+              version: 4,
+              isPreview: false,
+              sections: {
+                visual_identity: {
+                  brand_name: "VÉRTICE Motors",
+                  brand_monogram: "VM",
+                  brand_tagline: "Ingeniería automovilística de alta gama",
+                  logo_primary_url: "",
+                  logo_alt_url: "",
+                  favicon_url: "/favicon.svg",
+                  theme_mode: "dark",
+                  allow_user_theme_toggle: false,
+                  bg_primary: "#050706",
+                  bg_surface: "#090D0A",
+                  bg_elevated: "#19231D",
+                  brand_forest: "#103D2B",
+                  brand_accent: "#35C879",
+                  text_on_accent: "#050706",
+                  text_primary: "#EDF3EF",
+                  text_secondary: "#A3ADA6",
+                  border_subtle: "#19231D",
+                  status_success: "#35C879",
+                  status_warning: "#E5B24A",
+                  status_danger: "#E86A6A",
+                  font_display: "Sora",
+                  font_body: "Plus Jakarta Sans",
+                  font_mono: "JetBrains Mono",
+                  radius_profile: "precision",
+                  card_density: "balanced",
+                  ui_labels: { cta_compare: "Comparador" },
+                },
+                homepage: {
+                  hero_title: "Showroom",
+                  hero_subtitle: "",
+                  hero_image_url: "/media/vehicles/porsche-911-gt.jpg",
+                  hero_primary_cta_label: "Catálogo",
+                  hero_primary_cta_href: "/catalogo",
+                  hero_secondary_cta_label: "",
+                  hero_secondary_cta_href: "/mi-cuenta",
+                  show_quick_search: true,
+                  promo_banner_enabled: false,
+                  promo_banner_title: "",
+                  promo_banner_body: "",
+                  promo_banner_cta_label: "",
+                  promo_banner_cta_href: "/catalogo",
+                  sections_order: ["hero"],
+                  sections_visibility: { hero: true, featured_vehicles: false, promo_banner: false },
+                },
+                content_pages: {
+                  // Aunque viniera activado en una configuración heredada, jamás se muestra el banner verde superior
+                  announcement_enabled: true,
+                  announcement_text: "Showroom digital en España · Atención especializada de lunes a sábado de 09:30 a 20:00",
+                  header_links: [
+                    { label: "Catálogo", href: "/catalogo" },
+                    { label: "Coches", href: "/catalogo?category=coches" },
+                    { label: "Motos", href: "/catalogo?category=motos" },
+                    { label: "Sobre VÉRTICE", href: "/p/sobre-nosotros" },
+                  ],
+                  footer_links: [
+                    { label: "Aviso Legal del Operador", href: "/p/aviso-legal-operador" },
+                    { label: "Política de Privacidad", href: "/p/privacidad" },
+                  ],
+                  corporate_info: {
+                    legal_entity_placeholder: "Operador Comercial VÉRTICE Motors",
+                    contact_email: "clientes@verticemotors.es",
+                    contact_phone: "+34 910 608 420",
+                    headquarters_address: "Madrid · Cáceres",
+                    business_hours: "Lunes a Viernes 09:30–20:00",
+                  },
+                },
+                catalog_schema: {
+                  allowed_fuel_types: [{ value: "gasolina", label: "Gasolina" }],
+                  allowed_transmissions: [{ value: "automatico", label: "Automático" }],
+                  commercial_tags: [],
+                  sort_options: [{ value: "-published_at", label: "Más recientes" }],
+                  default_sort: "-published_at",
+                  default_page_size: 12,
+                  show_sold_in_catalog: true,
+                },
+                forms_workflows: {
+                  registration_require_phone: false,
+                  allow_seller_self_registration: true,
+                  listing_min_description_chars: 40,
+                  listing_require_city: true,
+                  listing_require_year: true,
+                  contact_require_phone: false,
+                  contact_max_message_chars: 1200,
+                  contact_topics: ["Información"],
+                },
+                modules_features: {
+                  catalog_public: true,
+                  favorites: true,
+                  vehicle_comparison: true,
+                  user_registration: true,
+                  user_listing_publication: true,
+                  prior_moderation: true,
+                  featured_vehicles: true,
+                },
+                seo: {
+                  site_title_template: "{page} | VÉRTICE",
+                  default_meta_description: "",
+                  og_image_url: "",
+                  allow_public_indexing: true,
+                  enable_vehicle_jsonld: true,
+                  disallow_private_routes_indexing: true,
+                },
+                regional: {
+                  default_locale: "es-ES",
+                  supported_locales: ["es-ES"],
+                  currency_code: "EUR",
+                  currency_symbol: "€",
+                  supported_currencies: ["EUR"],
+                  distance_unit: "km",
+                  power_unit: "CV",
+                  date_format: "DD/MM/YYYY",
+                  timezone_display: "Europe/Madrid",
+                  default_phone_prefix: "+34",
+                  market_country: "ES",
+                },
+                operational_public: {
+                  maintenance_banner_active: false,
+                  maintenance_message: "",
+                  read_only_marketplace: false,
+                  max_photos_per_listing: 10,
+                  max_upload_size_mb: 6,
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/v1/catalog/metadata/")) {
+          return new Response(
+            JSON.stringify({ categories: [], brands: [], models: [], dynamicAttributes: [] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/api/v1/catalog/listings/")) {
+          return new Response(
+            JSON.stringify({ count: 1, next: null, previous: null, results: [CAR_A] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    const { container } = renderApp("/catalogo?category=coches");
+
+    expect(await screen.findByRole("heading", { name: /Catálogo de vehículos/i })).toBeInTheDocument();
+
+    // 1. El banner verde "Showroom digital en España..." ha desaparecido por completo
+    expect(screen.queryByText(/Showroom digital en España/i)).toBeNull();
+
+    // 2. Header simétrico con dock central y estado activo exclusivo para la ruta con query exacta
+    const header = container.querySelector("header.vm-luxury-header");
+    expect(header).not.toBeNull();
+    expect(header?.querySelector(".vm-nav-dock")).not.toBeNull();
+    const cochesLink = header?.querySelector('a[href="/catalogo?category=coches"]');
+    const catalogoLink = header?.querySelector('a[href="/catalogo"]');
+    const motosLink = header?.querySelector('a[href="/catalogo?category=motos"]');
+    expect(cochesLink).toHaveAttribute("aria-current", "page");
+    expect(catalogoLink).not.toHaveAttribute("aria-current");
+    expect(motosLink).not.toHaveAttribute("aria-current");
+
+    // 3. Footer monumental simétrico con corona, tríptico de 3 bahías y botón funcional Volver arriba
+    const footer = container.querySelector("footer.vm-luxury-footer");
+    expect(footer).not.toBeNull();
+    expect(footer?.querySelector(".vm-footer-crown")).not.toBeNull();
+    expect(footer?.querySelectorAll(".vm-footer-bay").length).toBe(3);
+    expect(footer?.querySelector('a[href="tel:+34910608420"]')).not.toBeNull();
+    expect(footer?.querySelector('a[href="mailto:clientes@verticemotors.es"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Volver arriba/i })).toBeInTheDocument();
+
+    await expectZeroAxeViolations(container);
+  });
 });

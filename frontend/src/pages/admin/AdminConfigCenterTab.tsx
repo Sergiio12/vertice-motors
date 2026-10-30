@@ -317,6 +317,9 @@ export const AdminConfigCenterTab: React.FC = () => {
   const sectionTitlesByKey = Object.fromEntries(hub.sectionsMeta.map((s) => [s.key, s.title]));
 
   const renderFieldInput = (key: string, value: unknown) => {
+    if (key === "announcement_enabled" || key === "announcement_text") {
+      return null;
+    }
     const labelText = humanizeAdminKey(key);
 
     if (typeof value === "boolean") {

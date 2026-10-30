@@ -6,7 +6,7 @@
 export const ADMIN_SECTION_DESCRIPTIONS_ES: Record<string, string> = {
   visual_identity: "Colores de marca, tipografías de lectura, logotipo y estilo visual de la tienda.",
   homepage: "Mensajes de bienvenida, botones principales y bloques visibles en la portada.",
-  content_pages: "Franja superior informativa, menús de navegación y datos de atención al cliente.",
+  content_pages: "Menús de navegación, pie de página y datos de atención al cliente.",
   catalog_schema: "Opciones de combustible, cambio, etiquetas comerciales y orden del escaparate.",
   catalog_vehicles: "Opciones de combustible, cambio, cupos de anuncios y orden del escaparate.",
   forms_workflows: "Requisitos al registrarse, publicar un vehículo o contactar con un vendedor.",

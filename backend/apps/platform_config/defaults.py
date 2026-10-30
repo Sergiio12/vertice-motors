@@ -185,8 +185,8 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         },
     },
     "content_pages": {
-        "announcement_enabled": True,
-        "announcement_text": "Showroom digital en España · Atención especializada de lunes a sábado de 09:30 a 20:00",
+        "announcement_enabled": False,
+        "announcement_text": "",
         "header_links": [
             {"label": "Catálogo", "href": "/catalogo", "external": False},
             {"label": "Coches", "href": "/catalogo?category=coches", "external": False},

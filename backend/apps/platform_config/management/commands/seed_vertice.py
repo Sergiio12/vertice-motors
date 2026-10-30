@@ -86,10 +86,16 @@ class Command(BaseCommand):
                         if fk not in payload[sec_key]:
                             payload[sec_key][fk] = fv
                             state_dirty = True
-            # Limpiar cualquier rastro heredado de Concesionarios o Certificaciones en configuraciones previas
+            # Limpiar cualquier rastro heredado de Concesionarios, Certificaciones o el antiguo banner superior en configuraciones previas
             for payload in (cfg_state.published_config, cfg_state.draft_config):
                 cp = payload.get("content_pages", {})
                 if isinstance(cp, dict):
+                    if cp.get("announcement_enabled") or "showroom digital en españa" in str(
+                        cp.get("announcement_text", "")
+                    ).lower():
+                        cp["announcement_enabled"] = False
+                        cp["announcement_text"] = ""
+                        state_dirty = True
                     h_links = cp.get("header_links", [])
                     if isinstance(h_links, list):
                         filtered_h = [

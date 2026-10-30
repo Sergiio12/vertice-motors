@@ -74,8 +74,8 @@ const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
       },
     },
     content_pages: {
-      announcement_enabled: true,
-      announcement_text: "Showroom digital en España · Atención especializada de lunes a sábado",
+      announcement_enabled: false,
+      announcement_text: "",
       header_links: [
         { label: "Catálogo", href: "/catalogo" },
         { label: "Coches", href: "/catalogo?category=coches" },
