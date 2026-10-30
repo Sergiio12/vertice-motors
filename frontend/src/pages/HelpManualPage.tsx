@@ -149,11 +149,11 @@ const MANUAL_TOPICS: ManualTopic[] = [
     id: "administracion-sin-codigo",
     category: "gestion",
     categoryLabel: "Administración",
-    title: "Control total de Administrador y cinta informativa superior",
+    title: "Control total de Administrador y barra superior funcional",
     summary:
-      "El rol Administrador dispone de acceso completo a toda la plataforma, personalización del 100 % de colores, formas y textos, y una cinta superior negra estrictamente informativa.",
+      "El rol Administrador dispone de acceso completo a toda la plataforma, personalización del 100 % de colores, formas y textos, y una barra superior negra con resumen funcional a la izquierda y acceso a Administración a la derecha.",
     steps: [
-      "Al iniciar sesión como Administrador con doble factor MFA, aparece en la franja superior una cinta negra informativa tipo XenForo con indicadores técnicos y funcionales en tiempo real (sin botones ni enlaces).",
+      "Al iniciar sesión como Administrador con doble factor MFA, aparece arriba una barra negra con indicadores exclusivamente funcionales desplazados a la izquierda y el botón «Administración» en el extremo derecho.",
       "Desde «Administración» o desde cualquier ficha de vehículo puedes editar cualquier elemento, moverlo a borrador, aprobar solicitudes o eliminarlo definitivamente.",
       "En la sección de cuentas puedes gestionar todos los usuarios, alternar el rol (Usuario / Administrador), sancionar o suspender cuentas con motivo registrado, reactivarlas o eliminarlas.",
       "En «Personalización» puedes configurar el 100 % de colores, formas visuales (bordes, botones, densidad) y modificar o vaciar/ocultar cualquier texto de la plataforma.",

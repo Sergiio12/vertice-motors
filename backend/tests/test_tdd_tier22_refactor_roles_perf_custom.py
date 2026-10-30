@@ -215,18 +215,18 @@ def test_admin_full_crud_sanctions_and_xenforo_status_ribbon(seeded_db):
     user_client = login_api_client(regular_user, "SafePassword!2026#Usr")
     admin_client = login_api_client(admin, "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
 
-    # Cinta superior tipo XenForo: exclusiva para administrador, con datos técnicos y funcionales
+    # Cinta superior tipo XenForo: exclusiva para administrador, estrictamente funcional (cero detalles técnicos)
     assert APIClient().get("/api/v1/admin/status-ribbon/").status_code in (401, 403)
     assert user_client.get("/api/v1/admin/status-ribbon/").status_code == 403
 
     ribbon_resp = admin_client.get("/api/v1/admin/status-ribbon/")
     assert ribbon_resp.status_code == 200
     ribbon = ribbon_resp.json()
-    assert "technical" in ribbon and "functional" in ribbon
-    assert "django_version" in ribbon["technical"]
-    assert "db_latency_ms" in ribbon["technical"]
-    assert "crypto_channel" in ribbon["technical"]
-    assert "audit_chain_valid" in ribbon["technical"]
+    assert "functional" in ribbon
+    assert "technical" not in ribbon
+    raw_ribbon = str(ribbon).lower()
+    for forbidden_tech in ("django", "drf", "sqlite", "postgres", "ecdh", "aes-256", "sha-256", "db_latency"):
+        assert forbidden_tech not in raw_ribbon
     assert "published_listings" in ribbon["functional"]
     assert "draft_listings" in ribbon["functional"]
     assert "pending_requests" in ribbon["functional"]

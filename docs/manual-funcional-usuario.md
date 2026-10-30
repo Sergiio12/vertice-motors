@@ -34,7 +34,7 @@ La plataforma mantiene **exclusivamente dos roles de cuenta**:
    - Puede **enviar solicitudes al administrador para publicar coches o motocicletas**, las cuales quedan en estado **«Pendiente de aprobación»** hasta ser revisadas y aprobadas por un administrador antes de su publicación.
 2. **Administrador (`admin`):**
    - Dispone de **acceso total a toda la plataforma** tras verificar su segundo factor MFA.
-   - Visualiza en la parte superior de la página una **cinta negra informativa inspirada en XenForo** con información técnica y funcional en tiempo real sobre el estado y funcionamiento de la aplicación (**estrictamente informativa**, sin botones, enlaces ni accesos rápidos).
+   - Visualiza en la parte superior de la página una **barra negra inspirada en XenForo** con información **exclusivamente funcional** desplazada a la izquierda (sin detalles técnicos) y el botón **«Administración»** situado en el extremo derecho.
    - Puede **ver vehículos en borrador (`draft`), editar cualquier elemento, eliminar cualquier elemento, aprobar o rechazar solicitudes de publicación, sancionar o suspender usuarios y gestionar sus cuentas**, además de personalizar el **100 % de la aplicación**.
 
 ---
@@ -49,7 +49,7 @@ La cabecera superior se ha depurado para evitar botones duplicados y enlaces red
 - **Zona de cuenta:**
   - Sin sesión iniciada: **«Acceder»** y **«Solicitar publicación»**.
   - Con sesión de **Usuario**: acceso directo a su perfil (**«Mi cuenta»**) y botón de cierre de sesión.
-  - Con sesión de **Administrador**: acceso a **«Administración»**, perfil y cierre de sesión.
+  - Con sesión de **Administrador**: en la cabecera principal aparecen su perfil y cierre de sesión, mientras que el botón **«Administración»** se ubica en el extremo derecho de la barra superior negra exclusiva del administrador.
 
 ---
 
@@ -105,7 +105,7 @@ En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cuatro apartados 
 
 Al iniciar sesión con el rol **Administrador** (`admin`) y superar la verificación MFA:
 
-- **Cinta superior negra tipo XenForo:** visible en la franja superior de todas las páginas únicamente para el administrador. Muestra métricas técnicas y funcionales en tiempo real (*estado operativo, publicados, borradores, solicitudes pendientes, usuarios activos, versión de Django/DRF, latencia de base de datos, estado del canal cifrado ECDH/AES-GCM, integridad de cadena SHA-256 y versión activa de configuración*), sin ningún botón ni enlace.
+- **Barra superior negra tipo XenForo:** visible en la franja superior de todas las páginas únicamente para el administrador. Muestra en el lado izquierdo métricas exclusivamente funcionales (*estado operativo, vehículos publicados y en borrador, solicitudes pendientes y usuarios activos/sancionados*, sin detalles técnicos) y sitúa a la derecha del todo el botón **«Administración»**.
 - **Gestión integral de inventario:** crear vehículos directamente como publicados o en borrador (`draft`), editar cualquier campo de cualquier vehículo, aprobar solicitudes pendientes de usuarios, rechazarlas con motivo, pasar anuncios a borrador o eliminarlos definitivamente.
 - **Gestión y sanción de cuentas de usuarios:** cambiar el rol entre `Usuario` y `Administrador`, **sancionar o suspender cuentas** registrando el motivo de sanción (revocando al instante todas sus sesiones activas), reactivar cuentas suspendidas o eliminarlas.
 

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { LogOut, Menu, Scale, Shield, SunMoon, User, X } from "lucide-react";
+import { LogOut, Menu, Scale, SunMoon, User, X } from "lucide-react";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
@@ -24,8 +24,6 @@ export const Header: React.FC = () => {
   const contentPages = config.sections.content_pages;
   const op = config.sections.operational_public;
 
-  const isAdmin = Boolean(user && user.role_slug === "admin");
-
   // Eliminamos cualquier acceso directo a Favoritos o enlaces duplicados hacia la misma ruta
   const seenHrefs = new Set<string>();
   const navLinks = (contentPages.header_links ?? []).filter((item) => {
@@ -41,7 +39,6 @@ export const Header: React.FC = () => {
   const compareLabel = uiLabel("cta_compare", "Comparador");
   const accessLabel = uiLabel("nav_access", "Acceder");
   const accountLabel = uiLabel("nav_account", "Mi cuenta");
-  const adminLabel = uiLabel("nav_admin", "Administración");
   const publishLabel = uiLabel("cta_publish", "Solicitar publicación");
 
   const handleLogout = async () => {
@@ -243,13 +240,6 @@ export const Header: React.FC = () => {
 
           {user ? (
             <>
-              {isAdmin && adminLabel && (
-                <Link to="/panel-admin" className="vm-btn vm-btn-secondary">
-                  <Shield size={16} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
-                  <span>{adminLabel}</span>
-                </Link>
-              )}
-
               {accountLabel && (
                 <Link to="/mi-cuenta" className="vm-btn vm-btn-secondary">
                   <User size={16} aria-hidden="true" />
@@ -343,15 +333,6 @@ export const Header: React.FC = () => {
             >
               {user ? (
                 <>
-                  {isAdmin && adminLabel && (
-                    <Link
-                      to="/panel-admin"
-                      onClick={() => setMobileOpen(false)}
-                      className="vm-btn vm-btn-secondary"
-                    >
-                      {adminLabel}
-                    </Link>
-                  )}
                   <Link
                     to="/mi-cuenta"
                     onClick={() => setMobileOpen(false)}

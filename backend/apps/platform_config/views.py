@@ -376,29 +376,15 @@ class AdminConfigDiffView(APIView):
 
 
 class AdminStatusRibbonView(APIView):
-    """Telemetría técnica y funcional exclusivamente informativa para la cinta superior de administración."""
+    """Información estrictamente funcional para la barra superior negra exclusiva del rol Administrador."""
 
     permission_classes = [make_permission_class("config.view_admin")]
 
     def get(self, request):
-        import platform
-        import time
-
-        import django
-        import rest_framework
-        from django.core.cache import cache
-        from django.db import connection
         from django.db.models import Count
 
-        from apps.accounts.models import User, UserSession
-        from apps.audit.services import verify_audit_chain_integrity
+        from apps.accounts.models import User
         from apps.catalog.models import ListingAbuseReport, VehicleListing
-
-        t0 = time.perf_counter()
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
-        db_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         state = get_or_bootstrap_state()
         published_cfg = deep_merge_with_defaults(state.published_config)
@@ -410,17 +396,7 @@ class AdminStatusRibbonView(APIView):
         user_status_map = dict(
             User.objects.values_list("account_status").annotate(total=Count("id"))
         )
-        active_sessions = UserSession.objects.filter(
-            is_revoked=False,
-            expires_at__gt=django.utils.timezone.now(),
-        ).count()
         open_reports = ListingAbuseReport.objects.filter(status="open").count()
-
-        # Cachear verificación pesada de cadena SHA-256 durante 30s para mantener respuesta instantánea (<5ms)
-        audit_summary = cache.get("vertice:admin_ribbon_audit:v1")
-        if not isinstance(audit_summary, dict):
-            audit_summary = verify_audit_chain_integrity()
-            cache.set("vertice:admin_ribbon_audit:v1", audit_summary, timeout=30)
 
         read_only = bool(ops_cfg.get("read_only_marketplace", False))
         maintenance = bool(ops_cfg.get("maintenance_banner_active", False))
@@ -431,22 +407,8 @@ class AdminStatusRibbonView(APIView):
         else:
             platform_mode = "Operativa"
 
-        db_vendor = connection.vendor.upper()
         return Response(
             {
-                "technical": {
-                    "django_version": django.get_version(),
-                    "drf_version": getattr(rest_framework, "__version__", "3.x"),
-                    "python_version": platform.python_version(),
-                    "db_engine": db_vendor,
-                    "db_latency_ms": db_latency_ms,
-                    "cache_status": "Activa (RAM)",
-                    "crypto_channel": "ECDH P-256 · AES-256-GCM",
-                    "audit_chain_valid": bool(audit_summary.get("valid", True)),
-                    "audit_events_count": int(audit_summary.get("checked_count", 0)),
-                    "config_version": state.published_version,
-                    "has_unpublished_draft": state.has_unpublished_changes,
-                },
                 "functional": {
                     "platform_mode": platform_mode,
                     "read_only": read_only,
@@ -456,8 +418,8 @@ class AdminStatusRibbonView(APIView):
                     "pending_requests": int(status_map.get("pending_moderation", 0)),
                     "active_users": int(user_status_map.get("active", 0)),
                     "sanctioned_users": int(user_status_map.get("suspended", 0)),
-                    "active_sessions": active_sessions,
                     "open_reports": open_reports,
+                    "has_unpublished_draft": state.has_unpublished_changes,
                 },
             }
         )

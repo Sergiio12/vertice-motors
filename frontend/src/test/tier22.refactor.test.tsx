@@ -119,19 +119,6 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
         if (url.includes("/api/v1/admin/status-ribbon/")) {
           return new Response(
             JSON.stringify({
-              technical: {
-                django_version: "5.2.18",
-                drf_version: "3.16.0",
-                python_version: "3.11.2",
-                db_engine: "SQLITE",
-                db_latency_ms: 0.42,
-                cache_status: "Activa (RAM)",
-                crypto_channel: "ECDH P-256 · AES-256-GCM",
-                audit_chain_valid: true,
-                audit_events_count: 28,
-                config_version: 4,
-                has_unpublished_draft: false,
-              },
               functional: {
                 platform_mode: "Operativa",
                 read_only: false,
@@ -141,7 +128,6 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
                 pending_requests: 3,
                 active_users: 19,
                 sanctioned_users: 1,
-                active_sessions: 4,
                 open_reports: 0,
               },
             }),
@@ -308,17 +294,28 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
 
     const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon");
     expect(ribbon).toBeInTheDocument();
-    expect(ribbon.textContent).toContain("Django 5.2.18");
-    expect(ribbon.textContent).toContain("AES-256-GCM");
+    await waitFor(() => {
+      expect(ribbon.textContent).toContain("12 publicados");
+    });
     expect(ribbon.textContent).toContain("Operativa");
-    expect(ribbon.textContent).toContain("12 publicados");
     expect(ribbon.textContent).toContain("3 pendientes");
-    // Prohibido incluir botones, accesos rápidos o enlaces dentro de la cinta superior
-    expect(ribbon.querySelectorAll("a, button").length).toBe(0);
+    expect(ribbon.textContent).toContain("19 activos");
 
-    // Navbar sin acceso directo a Favoritos
+    // Cero detalles técnicos en el header negro
+    for (const techWord of ["Django", "DRF", "SQLITE", "ECDH", "AES-256", "SHA-256", "Config v"]) {
+      expect(ribbon.textContent).not.toContain(techWord);
+    }
+
+    // Información funcional desplazada a la izquierda (sin contenedor centrado) y botón de Administrador a la derecha del todo
+    expect(ribbon.classList.contains("vm-container")).toBe(false);
+    const adminRibbonLink = within(ribbon).getByRole("link", { name: /Administración/i });
+    expect(adminRibbonLink).toHaveAttribute("href", "/panel-admin");
+    expect((adminRibbonLink as HTMLElement).style.marginLeft).toBe("auto");
+
+    // Navbar principal sin botón duplicado de Administración ni acceso directo a Favoritos
     const headerEl = container.querySelector("header")!;
     expect(within(headerEl).queryByText(/Favoritos/i)).toBeNull();
+    expect(within(headerEl).queryByRole("link", { name: /Administración/i })).toBeNull();
 
     // Formas personalizadas aplicadas al documento
     expect(document.documentElement.getAttribute("data-radius")).toBe("pill");
