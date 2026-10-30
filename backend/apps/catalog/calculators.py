@@ -114,9 +114,19 @@ def calculate_vehicle_quote(
     net_effective = max(1.0, float(principal_eur - opening_fee_eur))
     tae_pct = _solve_exact_annual_tae(net_effective, float(monthly_installment_eur), clean_months) if principal_eur > 0 else 0.0
 
+    terms_months = [m for m in (24, 36, 48, 60, 72, 84, 96, 108, 120) if m <= max_months]
+    terms_labeled = [
+        {
+            "months": m,
+            "label_es": f"{m} meses ({m // 12} {'año' if m == 12 else 'años'})",
+        }
+        for m in terms_months
+    ]
+
     return {
         "regions_available": list(rates_map.keys()),
-        "terms_available_months": [m for m in (24, 36, 48, 60, 72, 84, 96, 108, 120) if m <= max_months],
+        "terms_available_months": terms_months,
+        "terms_labeled": terms_labeled,
         "transfer": {
             "price_eur": int(price_eur),
             "region": clean_region,

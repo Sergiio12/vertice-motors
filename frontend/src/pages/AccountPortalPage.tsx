@@ -99,7 +99,7 @@ const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
 
 export const AccountPortalPage: React.FC = () => {
   const { user, loading, logout, refreshSession, hasPerm } = useAuth();
-  const { config, metadata, formatPrice, isFeatureEnabled } = usePlatform();
+  const { config, metadata, formatPrice, formatMileage, isFeatureEnabled } = usePlatform();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -121,6 +121,15 @@ export const AccountPortalPage: React.FC = () => {
   const [priceSimInputs, setPriceSimInputs] = useState<Record<string, number>>({});
   const [priceSimResults, setPriceSimResults] = useState<Record<string, SellerPriceImpactSimulation>>({});
   const [loadingPriceSimId, setLoadingPriceSimId] = useState<string | null>(null);
+  const [editingListingId, setEditingListingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    title: string;
+    price_eur: number;
+    mileage_km: number;
+    city: string;
+    description: string;
+  }>({ title: "", price_eur: 0, mileage_km: 0, city: "", description: "" });
+  const [savingEdit, setSavingEdit] = useState(false);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [mySentInquiries, setMySentInquiries] = useState<InquiryItem[]>([]);
   const [myBookedAppointments, setMyBookedAppointments] = useState<AppointmentItem[]>([]);
@@ -1090,7 +1099,7 @@ export const AccountPortalPage: React.FC = () => {
                         {formatPrice(item.price_eur)}
                       </span>
                       <span className="vm-mono" style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
-                        {item.year} · {item.city}
+                        {item.year} · {formatMileage(item.mileage_km)} · {item.city}
                       </span>
                     </div>
                     <h3 style={{ margin: 0, fontSize: "1.08rem" }}>{item.title}</h3>
@@ -1103,70 +1112,104 @@ export const AccountPortalPage: React.FC = () => {
                 </div>
 
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                  <button
-                    type="button"
-                    disabled={loadingQualityId === item.public_id}
-                    onClick={async () => {
-                      if (qualityScores[item.public_id]) {
-                        setQualityScores((prev) => {
-                          const next = { ...prev };
-                          delete next[item.public_id];
-                          return next;
-                        });
-                        return;
-                      }
-                      setLoadingQualityId(item.public_id);
-                      try {
-                        const score = await apiRequest<SellerListingQualityScore>(
-                          `/api/v1/seller/listings/${item.public_id}/quality-score/`
-                        );
-                        if (score && typeof score.score_pct === "number") {
-                          setQualityScores((prev) => ({ ...prev, [item.public_id]: score }));
-                        }
-                      } catch (err) {
-                        setFeedback({
-                          ok: false,
-                          text:
-                            err instanceof ApiRequestError
-                              ? err.message
-                              : "No se pudo analizar la calidad comercial del anuncio.",
-                        });
-                      } finally {
-                        setLoadingQualityId(null);
-                      }
-                    }}
-                    className="vm-btn vm-btn-secondary vm-btn-sm"
-                  >
-                    {qualityScores[item.public_id] ? "Ocultar análisis" : "Analizar calidad comercial"}
-                  </button>
+                  {item.status === "published" && (
+                    <Link
+                      to={`/vehiculo/${item.slug}`}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                    >
+                      Ver anuncio
+                    </Link>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const currentlyOpen = Boolean(openPriceSimIds[item.public_id]);
-                      setOpenPriceSimIds((prev) => ({ ...prev, [item.public_id]: !currentlyOpen }));
-                      if (!currentlyOpen && priceSimInputs[item.public_id] === undefined) {
-                        setPriceSimInputs((prev) => ({ ...prev, [item.public_id]: item.price_eur }));
-                      }
-                    }}
-                    className="vm-btn vm-btn-secondary vm-btn-sm"
-                  >
-                    {openPriceSimIds[item.public_id] ? "Cerrar simulador de precio" : "Simular cambio de precio"}
-                  </button>
+                  {item.status !== "sold" && item.status !== "withdrawn" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingListingId === item.public_id) {
+                            setEditingListingId(null);
+                            return;
+                          }
+                          setEditingListingId(item.public_id);
+                          setEditDraft({
+                            title: item.title,
+                            price_eur: item.price_eur,
+                            mileage_km: item.mileage_km,
+                            city: item.city,
+                            description: item.description ?? "",
+                          });
+                        }}
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                      >
+                        {editingListingId === item.public_id ? "Cerrar edición" : "Modificar datos"}
+                      </button>
 
-                  <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
-                    <Upload size={15} aria-hidden="true" />
-                    <span>Subir foto</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      style={{ display: "none" }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void handleUploadImage(item.public_id, file);
-                      }}
-                    />
-                  </label>
+                      <button
+                        type="button"
+                        disabled={loadingQualityId === item.public_id}
+                        onClick={async () => {
+                          if (qualityScores[item.public_id]) {
+                            setQualityScores((prev) => {
+                              const next = { ...prev };
+                              delete next[item.public_id];
+                              return next;
+                            });
+                            return;
+                          }
+                          setLoadingQualityId(item.public_id);
+                          try {
+                            const score = await apiRequest<SellerListingQualityScore>(
+                              `/api/v1/seller/listings/${item.public_id}/quality-score/`
+                            );
+                            if (score && typeof score.score_pct === "number") {
+                              setQualityScores((prev) => ({ ...prev, [item.public_id]: score }));
+                            }
+                          } catch (err) {
+                            setFeedback({
+                              ok: false,
+                              text:
+                                err instanceof ApiRequestError
+                                  ? err.message
+                                  : "No se pudo analizar la calidad comercial del anuncio.",
+                            });
+                          } finally {
+                            setLoadingQualityId(null);
+                          }
+                        }}
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                      >
+                        {qualityScores[item.public_id] ? "Ocultar análisis" : "Analizar calidad comercial"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const currentlyOpen = Boolean(openPriceSimIds[item.public_id]);
+                          setOpenPriceSimIds((prev) => ({ ...prev, [item.public_id]: !currentlyOpen }));
+                          if (!currentlyOpen && priceSimInputs[item.public_id] === undefined) {
+                            setPriceSimInputs((prev) => ({ ...prev, [item.public_id]: item.price_eur }));
+                          }
+                        }}
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                      >
+                        {openPriceSimIds[item.public_id] ? "Cerrar simulador de precio" : "Simular cambio de precio"}
+                      </button>
+
+                      <label className="vm-btn vm-btn-secondary vm-btn-sm" style={{ cursor: "pointer" }}>
+                        <Upload size={15} aria-hidden="true" />
+                        <span>Subir foto</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          style={{ display: "none" }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) void handleUploadImage(item.public_id, file);
+                          }}
+                        />
+                      </label>
+                    </>
+                  )}
 
                   {(item.allowed_actions
                     ? item.allowed_actions.includes("submit") || item.allowed_actions.includes("resume")
@@ -1441,6 +1484,146 @@ export const AccountPortalPage: React.FC = () => {
                         </div>
                       )}
                     </div>
+                  )}
+
+                  {editingListingId === item.public_id && (
+                    <form
+                      onSubmit={async (ev) => {
+                        ev.preventDefault();
+                        setSavingEdit(true);
+                        try {
+                          const patchBody: Record<string, unknown> = {
+                            title: editDraft.title,
+                            price_eur: editDraft.price_eur,
+                            mileage_km: editDraft.mileage_km,
+                            city: editDraft.city,
+                          };
+                          if (editDraft.description.trim()) {
+                            patchBody.description = editDraft.description.trim();
+                          }
+                          await apiRequest(`/api/v1/seller/listings/${item.public_id}/`, {
+                            method: "PATCH",
+                            body: patchBody,
+                          });
+                          setEditingListingId(null);
+                          await loadAllPortalData();
+                          setFeedback({
+                            ok: true,
+                            text: `Anuncio «${editDraft.title}» actualizado correctamente.`,
+                          });
+                        } catch (err) {
+                          setFeedback({
+                            ok: false,
+                            text:
+                              err instanceof ApiRequestError
+                                ? err.message
+                                : "No se pudieron guardar los cambios del anuncio.",
+                          });
+                        } finally {
+                          setSavingEdit(false);
+                        }
+                      }}
+                      style={{
+                        flexBasis: "100%",
+                        borderTop: "1px solid var(--vm-border-subtle)",
+                        paddingTop: "14px",
+                        display: "grid",
+                        gap: "12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                          gap: "12px",
+                        }}
+                      >
+                        <div className="vm-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`edit-title-${item.public_id}`} className="vm-label">
+                            Titular comercial
+                          </label>
+                          <input
+                            id={`edit-title-${item.public_id}`}
+                            type="text"
+                            required
+                            className="vm-input"
+                            value={editDraft.title}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                          />
+                        </div>
+
+                        <div className="vm-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`edit-price-${item.public_id}`} className="vm-label">
+                            Precio de venta (€)
+                          </label>
+                          <input
+                            id={`edit-price-${item.public_id}`}
+                            type="number"
+                            min={500}
+                            required
+                            className="vm-input vm-mono"
+                            value={editDraft.price_eur}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, price_eur: Number(e.target.value) }))}
+                          />
+                        </div>
+
+                        <div className="vm-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`edit-km-${item.public_id}`} className="vm-label">
+                            Kilómetros actuales
+                          </label>
+                          <input
+                            id={`edit-km-${item.public_id}`}
+                            type="number"
+                            min={0}
+                            required
+                            className="vm-input vm-mono"
+                            value={editDraft.mileage_km}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, mileage_km: Number(e.target.value) }))}
+                          />
+                        </div>
+
+                        <div className="vm-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`edit-city-${item.public_id}`} className="vm-label">
+                            Ciudad del vehículo
+                          </label>
+                          <input
+                            id={`edit-city-${item.public_id}`}
+                            type="text"
+                            required
+                            className="vm-input"
+                            value={editDraft.city}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, city: e.target.value }))}
+                          />
+                        </div>
+                      </div>
+
+                      {editDraft.description && (
+                        <div className="vm-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`edit-desc-${item.public_id}`} className="vm-label">
+                            Descripción del vehículo
+                          </label>
+                          <textarea
+                            id={`edit-desc-${item.public_id}`}
+                            className="vm-textarea"
+                            value={editDraft.description}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, description: e.target.value }))}
+                          />
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        <button type="submit" disabled={savingEdit} className="vm-btn vm-btn-primary vm-btn-sm">
+                          Guardar actualización
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingListingId(null)}
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </form>
                   )}
                 </div>
               ))}
@@ -1897,9 +2080,9 @@ export const AccountPortalPage: React.FC = () => {
 
             {(user.requires_mfa || user.mfa_enabled) && (
               <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
-                <h2 style={{ margin: 0 }}>Códigos MFA de respaldo de un solo uso</h2>
+                <h2 style={{ margin: 0 }}>Códigos de emergencia de un solo uso</h2>
                 <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", margin: 0 }}>
-                  Genere 8 códigos de emergencia cifrados con Argon2id en servidor para acceder si pierde su dispositivo autenticador.
+                  Genera 8 códigos de emergencia de un solo uso para recuperar el acceso a tu cuenta si cambias o pierdes tu teléfono móvil.
                 </p>
                 <div>
                   <button
@@ -1990,20 +2173,42 @@ export const AccountPortalPage: React.FC = () => {
                 </button>
               </div>
               {gdprJsonPreview && (
-                <pre
-                  className="vm-mono"
-                  style={{
-                    maxHeight: "220px",
-                    overflow: "auto",
-                    padding: "12px",
-                    borderRadius: "var(--vm-radius-md)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    fontSize: "0.8rem",
-                    margin: 0,
-                  }}
-                >
-                  {gdprJsonPreview}
-                </pre>
+                <div style={{ display: "grid", gap: "10px" }}>
+                  <div>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-primary vm-btn-sm"
+                      onClick={() => {
+                        const blob = new Blob([gdprJsonPreview], { type: "application/json;charset=utf-8" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "mis_datos_vertice_motors.json";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>Descargar copia en mi dispositivo</span>
+                    </button>
+                  </div>
+                  <pre
+                    className="vm-mono"
+                    style={{
+                      maxHeight: "220px",
+                      overflow: "auto",
+                      padding: "12px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      fontSize: "0.8rem",
+                      margin: 0,
+                    }}
+                  >
+                    {gdprJsonPreview}
+                  </pre>
+                </div>
               )}
             </section>
 

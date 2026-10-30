@@ -47,7 +47,8 @@ Prefijo base: `/api/v1/` · Formato: `application/json` (salvo subida binaria `m
 | `POST /api/v1/catalog/listings/<slug>/contact/` | Envía consulta al vendedor sobre un vehículo publicado (soporta `X-Idempotency-Key` y límite de tasa `contact_seller`). |
 | `POST /api/v1/catalog/listings/<slug>/appointments/` | Solicita cita previa, prueba dinámica o videollamada con bloqueo anti-solapamiento horario (`409 Conflict`) y soporte `X-Idempotency-Key`. |
 | `POST /api/v1/catalog/listings/<slug>/report/` | Registra reporte antifraude ciudadano con protección anti-duplicados y cuarentena preventiva automática según umbral configurado. |
-| `GET /api/v1/cms/pages/<slug>/` | Contenido de página pública del operador (`sobre-nosotros`, `garantia-y-certificacion`, `aviso-legal-operador`, `privacidad`). |
+| `GET /api/v1/catalog/dealers/` · `GET /api/v1/catalog/dealers/<slug>/` | Red de concesionarios con resumen global (`summary`), portada, marcas e insignias de atención, y exposición individual con filtrado y ordenación 100 % en servidor (`?q=`, `?category=`, `?ordering=`). |
+| `GET /api/v1/cms/pages/<slug>/` | Contenido de página pública del operador (`sobre-nosotros`, `garantia-y-certificacion`, `aviso-legal-operador`, `privacidad`) con bloques semánticos estructurados en servidor (`content_blocks`, `reading_time_label_es`). |
 | `GET /api/v1/cms/faqs/` | Listado ordenado de preguntas frecuentes visibles. |
 | `GET /robots.txt` · `GET /sitemap.xml` | Reglas de rastreo y mapa XML sincronizados con la configuración SEO publicada (excluyendo siempre rutas de cuenta, administración y avisos internos). |
 

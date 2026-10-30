@@ -174,7 +174,10 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({ vehicle, onToggleFavor
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
               <MapPin size={14} aria-hidden="true" />
-              {vehicle.city}, {vehicle.province}
+              {vehicle.location_label_es ??
+                (vehicle.city && vehicle.province && vehicle.city.toLowerCase() !== vehicle.province.toLowerCase()
+                  ? `${vehicle.city} (${vehicle.province})`
+                  : vehicle.city || vehicle.province)}
             </span>
             {vehicle.commercial_tags[0] && (
               <span style={{ fontSize: "0.75rem", color: "var(--vm-text-muted)" }}>

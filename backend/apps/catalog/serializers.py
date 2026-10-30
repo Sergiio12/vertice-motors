@@ -187,6 +187,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
     environmental_badge = serializers.SerializerMethodField()
     monthly_from_eur = serializers.SerializerMethodField()
     price_indicator = serializers.SerializerMethodField()
+    location_label_es = serializers.SerializerMethodField()
 
     class Meta:
         model = VehicleListing
@@ -209,6 +210,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             "transmission",
             "province",
             "city",
+            "location_label_es",
             "commercial_tags",
             "dynamic_attributes",
             "environmental_badge",
@@ -253,6 +255,13 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
             regional_cfg = get_published_section("regional")
             self.context["_regional_cfg"] = regional_cfg
         return compute_quick_monthly_from_eur(obj.price_eur, regional_cfg)
+
+    def get_location_label_es(self, obj: VehicleListing) -> str:
+        city = (obj.city or "").strip()
+        prov = (obj.province or "").strip()
+        if city and prov and city.lower() != prov.lower():
+            return f"{city} ({prov})"
+        return city or prov or "España"
 
     def get_price_indicator(self, obj: VehicleListing) -> dict[str, Any]:
         from apps.catalog.calculators import compute_market_price_indicator
@@ -429,6 +438,7 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
 class PublicDealerProfileSerializer(serializers.Serializer):
     dealer_slug = serializers.CharField()
     company_name = serializers.SerializerMethodField()
+    initials = serializers.SerializerMethodField()
     city = serializers.CharField()
     dealer_verified = serializers.BooleanField()
     trust_badge_label = serializers.SerializerMethodField()
@@ -439,10 +449,20 @@ class PublicDealerProfileSerializer(serializers.Serializer):
     max_price_eur = serializers.SerializerMethodField()
     min_monthly_from_eur = serializers.SerializerMethodField()
     response_rate_pct = serializers.SerializerMethodField()
+    response_badge_es = serializers.SerializerMethodField()
+    cover_image_url = serializers.SerializerMethodField()
+    brands_summary_es = serializers.SerializerMethodField()
+    categories_summary_es = serializers.SerializerMethodField()
     member_since = serializers.DateTimeField(source="created_at")
 
     def get_company_name(self, obj) -> str:
         return obj.company_name or obj.full_name
+
+    def get_initials(self, obj) -> str:
+        name = (obj.company_name or obj.full_name or "VM").strip()
+        words = [w for w in name.split() if w]
+        letters = "".join(w[0].upper() for w in words[:2])
+        return letters or "VM"
 
     def get_trust_badge_label(self, obj) -> str:
         return "Exposición oficial verificada" if obj.dealer_verified else "Profesional registrado"
@@ -469,6 +489,67 @@ class PublicDealerProfileSerializer(serializers.Serializer):
         if total <= 0:
             return 100
         return int(round((answered / total) * 100))
+
+    def get_response_badge_es(self, obj) -> str:
+        rate = self.get_response_rate_pct(obj)
+        total = int(getattr(obj, "total_inquiries_count", 0) or 0)
+        if total <= 0:
+            return "Atención directa en el día"
+        if rate >= 95:
+            return f"{rate} % consultas atendidas"
+        if rate >= 70:
+            return f"{rate} % de respuesta comercial"
+        return "Atención comercial activa"
+
+    def _get_published_listings_cache(self, obj) -> list[VehicleListing]:
+        cached = getattr(obj, "_prefetched_pub_listings", None)
+        if cached is not None:
+            return cached
+        items = list(
+            VehicleListing.objects.filter(owner=obj, status="published", category__is_active=True)
+            .select_related("brand", "category")
+            .prefetch_related("images")
+            .order_by("-is_featured", "-price_eur", "-published_at")[:12]
+        )
+        obj._prefetched_pub_listings = items
+        return items
+
+    def get_cover_image_url(self, obj) -> str:
+        items = self._get_published_listings_cache(obj)
+        for item in items:
+            imgs = list(item.images.all())
+            if imgs:
+                return imgs[0].image_url
+            if item.cover_image_url:
+                return item.cover_image_url
+        return "/media/vehicles/porsche-911-gt.jpg"
+
+    def get_brands_summary_es(self, obj) -> str:
+        items = self._get_published_listings_cache(obj)
+        seen: list[str] = []
+        for item in items:
+            bname = item.brand.name
+            if bname not in seen:
+                seen.append(bname)
+        if not seen:
+            return "Selección multimarca verificada"
+        top = seen[:3]
+        if len(top) == 1:
+            return f"Especialista en {top[0]}"
+        if len(top) == 2:
+            return f"Especialista en {top[0]} y {top[1]}"
+        return f"Especialista en {top[0]}, {top[1]} y {top[2]}"
+
+    def get_categories_summary_es(self, obj) -> str:
+        items = self._get_published_listings_cache(obj)
+        cats: list[str] = []
+        for item in items:
+            cname = item.category.name
+            if cname not in cats:
+                cats.append(cname)
+        if not cats:
+            return "Vehículos verificados"
+        return " y ".join(cats[:2])
 
 
 class ViewingAppointmentCreateSerializer(serializers.Serializer):

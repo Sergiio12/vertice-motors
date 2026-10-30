@@ -11,7 +11,7 @@ interface AnalyticsOverview {
     sold: number;
     avgPublishedPriceEur: number;
     publishedPortfolioValueEur: number;
-    byCategory: Array<{ name: string; published_count: number; share_pct?: number }>;
+    byCategory: Array<{ name: string; published_count: number; share_pct?: number; bar_width_pct?: number }>;
   };
   inquiries: {
     total: number;
@@ -162,7 +162,7 @@ export const AdminAnalyticsTab: React.FC = () => {
                   >
                     <div
                       style={{
-                        width: `${Math.max(4, pct)}%`,
+                        width: `${cat.bar_width_pct ?? (pct > 0 ? pct : 4)}%`,
                         height: "100%",
                         background: "var(--vm-brand-accent)",
                         borderRadius: "999px",

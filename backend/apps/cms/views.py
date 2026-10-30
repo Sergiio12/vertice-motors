@@ -11,7 +11,37 @@ from rest_framework.views import APIView
 from apps.accounts.permissions import make_permission_class
 from apps.audit.services import record_audit_event
 from apps.cms.models import FaqItem, PublicPage
-from apps.cms.serializers import FaqItemSerializer, PublicPageSerializer
+from apps.cms.serializers import (
+    LOCKED_CMS_SEO_KEYS,
+    AdminFunctionalPageSerializer,
+    FaqItemSerializer,
+    PublicPageSerializer,
+)
+
+
+def _reject_technical_cms_keys(request) -> Response | None:
+    payload = request.data if isinstance(request.data, dict) else {}
+    touched = sorted(k for k in payload.keys() if k in LOCKED_CMS_SEO_KEYS)
+    if touched:
+        record_audit_event(
+            domain="security",
+            action="technical_cms_seo_parameter_blocked",
+            summary="Intento bloqueado de modificar parámetros técnicos de indexación o SEO.",
+            actor=request.user,
+            request=request,
+            target_type="PublicPage",
+            outcome="denied",
+        )
+        return Response(
+            {
+                "error": {
+                    "code": "technical_parameter_locked",
+                    "message": "Los parámetros técnicos de indexación y metadatos se gobiernan automáticamente en el servidor.",
+                }
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
 
 
 class PublicFaqListView(APIView):
@@ -37,42 +67,48 @@ class AdminPublicPageListCreateView(APIView):
     permission_classes = [make_permission_class("cms.manage_content")]
 
     def get(self, request):
-        return Response({"results": PublicPageSerializer(PublicPage.objects.all(), many=True).data})
+        return Response({"results": AdminFunctionalPageSerializer(PublicPage.objects.all(), many=True).data})
 
     def post(self, request):
-        ser = PublicPageSerializer(data=request.data)
+        rejected = _reject_technical_cms_keys(request)
+        if rejected is not None:
+            return rejected
+        ser = AdminFunctionalPageSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         page = ser.save()
         record_audit_event(
             domain="cms",
             action="public_page_created",
-            summary=f"Página pública '{page.slug}' creada.",
+            summary=f"Página pública '{page.title}' creada.",
             actor=request.user,
             request=request,
             target_type="PublicPage",
             target_id=page.slug,
         )
-        return Response(PublicPageSerializer(page).data, status=status.HTTP_201_CREATED)
+        return Response(AdminFunctionalPageSerializer(page).data, status=status.HTTP_201_CREATED)
 
 
 class AdminPublicPageDetailView(APIView):
     permission_classes = [make_permission_class("cms.manage_content")]
 
     def patch(self, request, slug: str):
+        rejected = _reject_technical_cms_keys(request)
+        if rejected is not None:
+            return rejected
         page = get_object_or_404(PublicPage, slug=slug)
-        ser = PublicPageSerializer(instance=page, data=request.data, partial=True)
+        ser = AdminFunctionalPageSerializer(instance=page, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         page = ser.save()
         record_audit_event(
             domain="cms",
             action="public_page_updated",
-            summary=f"Página pública '{page.slug}' actualizada.",
+            summary=f"Página pública '{page.title}' actualizada.",
             actor=request.user,
             request=request,
             target_type="PublicPage",
             target_id=page.slug,
         )
-        return Response(PublicPageSerializer(page).data)
+        return Response(AdminFunctionalPageSerializer(page).data)
 
 
 class AdminFaqListCreateView(APIView):

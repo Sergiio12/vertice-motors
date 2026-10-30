@@ -106,7 +106,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
       "Pulsa «Acceder» arriba a la derecha, elige «Crear cuenta», selecciona el perfil «Quiero vender vehículos» y completa tus datos básicos.",
       "Dentro de «Mi cuenta», pulsa «Nuevo anuncio», indica marca, modelo, año, kilómetros y potencia; si dudas sobre el valor, pulsa «Calcular precio recomendado y título» para que nuestro servidor te sugiera el precio ideal y el titular.",
       "Sube las fotografías de tu vehículo (la plataforma limpia automáticamente datos ocultos de ubicación de tu cámara para proteger tu privacidad).",
-      "Pulsa «Enviar a revisión» para que el equipo verifique el anuncio y quede visible públicamente. Arriba verás siempre tu resumen comercial con favoritos recibidos, consultas pendientes y consejos prácticos para vender antes.",
+      "Pulsa «Enviar a publicación» para que el equipo verifique el anuncio y quede visible. Si en cualquier momento quieres ajustar precio, kilómetros, título o descripción, pulsa «Modificar datos» directamente en la tarjeta de tu anuncio.",
     ],
     ctaLabel: "Publicar o gestionar mis anuncios",
     ctaHref: "/mi-cuenta?tab=listings",

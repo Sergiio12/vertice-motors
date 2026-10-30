@@ -276,6 +276,7 @@ export interface VehicleListing {
   color?: string;
   province: string;
   city: string;
+  location_label_es?: string;
   description?: string;
   commercial_tags: string[];
   dynamic_attributes: Record<string, string | number | boolean>;
@@ -312,6 +313,7 @@ export interface VehicleListing {
 export interface PublicDealerProfile {
   dealer_slug: string;
   company_name: string;
+  initials?: string;
   city: string;
   dealer_verified: boolean;
   trust_badge_label?: string;
@@ -322,6 +324,10 @@ export interface PublicDealerProfile {
   max_price_eur?: number | null;
   min_monthly_from_eur?: number | null;
   response_rate_pct: number;
+  response_badge_es?: string;
+  cover_image_url?: string;
+  brands_summary_es?: string;
+  categories_summary_es?: string;
   member_since: string;
 }
 
@@ -351,22 +357,31 @@ export interface FaqItem {
   is_visible: boolean;
 }
 
+export interface CmsContentBlock {
+  type: "heading" | "bullet_list" | "paragraph";
+  text?: string;
+  items?: string[];
+}
+
 export interface PublicPageData {
   id: number;
   slug: string;
   title: string;
   summary: string;
   body_markdown: string;
-  meta_title: string;
-  meta_description: string;
+  content_blocks?: CmsContentBlock[];
+  reading_time_label_es?: string;
+  meta_title?: string;
+  meta_description?: string;
   is_published: boolean;
-  is_indexable: boolean;
+  is_indexable?: boolean;
   updated_at: string;
 }
 
 export interface ServerVehicleQuoteResponse {
   regions_available: string[];
   terms_available_months: number[];
+  terms_labeled?: { months: number; label_es: string }[];
   transfer: {
     price_eur: number;
     region: string;

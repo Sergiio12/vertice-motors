@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowRight, BookOpen, ShieldCheck } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, Clock, Phone, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../api/client";
-import type { PublicPageData } from "../types/domain";
+import { usePlatform } from "../context/PlatformContext";
+import type { CmsContentBlock, PublicPageData } from "../types/domain";
 
 const PUBLIC_DOCS_LINKS = [
   { slug: "garantia-y-certificacion", label: "Garantía y Certificación" },
@@ -21,8 +22,42 @@ function renderSafeBoldSegments(text: string): React.ReactNode[] {
   });
 }
 
+function renderContentBlock(block: CmsContentBlock, idx: number): React.ReactNode {
+  if (block.type === "heading" && block.text) {
+    return (
+      <h2 key={idx} style={{ fontSize: "1.3rem", margin: "8px 0 0" }}>
+        {renderSafeBoldSegments(block.text)}
+      </h2>
+    );
+  }
+  if (block.type === "bullet_list" && Array.isArray(block.items) && block.items.length > 0) {
+    return (
+      <ul
+        key={idx}
+        style={{
+          margin: 0,
+          paddingLeft: "20px",
+          display: "grid",
+          gap: "8px",
+          color: "var(--vm-text-primary)",
+        }}
+      >
+        {block.items.map((item, itemIdx) => (
+          <li key={itemIdx}>{renderSafeBoldSegments(item)}</li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <p key={idx} style={{ marginBottom: 0, lineHeight: 1.68 }}>
+      {renderSafeBoldSegments(block.text ?? "")}
+    </p>
+  );
+}
+
 export const PublicContentPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
+  const { config } = usePlatform();
   const [page, setPage] = useState<PublicPageData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -67,6 +102,11 @@ export const PublicContentPage: React.FC = () => {
     );
   }
 
+  const blocks = page.content_blocks;
+  const corp = config.sections?.content_pages?.corporate_info;
+  const phone = corp?.contact_phone || "+34 910 608 420";
+  const hours = corp?.business_hours || "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00";
+
   return (
     <div className="vm-container" style={{ paddingBlock: "var(--vm-space-6)" }}>
       <nav
@@ -91,64 +131,116 @@ export const PublicContentPage: React.FC = () => {
         </Link>
       </nav>
 
-      <article
-        className="vm-panel"
-        style={{
-          maxWidth: "880px",
-          padding: "var(--vm-space-6)",
-          border: "1px solid var(--vm-border-strong)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
-          <span className="vm-badge vm-badge-accent">
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>Información oficial VÉRTICE Motors</span>
-          </span>
-        </div>
-
-        <h1 style={{ marginBottom: "10px" }}>{page.title}</h1>
-        {page.summary && (
-          <p style={{ fontSize: "1.1rem", color: "var(--vm-text-secondary)", marginBottom: 0 }}>
-            {page.summary}
-          </p>
-        )}
-
-        <hr className="vm-divider" />
-
-        <div style={{ display: "grid", gap: "16px", color: "var(--vm-text-primary)", fontSize: "1.02rem" }}>
-          {page.body_markdown.split("\n\n").map((para, idx) => (
-            <p key={idx} style={{ marginBottom: 0 }}>
-              {renderSafeBoldSegments(para)}
-            </p>
-          ))}
-        </div>
-
-        <div
+      <div className="vm-cms-editorial-grid">
+        <article
+          className="vm-panel"
           style={{
-            marginTop: "var(--vm-space-6)",
-            paddingTop: "var(--vm-space-4)",
-            borderTop: "1px solid var(--vm-border-subtle)",
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "12px",
+            padding: "var(--vm-space-6)",
+            border: "1px solid var(--vm-border-strong)",
           }}
         >
-          <span style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-            ¿Deseas revisar las unidades certificadas actualmente disponibles?
-          </span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-            <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
-              <span>Explorar inventario verificado</span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </Link>
-            <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
-              Ver concesionarios
-            </Link>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
+            <span className="vm-badge vm-badge-accent">
+              <ShieldCheck size={14} aria-hidden="true" />
+              <span>Información oficial VÉRTICE Motors</span>
+            </span>
+            {page.reading_time_label_es && (
+              <span className="vm-badge" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <Clock size={13} aria-hidden="true" />
+                <span>{page.reading_time_label_es}</span>
+              </span>
+            )}
           </div>
-        </div>
-      </article>
+
+          <h1 style={{ marginBottom: "10px" }}>{page.title}</h1>
+          {page.summary && (
+            <p style={{ fontSize: "1.06rem", color: "var(--vm-text-secondary)", marginBottom: 0, maxWidth: "54ch" }}>
+              {page.summary}
+            </p>
+          )}
+
+          <hr className="vm-divider" />
+
+          <div
+            style={{
+              display: "grid",
+              gap: "16px",
+              color: "var(--vm-text-primary)",
+              fontSize: "1rem",
+              maxWidth: "55ch",
+            }}
+          >
+            {Array.isArray(blocks) && blocks.length > 0
+              ? blocks.map((block, idx) => renderContentBlock(block, idx))
+              : page.body_markdown.split("\n\n").map((para, idx) => (
+                  <p key={idx} style={{ marginBottom: 0, lineHeight: 1.68 }}>
+                    {renderSafeBoldSegments(para)}
+                  </p>
+                ))}
+          </div>
+
+          <div
+            style={{
+              marginTop: "var(--vm-space-6)",
+              paddingTop: "var(--vm-space-4)",
+              borderTop: "1px solid var(--vm-border-subtle)",
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+            }}
+          >
+            <span style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+              ¿Deseas revisar las unidades certificadas actualmente disponibles?
+            </span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+              <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
+                <span>Explorar inventario verificado</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+              <Link to="/concesionarios" className="vm-btn vm-btn-secondary vm-btn-sm">
+                Ver concesionarios
+              </Link>
+            </div>
+          </div>
+        </article>
+
+        <aside style={{ display: "grid", gap: "var(--vm-space-4)" }}>
+          <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Compromisos de transparencia</h2>
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "10px", fontSize: "0.9rem" }}>
+              <li style={{ display: "flex", alignItems: "flex-start", gap: "8px", color: "var(--vm-text-secondary)" }}>
+                <CheckCircle2 size={17} aria-hidden="true" style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} />
+                <span>Revisión humana previa de fotografías reales, kilometraje y coherencia del anuncio.</span>
+              </li>
+              <li style={{ display: "flex", alignItems: "flex-start", gap: "8px", color: "var(--vm-text-secondary)" }}>
+                <CheckCircle2 size={17} aria-hidden="true" style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} />
+                <span>Cálculo transparente de impuestos autonómicos (ITP/IVA), tasa DGT y financiación real.</span>
+              </li>
+              <li style={{ display: "flex", alignItems: "flex-start", gap: "8px", color: "var(--vm-text-secondary)" }}>
+                <CheckCircle2 size={17} aria-hidden="true" style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} />
+                <span>Comunicaciones y datos personales protegidos de extremo a extremo sin cesión a terceros.</span>
+              </li>
+            </ul>
+          </section>
+
+          <section className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Atención directa sin intermediarios</h2>
+            <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+              Si tienes cualquier duda antes de visitar un vehículo o publicar el tuyo, te ayudamos paso a paso.
+            </p>
+            <div className="vm-mono" style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+              <Phone size={15} aria-hidden="true" />
+              <span>{phone}</span>
+            </div>
+            <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-muted)" }}>{hours}</div>
+            <Link to="/ayuda" className="vm-btn vm-btn-secondary vm-btn-sm" style={{ marginTop: "4px" }}>
+              Abrir guía fácil de uso
+            </Link>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 };

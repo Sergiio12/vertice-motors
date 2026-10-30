@@ -210,8 +210,12 @@ class Command(BaseCommand):
                 (
                     "Los vehículos identificados con la etiqueta **Certificado VÉRTICE** superan una revisión de "
                     "coherencia documental, historial de mantenimiento y validación de fotografías reales.\n\n"
-                    "Antes de formalizar cualquier operación, recomendamos concertar inspección presencial y "
-                    "verificar las condiciones específicas de garantía con el vendedor correspondiente."
+                    "## Puntos verificados antes de publicar cada anuncio\n\n"
+                    "- Comprobación de kilometraje, titularidad y ausencia de inconsistencias en la ficha\n"
+                    "- Revisión de fotografías exteriores e interiores reales de la unidad anunciada\n"
+                    "- Transparencia total de precio al contado, impuestos autonómicos y cuota orientativa\n\n"
+                    "Antes de formalizar cualquier operación, recomendamos concertar inspección presencial o por "
+                    "videollamada y verificar las condiciones específicas de garantía con el vendedor correspondiente."
                 ),
             ),
             (
@@ -779,8 +783,10 @@ class Command(BaseCommand):
                     message="Buenas tardes, ¿podrían confirmarme la salud certificada de la batería Performance Plus y si incluye cargador doméstico?",
                     reply_message="Hola Marta: dispone de certificado oficial Porsche con 98 % de salud de batería (SoH) e incluye cargador Mobile Charger Connect.",
                     replied_at=now,
-                    status="replied",
+                    status="answered",
                 )
+            else:
+                SellerContactRequest.objects.filter(status="replied").update(status="answered")
 
             if not ViewingAppointment.objects.filter(requester_user=buyer, listing=taycan).exists():
                 slot_dt = (now + timedelta(days=3)).replace(hour=11, minute=0, second=0, microsecond=0)

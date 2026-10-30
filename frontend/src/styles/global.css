@@ -489,6 +489,19 @@ a {
   align-items: start;
 }
 
+.vm-cms-editorial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: var(--vm-space-5);
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .vm-cms-editorial-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .vm-auth-layout {
     grid-template-columns: minmax(0, 1fr);

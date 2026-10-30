@@ -13,7 +13,15 @@ interface FinancingSimulatorProps {
   priceEur: number;
 }
 
-const DEFAULT_TERMS = [24, 36, 48, 60, 72, 84, 96];
+const DEFAULT_TERMS_LABELED: { months: number; label_es: string }[] = [
+  { months: 24, label_es: "24 meses (2 años)" },
+  { months: 36, label_es: "36 meses (3 años)" },
+  { months: 48, label_es: "48 meses (4 años)" },
+  { months: 60, label_es: "60 meses (5 años)" },
+  { months: 72, label_es: "72 meses (6 años)" },
+  { months: 84, label_es: "84 meses (7 años)" },
+  { months: 96, label_es: "96 meses (8 años)" },
+];
 
 export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, priceEur }) => {
   const { formatPrice, isFeatureEnabled } = usePlatform();
@@ -58,7 +66,11 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
     return null;
   }
 
-  const termsList = quote?.terms_available_months?.length ? quote.terms_available_months : DEFAULT_TERMS;
+  const termsLabeled = quote?.terms_labeled?.length
+    ? quote.terms_labeled
+    : quote?.terms_available_months?.length
+    ? DEFAULT_TERMS_LABELED.filter((t) => quote.terms_available_months.includes(t.months))
+    : DEFAULT_TERMS_LABELED;
   const fin = quote?.financing;
 
   return (
@@ -104,9 +116,9 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
             value={months}
             onChange={(e) => setMonths(Number(e.target.value))}
           >
-            {termsList.map((m) => (
-              <option key={m} value={m}>
-                {m} meses ({m / 12} {m === 12 ? "año" : "años"})
+            {termsLabeled.map((t) => (
+              <option key={t.months} value={t.months}>
+                {t.label_es}
               </option>
             ))}
           </select>

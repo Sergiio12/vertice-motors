@@ -166,24 +166,7 @@ describe("TDD Tier 9 — Bandeja bidireccional del comprador, cancelación autos
           return new Response(JSON.stringify({ authenticated: false, csrfToken: "csrf-pub" }), { status: 200 });
         }
         if (url.includes("/api/v1/catalog/dealers/centro-premium-madrid/")) {
-          return new Response(
-            JSON.stringify({
-              dealer: {
-                dealer_slug: "centro-premium-madrid",
-                company_name: "Centro Premium Madrid",
-                city: "Madrid",
-                dealer_verified: true,
-                trust_badge_label: "Exposición oficial verificada",
-                dealer_bio: "Vehículos revisados en 120 puntos con garantía nacional.",
-                dealer_schedule: "L–S 09:30–20:30",
-                published_listings_count: 2,
-                min_price_eur: 38900,
-                max_price_eur: 112000,
-                min_monthly_from_eur: 467,
-                response_rate_pct: 99,
-                member_since: "2024-05-01T10:00:00Z",
-              },
-              listings: [
+          const allListings = [
                 {
                   public_id: "11111111-1111-1111-1111-111111111111",
                   slug: "volvo-xc60-hibrido",
@@ -238,7 +221,27 @@ describe("TDD Tier 9 — Bandeja bidireccional del comprador, cancelación autos
                   is_favorited: false,
                   published_at: "2026-10-21T10:00:00Z",
                 },
-              ],
+          ];
+          const isVolvoOnly = url.includes("q=Volvo");
+          return new Response(
+            JSON.stringify({
+              dealer: {
+                dealer_slug: "centro-premium-madrid",
+                company_name: "Centro Premium Madrid",
+                city: "Madrid",
+                dealer_verified: true,
+                trust_badge_label: "Exposición oficial verificada",
+                dealer_bio: "Vehículos revisados en 120 puntos con garantía nacional.",
+                dealer_schedule: "L–S 09:30–20:30",
+                published_listings_count: 2,
+                min_price_eur: 38900,
+                max_price_eur: 112000,
+                min_monthly_from_eur: 467,
+                response_rate_pct: 99,
+                member_since: "2024-05-01T10:00:00Z",
+              },
+              total_published_count: 2,
+              listings: isVolvoOnly ? [allListings[0]] : allListings,
             }),
             { status: 200 }
           );
@@ -258,8 +261,10 @@ describe("TDD Tier 9 — Bandeja bidireccional del comprador, cancelación autos
     const searchInput = screen.getByLabelText(/Buscar modelo dentro de esta exposición/i);
     fireEvent.change(searchInput, { target: { value: "Volvo" } });
 
-    expect(screen.getByText(/Volvo XC60 Recharge T6/i)).toBeInTheDocument();
-    expect(screen.queryByText(/BMW M4 Competition Coupé/i)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Volvo XC60 Recharge T6/i)).toBeInTheDocument();
+      expect(screen.queryByText(/BMW M4 Competition Coupé/i)).not.toBeInTheDocument();
+    });
 
     await expectZeroAxeViolations(container);
   });

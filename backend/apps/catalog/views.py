@@ -1146,19 +1146,25 @@ class AdminAnalyticsOverviewView(APIView):
             .annotate(published_count=Count("listings", filter=Q(listings__status="published")))
             .values("name", "published_count")
         )
-        by_category = [
-            {
-                "name": row["name"],
-                "published_count": row["published_count"],
-                "share_pct": int(round((row["published_count"] * 100) / published_total)) if published_total > 0 else 0,
-            }
-            for row in raw_categories
-        ]
+        by_category = []
+        for row in raw_categories:
+            share_pct = int(round((row["published_count"] * 100) / published_total)) if published_total > 0 else 0
+            by_category.append(
+                {
+                    "name": row["name"],
+                    "published_count": row["published_count"],
+                    "share_pct": share_pct,
+                    "bar_width_pct": max(4, min(100, share_pct)),
+                }
+            )
 
         inq_agg = SellerContactRequest.objects.aggregate(
             total=Count("id"),
-            new_count=Count("id", filter=Q(status="new")),
-            answered_count=Count("id", filter=Q(status="answered")),
+            new_count=Count("id", filter=Q(status="new", replied_at__isnull=True)),
+            answered_count=Count(
+                "id",
+                filter=Q(status__in=["answered", "replied"]) | Q(replied_at__isnull=False),
+            ),
         )
         inq_total = int(inq_agg["total"] or 0)
         inq_answered = int(inq_agg["answered_count"] or 0)
@@ -1227,7 +1233,8 @@ def _dealers_queryset():
             total_inquiries_count=Count("listings__inquiries", distinct=True),
             answered_inquiries_count=Count(
                 "listings__inquiries",
-                filter=Q(listings__inquiries__status="answered"),
+                filter=Q(listings__inquiries__status__in=["answered", "replied"])
+                | Q(listings__inquiries__replied_at__isnull=False),
                 distinct=True,
             ),
         )
@@ -1247,12 +1254,26 @@ class PublicDealerListView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        base_dealers = list(_dealers_queryset()[:100])
+        available_cities = sorted({d.city.strip() for d in base_dealers if (d.city or "").strip()})
+
         qs = _dealers_queryset()
         city = str(request.query_params.get("city", "")).strip()
         if city:
             qs = qs.filter(city__icontains=city)
         if str(request.query_params.get("verified", "")).lower() in ("1", "true"):
             qs = qs.filter(dealer_verified=True)
+        category_slug = str(request.query_params.get("category", "")).strip()
+        if category_slug and category_slug != "all":
+            qs = qs.filter(listings__status="published", listings__category__slug=category_slug).distinct()
+
+        ordering = str(request.query_params.get("ordering", "stock")).strip()
+        if ordering == "price_asc":
+            qs = qs.order_by("min_price_eur", "-dealer_verified", "company_name")
+        elif ordering == "name":
+            qs = qs.order_by("company_name")
+        else:
+            qs = qs.order_by("-dealer_verified", "-published_listings_count", "company_name")
 
         # Garantizar que todo dealer activo disponga de dealer_slug
         dealers = list(qs[:100])
@@ -1260,7 +1281,19 @@ class PublicDealerListView(APIView):
             if not d.dealer_slug:
                 d.save()
 
-        return Response({"results": PublicDealerProfileSerializer(dealers, many=True).data})
+        summary = {
+            "total_dealers": len(dealers),
+            "verified_dealers": sum(1 for d in dealers if d.dealer_verified),
+            "total_published_vehicles": sum(int(getattr(d, "published_listings_count", 0) or 0) for d in dealers),
+            "available_cities": available_cities,
+        }
+
+        return Response(
+            {
+                "summary": summary,
+                "results": PublicDealerProfileSerializer(dealers, many=True).data,
+            }
+        )
 
 
 class PublicDealerDetailView(APIView):
@@ -1282,26 +1315,68 @@ class PublicDealerDetailView(APIView):
                 total_inquiries_count=Count("listings__inquiries", distinct=True),
                 answered_inquiries_count=Count(
                     "listings__inquiries",
-                    filter=Q(listings__inquiries__status="answered"),
+                    filter=Q(listings__inquiries__status__in=["answered", "replied"])
+                    | Q(listings__inquiries__replied_at__isnull=False),
                     distinct=True,
                 ),
             ),
             dealer_slug=dealer_slug,
         )
-        listings_qs = (
-            VehicleListing.objects.filter(owner=dealer, status="published", category__is_active=True)
-            .select_related("category", "brand", "owner")
-            .prefetch_related("images")
-            .order_by("-is_featured", "-published_at")
+        base_listings_qs = VehicleListing.objects.filter(
+            owner=dealer, status="published", category__is_active=True
         )
+        cat_rows = (
+            base_listings_qs.values("category__slug", "category__name")
+            .annotate(count=Count("id"))
+            .order_by("category__display_order", "category__name")
+        )
+        available_categories = [
+            {
+                "slug": row["category__slug"],
+                "name": row["category__name"],
+                "count": row["count"],
+            }
+            for row in cat_rows
+        ]
+        total_published_count = sum(c["count"] for c in available_categories)
+
+        listings_qs = base_listings_qs.select_related("category", "brand", "owner").prefetch_related("images")
+        category_filter = str(request.query_params.get("category", "")).strip()
+        if category_filter and category_filter != "all":
+            listings_qs = listings_qs.filter(category__slug=category_filter)
+
+        search_q = str(request.query_params.get("q", "")).strip()
+        if search_q:
+            listings_qs = listings_qs.filter(
+                Q(title__icontains=search_q)
+                | Q(brand__name__icontains=search_q)
+                | Q(model_name__icontains=search_q)
+                | Q(city__icontains=search_q)
+            )
+
+        ordering = str(request.query_params.get("ordering", "featured")).strip()
+        if ordering == "price_asc":
+            listings_qs = listings_qs.order_by("price_eur", "-published_at")
+        elif ordering == "price_desc":
+            listings_qs = listings_qs.order_by("-price_eur", "-published_at")
+        elif ordering == "mileage_asc":
+            listings_qs = listings_qs.order_by("mileage_km", "-published_at")
+        else:
+            listings_qs = listings_qs.order_by("-is_featured", "-published_at")
+
+        serialized_listings = VehicleListingListSerializer(
+            listings_qs,
+            many=True,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        ).data
+
         return Response(
             {
                 "dealer": PublicDealerProfileSerializer(dealer).data,
-                "listings": VehicleListingListSerializer(
-                    listings_qs,
-                    many=True,
-                    context={"request": request, "favorited_ids": _user_favorited_ids(request)},
-                ).data,
+                "total_published_count": total_published_count,
+                "filtered_count": len(serialized_listings),
+                "available_categories": available_categories,
+                "listings": serialized_listings,
             }
         )
 
@@ -2132,17 +2207,26 @@ class SellerDashboardSummaryView(APIView):
 
         tips: list[str] = []
         if unanswered_inquiries_count > 0:
+            inq_noun = "1 consulta" if unanswered_inquiries_count == 1 else f"{unanswered_inquiries_count} consultas"
             tips.append(
-                f"Tienes {unanswered_inquiries_count} consulta(s) de interesados sin responder: contestar rápido multiplica tus opciones de cerrar la venta."
+                f"Tienes {inq_noun} de interesados sin responder: contestar rápido multiplica tus opciones de cerrar la venta."
             )
         if pending_appointments_count > 0:
-            tips.append(
-                f"Tienes {pending_appointments_count} solicitud(es) de visita o prueba pendientes de confirmar en tu agenda."
+            appt_noun = (
+                "1 solicitud de visita o prueba pendiente"
+                if pending_appointments_count == 1
+                else f"{pending_appointments_count} solicitudes de visita o prueba pendientes"
             )
+            tips.append(f"Tienes {appt_noun} de confirmar en tu agenda.")
         if pending_moderation_count > 0:
-            tips.append(
-                f"{pending_moderation_count} anuncio(s) están en revisión de calidad y seguridad; te avisaremos en cuanto se publiquen."
-            )
+            if pending_moderation_count == 1:
+                tips.append(
+                    "Tienes 1 anuncio en revisión comercial; te avisaremos en cuanto quede publicado."
+                )
+            else:
+                tips.append(
+                    f"Tienes {pending_moderation_count} anuncios en revisión comercial; te avisaremos en cuanto queden publicados."
+                )
         if published_count == 0 and draft_count == 0:
             tips.append(
                 "Aún no tienes vehículos activos. Pulsa «Nuevo anuncio» y usa el tasador automático para publicar en menos de 2 minutos."

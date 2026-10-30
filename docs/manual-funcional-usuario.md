@@ -200,7 +200,8 @@ Al final de la columna derecha encontrarás el botón **«Reportar incidencia en
 5. Cuando todo esté listo, pulsa **«Enviar a publicación»**:
    - Tu anuncio pasará al estado **En revisión** hasta que un moderador compruebe que todo es correcto y pase a **Publicado**.
 6. **Gestión diaria de la venta:**
-   - En la pestaña **«Consultas y citas»** podrás leer los mensajes de los interesados, responderles directamente desde la web y **Confirmar** o **Cancelar** las citas solicitadas.
+   - Si en cualquier momento quieres actualizar el precio, los kilómetros, el título, la ciudad o la descripción (por ejemplo, tras una indicación del equipo de revisión), pulsa **«Modificar datos»** en la propia tarjeta del anuncio y guarda los cambios en un clic.
+   - En la pestaña **«Consultas recibidas»** podrás leer los mensajes de los interesados, responderles directamente desde la web y confirmar o cancelar las citas solicitadas.
    - Si necesitas ocultar el coche unos días (por ejemplo, si te vas de viaje o tienes una señal reservada), pulsa **«Pausar»**. Podrás reactivarlo después con **«Reactivar anuncio»**.
    - Cuando cierres la venta, pulsa **«Marcar vendido»** o **«Retirar»**.
 
@@ -210,7 +211,8 @@ Al final de la columna derecha encontrarás el botón **«Reportar incidencia en
 
 Si al registrarte elegiste perfil **Profesional / Concesionario**:
 - En **«Mi cuenta → Perfil y sesiones»** puedes rellenar el nombre comercial de tu concesionario, descripción de tu exposición y horario de atención.
-- Cuando la administración verifique tu negocio, lucirás el sello oficial **«Concesionario verificado»** en todos tus vehículos y aparecerás en la sección pública **«Concesionarios»** con tu propia página de exposición y tu porcentaje real de respuesta a clientes.
+- Cuando la administración verifique tu negocio, lucirás el sello oficial **«Concesionario verificado»** en todos tus vehículos y aparecerás en la sección pública **«Concesionarios»** con fotografía destacada de exposición, marcas representadas, filtros por especialidad y tu atención comercial verificada.
+- Dentro de tu exposición pública (`/concesionario/<nombre>`), los compradores pueden filtrar por categoría (*Coches* o *Motos*), buscar modelos y ordenar por precio o kilometraje (procesado 100 % en el servidor).
 - En **«Mis anuncios»** dispones además de dos botones profesionales:
   - **«Importar CSV»:** sube decenas de vehículos de golpe desde una tabla de Excel / CSV.
   - **«Exportar CSV»:** descarga todo tu inventario actual en un archivo compatible con hojas de cálculo.

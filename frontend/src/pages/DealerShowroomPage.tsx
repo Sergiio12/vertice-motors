@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Clock, MapPin, Search, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
@@ -6,56 +6,70 @@ import { usePlatform } from "../context/PlatformContext";
 import type { PublicDealerProfile, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 
+interface ShowroomCategoryOption {
+  slug: string;
+  name: string;
+  count: number;
+}
+
+interface DealerShowroomPayload {
+  dealer: PublicDealerProfile;
+  total_published_count?: number;
+  filtered_count?: number;
+  available_categories?: ShowroomCategoryOption[];
+  listings: VehicleListing[];
+}
+
 export const DealerShowroomPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { formatPrice } = usePlatform();
   const [dealer, setDealer] = useState<PublicDealerProfile | null>(null);
   const [listings, setListings] = useState<VehicleListing[]>([]);
+  const [availableCategories, setAvailableCategories] = useState<ShowroomCategoryOption[]>([]);
+  const [totalPublishedCount, setTotalPublishedCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [ordering, setOrdering] = useState("featured");
 
-  useEffect(() => {
+  const loadShowroom = useCallback(async () => {
     if (!slug) return;
     setLoading(true);
     setError("");
-    apiRequest<{ dealer: PublicDealerProfile; listings: VehicleListing[] }>(
-      `/api/v1/catalog/dealers/${slug}/`
-    )
-      .then((res) => {
-        setDealer(res.dealer);
-        setListings(res.listings ?? []);
-      })
-      .catch((err) => {
-        setError(err instanceof ApiRequestError ? err.message : "Exposición no disponible.");
-      })
-      .finally(() => setLoading(false));
-  }, [slug]);
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (selectedCategory !== "all") params.set("category", selectedCategory);
+      if (ordering !== "featured") params.set("ordering", ordering);
+      const qs = params.toString();
 
-  const categories = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of listings) {
-      if (item.category_slug && item.category_name) {
-        map.set(item.category_slug, item.category_name);
+      const res = await apiRequest<DealerShowroomPayload>(
+        `/api/v1/catalog/dealers/${slug}/${qs ? `?${qs}` : ""}`
+      );
+      setDealer(res.dealer);
+      const nextListings = res.listings ?? [];
+      setListings(nextListings);
+      if (Array.isArray(res.available_categories)) {
+        setAvailableCategories(res.available_categories);
       }
+      setTotalPublishedCount(
+        typeof res.total_published_count === "number"
+          ? res.total_published_count
+          : res.dealer?.published_listings_count ?? nextListings.length
+      );
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Exposición no disponible.");
+    } finally {
+      setLoading(false);
     }
-    return Array.from(map.entries());
-  }, [listings]);
+  }, [slug, searchQuery, selectedCategory, ordering]);
 
-  const filteredListings = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return listings.filter((item) => {
-      if (selectedCategory !== "all" && item.category_slug !== selectedCategory) {
-        return false;
-      }
-      if (!q) return true;
-      const haystack = `${item.title} ${item.brand_name} ${item.model_name} ${item.year}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [listings, searchQuery, selectedCategory]);
+  useEffect(() => {
+    void loadShowroom();
+  }, [loadShowroom]);
 
-  if (loading) {
+  if (loading && !dealer) {
     return (
       <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
         <div className="vm-panel" role="status">
@@ -75,6 +89,8 @@ export const DealerShowroomPage: React.FC = () => {
     );
   }
 
+  const hasFiltersActive = searchQuery.trim() !== "" || selectedCategory !== "all";
+
   return (
     <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
       <div style={{ marginBottom: "var(--vm-space-4)" }}>
@@ -91,22 +107,31 @@ export const DealerShowroomPage: React.FC = () => {
             flexWrap: "wrap",
             justifyContent: "space-between",
             alignItems: "flex-start",
-            gap: "16px",
+            gap: "20px",
           }}
         >
-          <div>
+          <div style={{ flex: "1 1 420px" }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
               <h1 style={{ margin: 0, fontSize: "1.8rem" }}>{dealer.company_name}</h1>
               {dealer.dealer_verified && (
-                <span className="vm-badge vm-badge-accent" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                <span
+                  className="vm-badge vm-badge-accent"
+                  style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+                >
                   <ShieldCheck size={15} aria-hidden="true" />
                   <span>Concesionario verificado</span>
                 </span>
               )}
             </div>
 
+            {dealer.brands_summary_es && (
+              <div style={{ fontWeight: 600, color: "var(--vm-accent-ink)", marginTop: "8px", fontSize: "0.95rem" }}>
+                {dealer.brands_summary_es}
+              </div>
+            )}
+
             {dealer.dealer_bio && (
-              <p style={{ color: "var(--vm-text-secondary)", marginTop: "10px", maxWidth: "70ch" }}>
+              <p style={{ color: "var(--vm-text-secondary)", marginTop: "8px", maxWidth: "70ch" }}>
                 {dealer.dealer_bio}
               </p>
             )}
@@ -136,60 +161,68 @@ export const DealerShowroomPage: React.FC = () => {
             </div>
           </div>
 
-          <div
+          <dl
             style={{
               display: "flex",
               flexWrap: "wrap",
-              gap: "20px",
-              padding: "12px 16px",
-              borderRadius: "var(--vm-radius-md)",
-              backgroundColor: "var(--vm-bg-elevated)",
+              gap: "24px",
+              margin: 0,
+              paddingTop: "14px",
+              borderTop: "1px solid var(--vm-border-subtle)",
+              width: "100%",
             }}
           >
             <div>
-              <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Unidades publicadas</div>
-              <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700 }}>
+              <dt style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Unidades publicadas</dt>
+              <dd className="vm-mono" style={{ margin: "2px 0 0", fontSize: "1.35rem", fontWeight: 700 }}>
                 {dealer.published_listings_count}
-              </div>
+              </dd>
             </div>
             {typeof dealer.min_price_eur === "number" && dealer.min_price_eur > 0 && (
               <div>
-                <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Desde contado</div>
-                <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700 }}>
+                <dt style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Desde contado</dt>
+                <dd className="vm-mono" style={{ margin: "2px 0 0", fontSize: "1.2rem", fontWeight: 700 }}>
                   {formatPrice(dealer.min_price_eur)}
-                </div>
+                </dd>
               </div>
             )}
             {typeof dealer.min_monthly_from_eur === "number" && dealer.min_monthly_from_eur > 0 && (
               <div>
-                <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Cuota orientativa desde</div>
-                <div className="vm-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                <dt style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Cuota orientativa desde</dt>
+                <dd className="vm-mono" style={{ margin: "2px 0 0", fontSize: "1.2rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
                   {formatPrice(dealer.min_monthly_from_eur)}/mes
-                </div>
+                </dd>
               </div>
             )}
             <div>
-              <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Tasa de respuesta</div>
-              <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
-                {dealer.response_rate_pct}%
-              </div>
+              <dt style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>Atención al cliente</dt>
+              <dd className="vm-mono" style={{ margin: "2px 0 0", fontSize: "1.05rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                {dealer.response_badge_es || `${dealer.response_rate_pct}%`}
+              </dd>
             </div>
-          </div>
+          </dl>
         </div>
       </section>
 
       <div
+        className="vm-panel"
         style={{
           display: "flex",
           flexWrap: "wrap",
           justifyContent: "space-between",
           alignItems: "center",
-          gap: "12px",
-          marginBottom: "var(--vm-space-4)",
+          gap: "14px",
+          marginBottom: "var(--vm-space-5)",
         }}
       >
-        <h2 style={{ margin: 0 }}>Inventario disponible ({filteredListings.length})</h2>
-        {listings.length > 1 && (
+        <div>
+          <h2 style={{ margin: 0, fontSize: "1.25rem" }}>
+            Inventario disponible ({listings.length}
+            {hasFiltersActive && totalPublishedCount > listings.length ? ` de ${totalPublishedCount}` : ""})
+          </h2>
+        </div>
+
+        {(totalPublishedCount > 1 || listings.length > 1) && (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
             <div style={{ position: "relative", minWidth: "240px" }}>
               <Search
@@ -207,39 +240,67 @@ export const DealerShowroomPage: React.FC = () => {
                 type="search"
                 className="vm-input"
                 aria-label="Buscar modelo dentro de esta exposición"
-                placeholder="Buscar marca o modelo..."
+                placeholder="Ej. Porsche, Taycan..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{ paddingLeft: "36px" }}
               />
             </div>
-            {categories.length > 1 && (
+
+            {availableCategories.length > 1 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
                 <button
                   type="button"
                   className={`vm-btn vm-btn-sm ${selectedCategory === "all" ? "vm-btn-primary" : "vm-btn-secondary"}`}
                   onClick={() => setSelectedCategory("all")}
                 >
-                  Todas
+                  Todas ({totalPublishedCount})
                 </button>
-                {categories.map(([slug, name]) => (
+                {availableCategories.map((cat) => (
                   <button
-                    key={slug}
+                    key={cat.slug}
                     type="button"
-                    className={`vm-btn vm-btn-sm ${selectedCategory === slug ? "vm-btn-primary" : "vm-btn-secondary"}`}
-                    onClick={() => setSelectedCategory(slug)}
+                    className={`vm-btn vm-btn-sm ${selectedCategory === cat.slug ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                    onClick={() => setSelectedCategory(cat.slug)}
                   >
-                    {name}
+                    {cat.name} ({cat.count})
                   </button>
                 ))}
               </div>
             )}
+
+            <select
+              aria-label="Ordenar vehículos de la exposición"
+              className="vm-select"
+              style={{ width: "auto", minWidth: "185px" }}
+              value={ordering}
+              onChange={(e) => setOrdering(e.target.value)}
+            >
+              <option value="featured">Destacados primero</option>
+              <option value="price_asc">Menor precio primero</option>
+              <option value="price_desc">Mayor precio primero</option>
+              <option value="mileage_asc">Menos kilómetros</option>
+            </select>
           </div>
         )}
       </div>
 
-      {filteredListings.length === 0 ? (
-        <div className="vm-panel">Actualmente no hay unidades publicadas que coincidan con este filtro.</div>
+      {listings.length === 0 ? (
+        <div className="vm-panel" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+          <span>Actualmente no hay unidades publicadas que coincidan con este filtro.</span>
+          {hasFiltersActive && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              onClick={() => {
+                setSearchQuery("");
+                setSelectedCategory("all");
+              }}
+            >
+              Ver todo el inventario de la exposición
+            </button>
+          )}
+        </div>
       ) : (
         <div
           style={{
@@ -248,7 +309,7 @@ export const DealerShowroomPage: React.FC = () => {
             gap: "var(--vm-space-5)",
           }}
         >
-          {filteredListings.map((item) => (
+          {listings.map((item) => (
             <VehicleCard key={item.public_id} vehicle={item} />
           ))}
         </div>
