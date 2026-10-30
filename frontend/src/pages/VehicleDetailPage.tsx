@@ -900,7 +900,13 @@ export const VehicleDetailPage: React.FC = () => {
             <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
           )}
           {calcTab === "transfer" && isFeatureEnabled("transfer_cost_calculator") && (
-            <TransferCostCalculator slug={vehicle.slug} priceEur={vehicle.price_eur} />
+            <TransferCostCalculator
+              slug={vehicle.slug}
+              priceEur={vehicle.price_eur}
+              sellerType={vehicle.seller?.seller_type === "professional" ? "professional" : "private"}
+              defaultRegion={vehicle.province || "Madrid"}
+              defaultCity={vehicle.city || vehicle.province || "Madrid"}
+            />
           )}
 
           {calcTab === "inspection" && (

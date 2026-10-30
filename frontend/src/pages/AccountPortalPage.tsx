@@ -158,7 +158,20 @@ export const AccountPortalPage: React.FC = () => {
   const [editPriceEur, setEditPriceEur] = useState("");
   const [editMileageKm, setEditMileageKm] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editingImages, setEditingImages] = useState<
+    { id: number; image_url: string; alt_text: string }[]
+  >([]);
+  const [uploadingEditImage, setUploadingEditImage] = useState(false);
   const [listingActionMsg, setListingActionMsg] = useState("");
+  const [sellerSummary, setSellerSummary] = useState<{
+    published_count: number;
+    pending_moderation_count: number;
+    draft_count: number;
+    sold_count: number;
+    favorites_received_count: number;
+    unanswered_inquiries_count: number;
+    action_tips_es: string[];
+  } | null>(null);
   const [qualityReports, setQualityReports] = useState<
     Record<
       string,
@@ -203,7 +216,7 @@ export const AccountPortalPage: React.FC = () => {
     cilindrada_cc: "998",
     carnet_requerido: "A",
   });
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [submitFeedback, setSubmitFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -229,12 +242,26 @@ export const AccountPortalPage: React.FC = () => {
   const loadRequests = useCallback(async () => {
     setLoadingTab(true);
     try {
-      const res = await apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/", {
-        bypassCache: true,
-      });
+      const [res, sumRes] = await Promise.all([
+        apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/", {
+          bypassCache: true,
+        }),
+        apiRequest<{
+          published_count: number;
+          pending_moderation_count: number;
+          draft_count: number;
+          sold_count: number;
+          favorites_received_count: number;
+          unanswered_inquiries_count: number;
+          action_tips_es: string[];
+        }>("/api/v1/seller/dashboard-summary/", { bypassCache: true }).catch(() => null),
+      ]);
       const list = Array.isArray(res?.results) ? res.results : [];
       // El usuario estándar jamás visualiza borradores
       setMyListings(isAdmin ? list : list.filter((item) => item.status !== "draft"));
+      if (sumRes && typeof sumRes.published_count === "number") {
+        setSellerSummary(sumRes);
+      }
     } catch {
       setMyListings([]);
     } finally {
@@ -453,21 +480,23 @@ export const AccountPortalPage: React.FC = () => {
         },
       });
 
-      if (photoFile && created?.public_id) {
-        const fd = new FormData();
-        fd.append("image", photoFile);
-        fd.append("is_primary", "true");
-        await apiRequest(`/api/v1/seller/listings/${created.public_id}/images/`, {
-          method: "POST",
-          body: fd,
-          isFormData: true,
-        }).catch(() => null);
+      if (photoFiles.length > 0 && created?.public_id) {
+        for (let i = 0; i < photoFiles.length; i += 1) {
+          const fd = new FormData();
+          fd.append("image", photoFiles[i]);
+          if (i === 0) fd.append("is_primary", "true");
+          await apiRequest(`/api/v1/seller/listings/${created.public_id}/images/`, {
+            method: "POST",
+            body: fd,
+            isFormData: true,
+          }).catch(() => null);
+        }
       }
 
       setModelName("");
       setTitle("");
       setDescription("");
-      setPhotoFile(null);
+      setPhotoFiles([]);
       setSubmitFeedback({
         ok: true,
         text: isAdmin
@@ -491,7 +520,62 @@ export const AccountPortalPage: React.FC = () => {
     setEditPriceEur(String(item.price_eur));
     setEditMileageKm(String(item.mileage_km));
     setEditDescription(item.description ?? "");
+    setEditingImages(Array.isArray(item.images) ? item.images : []);
     setListingActionMsg("");
+    void apiRequest<{ images?: { id: number; image_url: string; alt_text: string }[] }>(
+      `/api/v1/seller/listings/${item.public_id}/`
+    )
+      .then((det) => {
+        if (Array.isArray(det?.images)) {
+          setEditingImages(det.images);
+        }
+      })
+      .catch(() => {
+        // Silencioso en mocks parciales
+      });
+  };
+
+  const handleDeleteListingImage = async (publicId: string, imageId: number) => {
+    try {
+      await apiRequest(`/api/v1/seller/listings/${publicId}/images/${imageId}/`, {
+        method: "DELETE",
+      });
+      setEditingImages((prev) => prev.filter((img) => img.id !== imageId));
+      setListingActionMsg("Fotografía eliminada del anuncio.");
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError ? err.message : "No se pudo eliminar la fotografía."
+      );
+    }
+  };
+
+  const handleUploadListingImage = async (publicId: string, file: File) => {
+    setUploadingEditImage(true);
+    setListingActionMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      const createdImg = await apiRequest<{ id: number; image_url: string; alt_text: string }>(
+        `/api/v1/seller/listings/${publicId}/images/`,
+        {
+          method: "POST",
+          body: fd,
+          isFormData: true,
+        }
+      );
+      if (createdImg?.id) {
+        setEditingImages((prev) => [...prev, createdImg]);
+      }
+      setListingActionMsg("Fotografía añadida al anuncio.");
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError ? err.message : "No se pudo adjuntar la fotografía."
+      );
+    } finally {
+      setUploadingEditImage(false);
+    }
   };
 
   const handleSaveOwnerListing = async (e: React.FormEvent, publicId: string) => {
@@ -971,6 +1055,45 @@ export const AccountPortalPage: React.FC = () => {
       {/* Pestaña 1: Solicitudes enviadas */}
       {activeTab === "requests" && (
         <section style={{ display: "grid", gap: "14px" }}>
+          {sellerSummary && (
+            <div
+              className="vm-card"
+              style={{
+                padding: "14px 18px",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", fontSize: "0.84rem" }}>
+                <span>
+                  Publicados: <strong>{sellerSummary.published_count}</strong>
+                </span>
+                <span>
+                  En revisión: <strong>{sellerSummary.pending_moderation_count}</strong>
+                </span>
+                {isAdmin && (
+                  <span>
+                    Borradores: <strong>{sellerSummary.draft_count}</strong>
+                  </span>
+                )}
+                <span>
+                  Guardado en favoritos: <strong>{sellerSummary.favorites_received_count}</strong>
+                </span>
+                <span>
+                  Consultas nuevas: <strong>{sellerSummary.unanswered_inquiries_count}</strong>
+                </span>
+              </div>
+              {(sellerSummary.action_tips_es ?? [])[0] && (
+                <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                  {sellerSummary.action_tips_es[0]}
+                </div>
+              )}
+            </div>
+          )}
+
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
             {listingActionMsg ? (
               <span role="status" style={{ fontSize: "0.86rem", color: "var(--vm-brand-accent)" }}>
@@ -1228,6 +1351,76 @@ export const AccountPortalPage: React.FC = () => {
                           value={editDescription}
                           onChange={(e) => setEditDescription(e.target.value)}
                         />
+                      </div>
+
+                      <div style={{ display: "grid", gap: "8px" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                          <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>
+                            Fotografías del anuncio ({editingImages.length})
+                          </span>
+                          <div>
+                            <label
+                              htmlFor={`own-add-img-${item.public_id}`}
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              style={{ cursor: uploadingEditImage ? "wait" : "pointer" }}
+                            >
+                              {uploadingEditImage ? "Subiendo..." : "Añadir fotografía"}
+                            </label>
+                            <input
+                              id={`own-add-img-${item.public_id}`}
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingEditImage}
+                              style={{ position: "absolute", left: "-9999px", width: "1px", height: "1px" }}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  void handleUploadListingImage(item.public_id, f);
+                                  e.target.value = "";
+                                }
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {editingImages.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                            {editingImages.map((img) => (
+                              <div
+                                key={img.id}
+                                style={{
+                                  padding: "6px",
+                                  borderRadius: "var(--vm-radius-sm)",
+                                  backgroundColor: "var(--vm-bg-elevated)",
+                                  border: "1px solid var(--vm-border-subtle)",
+                                  display: "grid",
+                                  gap: "6px",
+                                  width: "128px",
+                                }}
+                              >
+                                <img
+                                  src={img.image_url}
+                                  alt={img.alt_text || item.title}
+                                  style={{
+                                    width: "100%",
+                                    height: "74px",
+                                    objectFit: "cover",
+                                    borderRadius: "4px",
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Eliminar fotografía ${img.alt_text || img.id}`}
+                                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                                  style={{ minHeight: "30px", padding: "2px 6px", fontSize: "0.75rem" }}
+                                  onClick={() => void handleDeleteListingImage(item.public_id, img.id)}
+                                >
+                                  Eliminar foto
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
@@ -1642,14 +1835,15 @@ export const AccountPortalPage: React.FC = () => {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
               <div>
                 <label htmlFor="pub-photo" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
-                  Fotografía principal (opcional)
+                  Fotografías del vehículo (opcional, puedes elegir varias)
                 </label>
                 <input
                   id="pub-photo"
                   type="file"
+                  multiple
                   accept="image/*"
                   className="vm-input"
-                  onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => setPhotoFiles(Array.from(e.target.files ?? []))}
                 />
               </div>
 

@@ -34,6 +34,17 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
   const [loadingScenarios, setLoadingScenarios] = useState<boolean>(false);
   const [cashVsFin, setCashVsFin] = useState<CashVsFinancingResponse | null>(null);
   const [loadingCashVsFin, setLoadingCashVsFin] = useState<boolean>(false);
+  const [tradeInOpen, setTradeInOpen] = useState<boolean>(false);
+  const [tradeModel, setTradeModel] = useState<string>("Golf");
+  const [tradeYear, setTradeYear] = useState<string>("2020");
+  const [tradeKm, setTradeKm] = useState<string>("75000");
+  const [tradeCv, setTradeCv] = useState<string>("150");
+  const [tradeInQuote, setTradeInQuote] = useState<{
+    trade_in: { recommended_allowance_eur: number };
+    net_difference_eur: number;
+    summary_es: string;
+  } | null>(null);
+  const [loadingTradeIn, setLoadingTradeIn] = useState<boolean>(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -239,7 +250,122 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
               ? "Ocultar diferencia contado vs. financiado"
               : "¿Al contado o financiado? Ver diferencia real"}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTradeInOpen((v) => !v)}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+          >
+            {tradeInOpen
+              ? "Ocultar entrega de vehículo actual"
+              : "Entregar mi vehículo actual como parte de pago"}
+          </button>
         </div>
+
+        {tradeInOpen && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "10px" }}>
+              <div>
+                <label htmlFor="trd-model" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Modelo actual
+                </label>
+                <input
+                  id="trd-model"
+                  className="vm-input"
+                  value={tradeModel}
+                  onChange={(e) => setTradeModel(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="trd-year" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Año
+                </label>
+                <input
+                  id="trd-year"
+                  type="number"
+                  min="1990"
+                  max="2027"
+                  className="vm-input"
+                  value={tradeYear}
+                  onChange={(e) => setTradeYear(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="trd-km" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Kilometraje (km)
+                </label>
+                <input
+                  id="trd-km"
+                  type="number"
+                  min="0"
+                  className="vm-input"
+                  value={tradeKm}
+                  onChange={(e) => setTradeKm(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="trd-cv" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Potencia (CV)
+                </label>
+                <input
+                  id="trd-cv"
+                  type="number"
+                  min="10"
+                  className="vm-input"
+                  value={tradeCv}
+                  onChange={(e) => setTradeCv(e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <button
+                type="button"
+                disabled={loadingTradeIn}
+                className="vm-btn vm-btn-primary vm-btn-sm"
+                onClick={async () => {
+                  setLoadingTradeIn(true);
+                  try {
+                    const res = await apiRequest<{
+                      trade_in: { recommended_allowance_eur: number };
+                      net_difference_eur: number;
+                      summary_es: string;
+                    }>(`/api/v1/catalog/listings/${slug}/trade-in-quote/`, {
+                      method: "POST",
+                      body: {
+                        trade_model_name: tradeModel.trim() || "Vehículo actual",
+                        trade_year: Number(tradeYear) || 2020,
+                        trade_mileage_km: Number(tradeKm) || 75000,
+                        trade_power_cv: Number(tradeCv) || 150,
+                        months,
+                      },
+                    });
+                    setTradeInQuote(res);
+                  } catch {
+                    setTradeInQuote(null);
+                  } finally {
+                    setLoadingTradeIn(false);
+                  }
+                }}
+              >
+                {loadingTradeIn ? "Calculando..." : "Calcular descuento por entrega"}
+              </button>
+            </div>
+            {tradeInQuote && (
+              <p style={{ margin: 0, fontSize: "0.86rem", fontWeight: 600, color: "var(--vm-text-primary)" }}>
+                {tradeInQuote.summary_es}
+              </p>
+            )}
+          </div>
+        )}
 
         {cashVsFin && (
           <div

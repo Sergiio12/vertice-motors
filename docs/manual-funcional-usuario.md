@@ -60,8 +60,9 @@ La cabecera superior y el pie de página se han depurado para evitar botones dup
 2. Filtra de forma inmediata (sin recargas innecesarias) por:
    - **Búsqueda libre** (marca, modelo, localidad o frase descriptiva, con opción **«Interpretar con lenguaje natural»** para traducir consultas cotidianas a filtros estructurados),
    - **Categoría** (*Coches* o *Motos*),
-   - **Marca**, **Modelo**, **Combustible**, **Transmisión**, **Etiqueta DGT** (*0 Emisiones*, *ECO*, *C*, *B*), **Precio mínimo/máximo**, **Año mínimo** o **Kilometraje máximo**.
-3. Guarda cualquier combinación activa mediante **«Guardar alerta de búsqueda»** o ordénala por *Más recientes*, *Menor precio*, *Mayor precio* o *Menor kilometraje*.
+   - **Marca**, **Modelo**, **Combustible**, **Transmisión**, **Etiqueta DGT** (*0 Emisiones*, *ECO*, *C*, *B*), **Provincia**, **Precio mínimo/máximo**, **Cuota máx. (€/mes)**, **Año mínimo** o **Kilometraje máximo**.
+3. Despliega opcionalmente el **«Asistente de recomendación»** para indicar uso habitual, cuota orientativa y necesidad de acceso libre a ZBE y recibir unidades recomendadas con su porcentaje de encaje calculado en servidor.
+4. Guarda cualquier combinación activa mediante **«Guardar alerta de búsqueda»** o ordénala por *Más recientes*, *Menor precio*, *Mayor precio* o *Menor kilometraje*.
 
 ---
 
@@ -84,8 +85,8 @@ Cada ficha presenta primero el **título principal (`h1`), localidad y precio**,
 
 Para evitar saturar la vista inicial, las herramientas avanzadas se despliegan únicamente bajo demanda:
 
-- **Calcular cuota orientativa:** simulador financiero conectado al servidor (entrada, plazo, TIN/TAE, comparativa a 36/60/84 meses y comparativa Contado vs. Financiado).
-- **Calcular gastos de transferencia:** cálculo autonómico oficial de ITP o IVA y tasa DGT en servidor.
+- **Calcular cuota orientativa:** simulador financiero conectado al servidor (entrada, plazo, TIN/TAE, comparativa a 36/60/84 meses, comparativa Contado vs. Financiado y simulación de **entrega de tu vehículo actual como parte de pago**).
+- **Calcular gastos de transferencia:** cálculo autonómico oficial de ITP o IVA y tasa DGT en servidor, con despliegues opcionales de **coste anual estimado de mantenimiento y uso** y **comprobación urbana ZBE / estacionamiento regulado por ciudad**.
 - **Solicitar cita:** elección rápida entre próximos huecos libres en servidor o fecha/hora personalizada.
 - **Guía de revisión:** puntos de inspección específicos según motorización y preguntas recomendadas insertables con un clic en el formulario de contacto.
 - **Resumen para guardar:** ficha clara en texto llano lista para copiar al portapapeles o descargar en `.txt`.
@@ -98,8 +99,8 @@ Para evitar saturar la vista inicial, las herramientas avanzadas se despliegan �
 
 En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cinco apartados claros:
 
-1. **Mis solicitudes:** consulta el estado de los vehículos enviados a revisión (*Pendiente de aprobación*, *Publicado*, *Pausado*, *Vendido*, *Retirado* o *Rechazado*), ofrece diagnóstico bajo demanda (**«Analizar calidad»**), permite editar en línea precio (con **«Simular impacto del precio»**), kilometraje o descripción, pausar/reanudar, marcar como vendido o retirar un anuncio, y exportar su listado en CSV.
-2. **Solicitar publicación:** formulario estructurado con filtrado automático de marcas y modelos por segmento (**Coche** o **Motocicleta**), **«Calcular horquilla orientativa»** de mercado aplicable en un clic, color exterior y carga de fotografía (limpiando metadatos EXIF de ubicación automáticamente).
+1. **Mis solicitudes:** muestra una barra resumen de estado comercial (publicados, en revisión, guardados en favoritos y consultas nuevas, sin exponer jamás borradores al rol `Usuario`), consulta cada solicitud enviada, ofrece diagnóstico bajo demanda (**«Analizar calidad»**), permite editar en línea precio (con **«Simular impacto del precio»**), kilometraje, descripción y **galería de fotografías** (añadir o eliminar imágenes sincronizando la portada automáticamente), pausar/reanudar, marcar como vendido o retirar un anuncio, y exportar su listado en CSV.
+2. **Solicitar publicación:** formulario estructurado con filtrado automático de marcas y modelos por segmento (**Coche** o **Motocicleta**), **«Calcular horquilla orientativa»** de mercado aplicable en un clic, color exterior y subida múltiple de fotografías (limpiando metadatos EXIF de ubicación automáticamente).
 3. **Guardados:** listado privado de vehículos marcados como favoritos y gestión de **alertas de búsqueda guardadas** (activar/pausar, abrir resultados o eliminar con un clic).
 4. **Consultas y citas:** bandeja unificada con avisos recientes de la cuenta, respuestas recibidas, cancelación de citas programadas en un clic y gestión de consultas/visitas solicitadas sobre anuncios propios.
 5. **Perfil y seguridad:** edición de datos personales, cierre individual o masivo de sesiones activas en otros dispositivos, gestión de **códigos MFA de respaldo**, **descarga inmediata de datos personales en formato JSON (portabilidad RGPD)** y solicitud voluntaria de baja con anonimización de cuenta.

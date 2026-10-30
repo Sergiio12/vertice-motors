@@ -8,6 +8,25 @@ interface TransferCostCalculatorProps {
   priceEur: number;
   sellerType?: "private" | "professional";
   defaultRegion?: string;
+  defaultCity?: string;
+}
+
+interface OwnershipCostResult {
+  annual_km: number;
+  total_annual_eur: number;
+  total_monthly_eur: number;
+  breakdown: { concept: string; annual_eur: number; detail: string }[];
+}
+
+interface ZbeMobilityResult {
+  city: string;
+  badge_code: string;
+  badge_label_es: string;
+  verdict_title_es: string;
+  explanation_es: string;
+  ser_parking_discount_pct: number;
+  ivtm_tax_discount_pct: number;
+  estimated_annual_urban_saving_eur: number;
 }
 
 const REGION_OPTIONS_FALLBACK = [
@@ -28,6 +47,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   priceEur,
   sellerType = "private",
   defaultRegion = "Madrid",
+  defaultCity = "Madrid",
 }) => {
   const { config, formatPrice, isFeatureEnabled } = usePlatform();
   const configuredRegions = Object.keys(config.sections.regional.transfer_tax_rates_by_region ?? {});
@@ -40,6 +60,14 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   );
   const [quote, setQuote] = useState<ServerVehicleQuoteResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+
+  const [annualKm, setAnnualKm] = useState<number>(15000);
+  const [ownershipCost, setOwnershipCost] = useState<OwnershipCostResult | null>(null);
+  const [loadingOwnership, setLoadingOwnership] = useState<boolean>(false);
+
+  const [zbeCity, setZbeCity] = useState<string>(defaultCity || defaultRegion || "Madrid");
+  const [zbeResult, setZbeResult] = useState<ZbeMobilityResult | null>(null);
+  const [loadingZbe, setLoadingZbe] = useState<boolean>(false);
 
   useEffect(() => {
     setSaleMode(sellerType === "professional" ? "professional" : "private");
@@ -178,6 +206,191 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
           </dd>
         </div>
       </dl>
+
+      <div style={{ marginTop: "16px", display: "grid", gap: "12px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <button
+            type="button"
+            disabled={loadingOwnership}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            onClick={async () => {
+              if (ownershipCost) {
+                setOwnershipCost(null);
+                return;
+              }
+              setLoadingOwnership(true);
+              try {
+                const res = await apiRequest<OwnershipCostResult>(
+                  `/api/v1/catalog/listings/${slug}/ownership-cost/`,
+                  {
+                    method: "POST",
+                    body: { annual_km: annualKm },
+                  }
+                );
+                setOwnershipCost(res);
+              } catch {
+                setOwnershipCost(null);
+              } finally {
+                setLoadingOwnership(false);
+              }
+            }}
+          >
+            {ownershipCost
+              ? "Ocultar coste anual de uso"
+              : "Ver coste anual de mantenimiento y uso"}
+          </button>
+
+          <button
+            type="button"
+            disabled={loadingZbe}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            onClick={async () => {
+              if (zbeResult) {
+                setZbeResult(null);
+                return;
+              }
+              setLoadingZbe(true);
+              try {
+                const res = await apiRequest<ZbeMobilityResult>(
+                  `/api/v1/catalog/listings/${slug}/zbe-mobility-check/`,
+                  {
+                    method: "POST",
+                    body: { city: zbeCity, parks_on_street: true },
+                  }
+                );
+                setZbeResult(res);
+              } catch {
+                setZbeResult(null);
+              } finally {
+                setLoadingZbe(false);
+              }
+            }}
+          >
+            {zbeResult
+              ? "Ocultar movilidad ZBE"
+              : "Comprobar acceso ZBE y aparcamiento urbano"}
+          </button>
+        </div>
+
+        {ownershipCost && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <div>
+                <strong style={{ fontSize: "0.9rem" }}>
+                  Coste anual estimado: {formatPrice(ownershipCost.total_annual_eur)} ({formatPrice(ownershipCost.total_monthly_eur)}/mes)
+                </strong>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <label htmlFor="tco-annual-km" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                  Uso anual:
+                </label>
+                <select
+                  id="tco-annual-km"
+                  className="vm-select"
+                  value={annualKm}
+                  onChange={async (e) => {
+                    const nextKm = Number(e.target.value);
+                    setAnnualKm(nextKm);
+                    try {
+                      const res = await apiRequest<OwnershipCostResult>(
+                        `/api/v1/catalog/listings/${slug}/ownership-cost/`,
+                        { method: "POST", body: { annual_km: nextKm } }
+                      );
+                      setOwnershipCost(res);
+                    } catch {
+                      // silencioso
+                    }
+                  }}
+                  style={{ minHeight: "34px", width: "auto" }}
+                >
+                  <option value={10000}>10.000 km/año</option>
+                  <option value={15000}>15.000 km/año</option>
+                  <option value={25000}>25.000 km/año</option>
+                </select>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "8px" }}>
+              {(ownershipCost.breakdown ?? []).map((row, idx) => (
+                <div key={idx} style={{ fontSize: "0.82rem" }}>
+                  <div style={{ fontWeight: 600 }}>
+                    {row.concept}: <span className="vm-mono">{formatPrice(row.annual_eur)}</span>
+                  </div>
+                  <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>{row.detail}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {zbeResult && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "8px",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <strong style={{ fontSize: "0.9rem", color: "var(--vm-brand-accent)" }}>
+                {zbeResult.verdict_title_es}
+              </strong>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <label htmlFor="zbe-city-sel" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                  Ciudad:
+                </label>
+                <select
+                  id="zbe-city-sel"
+                  className="vm-select"
+                  value={zbeCity}
+                  onChange={async (e) => {
+                    const nextCity = e.target.value;
+                    setZbeCity(nextCity);
+                    try {
+                      const res = await apiRequest<ZbeMobilityResult>(
+                        `/api/v1/catalog/listings/${slug}/zbe-mobility-check/`,
+                        { method: "POST", body: { city: nextCity, parks_on_street: true } }
+                      );
+                      setZbeResult(res);
+                    } catch {
+                      // silencioso
+                    }
+                  }}
+                  style={{ minHeight: "34px", width: "auto" }}
+                >
+                  {["Madrid", "Barcelona", "Valencia", "Sevilla", "Málaga", "Bilbao", "Zaragoza", "Cáceres"].map(
+                    (c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--vm-text-primary)" }}>
+              {zbeResult.explanation_es}
+            </p>
+            {zbeResult.estimated_annual_urban_saving_eur > 0 && (
+              <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                Ahorro urbano estimado en zona regulada e IVTM:{" "}
+                <strong className="vm-mono">{formatPrice(zbeResult.estimated_annual_urban_saving_eur)}/año</strong>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 };

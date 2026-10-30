@@ -498,6 +498,20 @@ class SellerListingDetailView(APIView):
             return None, "forbidden"
         return listing, None
 
+    def get(self, request, public_id: str):
+        listing, err_reason = self._get_authorized_listing(request, public_id)
+        if err_reason == "draft_hidden":
+            return Response(
+                {"error": {"code": "not_found", "message": "El vehículo solicitado no existe."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if listing is None:
+            return Response(
+                {"error": {"code": "forbidden_not_owner", "message": "No puede acceder a anuncios de otros usuarios."}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(VehicleListingDetailSerializer(listing, context={"request": request}).data)
+
     def patch(self, request, public_id: str):
         listing, err_reason = self._get_authorized_listing(request, public_id)
         if err_reason == "draft_hidden":
@@ -739,7 +753,13 @@ class SellerListingImageDeleteView(APIView):
         if listing.owner_id != request.user.pk and not request.user.has_platform_perm("moderation.review_listings"):
             return Response(status=status.HTTP_403_FORBIDDEN)
         img = get_object_or_404(ListingImage, pk=image_id, listing=listing)
-        img.delete()
+        deleted_url = img.image_url
+        with transaction.atomic():
+            img.delete()
+            if listing.cover_image_url == deleted_url:
+                next_img = listing.images.order_by("display_order", "id").first()
+                listing.cover_image_url = next_img.image_url if next_img else ""
+                listing.save(update_fields=["cover_image_url"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

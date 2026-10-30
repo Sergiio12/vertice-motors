@@ -30,16 +30,27 @@ export const CatalogPage: React.FC = () => {
   const [alertFeedback, setAlertFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [smartSearchLoading, setSmartSearchLoading] = useState(false);
   const [smartSearchNote, setSmartSearchNote] = useState<string | null>(null);
+  const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [advisorUsage, setAdvisorUsage] = useState("ciudad_diario");
+  const [advisorMonthlyEur, setAdvisorMonthlyEur] = useState("550");
+  const [advisorNeedsZbe, setAdvisorNeedsZbe] = useState(false);
+  const [advisorLoading, setAdvisorLoading] = useState(false);
+  const [advisorResult, setAdvisorResult] = useState<{
+    advisor_summary_es: string;
+    results: VehicleListing[];
+  } | null>(null);
 
   const category = searchParams.get("category") ?? "";
   const brand = searchParams.get("brand") ?? "";
   const modelFilter = searchParams.get("model") ?? "";
   const q = searchParams.get("q") ?? "";
+  const province = searchParams.get("province") ?? "";
   const fuelType = searchParams.get("fuel_type") ?? "";
   const transmission = searchParams.get("transmission") ?? "";
   const environmentalBadge = searchParams.get("environmental_badge") ?? "";
   const minPrice = searchParams.get("min_price") ?? "";
   const maxPrice = searchParams.get("max_price") ?? "";
+  const maxMonthlyEur = searchParams.get("max_monthly_eur") ?? "";
   const minYear = searchParams.get("min_year") ?? "";
   const maxMileage = searchParams.get("max_mileage") ?? "";
   const sort = searchParams.get("sort") ?? config.sections.catalog_schema.default_sort;
@@ -201,6 +212,7 @@ export const CatalogPage: React.FC = () => {
   // Construcción de chips legibles para todos los filtros activos
   const activeFilterChips: { key: string; label: string }[] = [];
   if (q) activeFilterChips.push({ key: "q", label: `Búsqueda: «${q}»` });
+  if (province) activeFilterChips.push({ key: "province", label: `Provincia: ${province}` });
   if (category) {
     activeFilterChips.push({
       key: "category",
@@ -241,6 +253,12 @@ export const CatalogPage: React.FC = () => {
     activeFilterChips.push({
       key: "max_price",
       label: `Precio máx.: ${formatPrice(Number(maxPrice))}`,
+    });
+  }
+  if (maxMonthlyEur && Number(maxMonthlyEur) > 0) {
+    activeFilterChips.push({
+      key: "max_monthly_eur",
+      label: `Cuota máx.: ${formatPrice(Number(maxMonthlyEur))}/mes`,
     });
   }
   if (minYear) {
@@ -288,6 +306,18 @@ export const CatalogPage: React.FC = () => {
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          {isFeatureEnabled("advanced_search") && (
+            <button
+              type="button"
+              className={`vm-btn ${advisorOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              aria-expanded={advisorOpen}
+              onClick={() => setAdvisorOpen((v) => !v)}
+            >
+              <Sparkles size={16} aria-hidden="true" />
+              <span>Asistente de recomendación</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="vm-btn vm-btn-secondary"
@@ -550,6 +580,35 @@ export const CatalogPage: React.FC = () => {
               />
             </div>
 
+            <div>
+              <label htmlFor="flt-prov" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Provincia
+              </label>
+              <input
+                id="flt-prov"
+                className="vm-input"
+                placeholder="Ej. Madrid, Cáceres..."
+                value={province}
+                onChange={(e) => updateFilter("province", e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="flt-monthly" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Cuota máx. (€/mes)
+              </label>
+              <input
+                id="flt-monthly"
+                type="number"
+                min="0"
+                step="25"
+                className="vm-input"
+                placeholder="Sin límite"
+                value={maxMonthlyEur}
+                onChange={(e) => updateFilter("max_monthly_eur", e.target.value)}
+              />
+            </div>
+
             {filterableDynamicAttrs.map((attr) => {
               const paramKey = `attr_${attr.key}`;
               const currentVal = searchParams.get(paramKey) ?? "";
@@ -581,6 +640,138 @@ export const CatalogPage: React.FC = () => {
               return null;
             })}
           </div>
+        </section>
+      )}
+
+      {advisorOpen && isFeatureEnabled("advanced_search") && (
+        <section
+          aria-label="Asistente de recomendación"
+          className="vm-card"
+          style={{ padding: "18px", marginBottom: "18px", display: "grid", gap: "14px" }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px", alignItems: "end" }}>
+            <div>
+              <label htmlFor="adv-usage" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Uso habitual
+              </label>
+              <select
+                id="adv-usage"
+                className="vm-select"
+                value={advisorUsage}
+                onChange={(e) => setAdvisorUsage(e.target.value)}
+              >
+                <option value="ciudad_diario">Ciudad y trayectos diarios</option>
+                <option value="viajes_familia">Viajes largos y espacio</option>
+                <option value="mixto_polivalente">Uso mixto polivalente</option>
+                <option value="disfrute_deportivo">Conducción deportiva / ocio</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="adv-monthly" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Cuota orientativa máx. (€/mes)
+              </label>
+              <input
+                id="adv-monthly"
+                type="number"
+                min="100"
+                step="25"
+                className="vm-input"
+                value={advisorMonthlyEur}
+                onChange={(e) => setAdvisorMonthlyEur(e.target.value)}
+              />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", minHeight: "42px" }}>
+              <input
+                id="adv-zbe"
+                type="checkbox"
+                checked={advisorNeedsZbe}
+                onChange={(e) => setAdvisorNeedsZbe(e.target.checked)}
+              />
+              <label htmlFor="adv-zbe" style={{ fontSize: "0.84rem" }}>
+                Necesito acceso libre a ZBE
+              </label>
+            </div>
+            <div>
+              <button
+                type="button"
+                disabled={advisorLoading}
+                className="vm-btn vm-btn-primary"
+                onClick={async () => {
+                  setAdvisorLoading(true);
+                  try {
+                    const res = await apiRequest<{
+                      advisor_summary_es: string;
+                      results: VehicleListing[];
+                    }>("/api/v1/catalog/advisor/", {
+                      method: "POST",
+                      body: {
+                        usage_profile: advisorUsage,
+                        payment_mode: "monthly",
+                        max_monthly_eur: Number(advisorMonthlyEur) || 550,
+                        needs_zbe_access: advisorNeedsZbe,
+                      },
+                    });
+                    setAdvisorResult(res);
+                  } catch {
+                    setAdvisorResult(null);
+                  } finally {
+                    setAdvisorLoading(false);
+                  }
+                }}
+              >
+                {advisorLoading ? "Calculando..." : "Ver recomendaciones"}
+              </button>
+            </div>
+          </div>
+
+          {advisorResult && (
+            <div style={{ display: "grid", gap: "12px", paddingTop: "10px", borderTop: "1px solid var(--vm-border-subtle)" }}>
+              <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--vm-text-primary)", fontWeight: 500 }}>
+                {advisorResult.advisor_summary_es}
+              </p>
+              {advisorResult.results.length > 0 && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "12px" }}>
+                  {advisorResult.results.slice(0, 3).map((rec) => (
+                    <div
+                      key={rec.public_id}
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "6px",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                        <strong style={{ fontSize: "0.9rem" }}>{rec.title}</strong>
+                        {typeof rec.match_score_pct === "number" && (
+                          <span className="vm-badge vm-badge-accent">{rec.match_score_pct} % de encaje</span>
+                        )}
+                      </div>
+                      <div className="vm-mono" style={{ fontSize: "0.86rem", color: "var(--vm-brand-accent)" }}>
+                        {formatPrice(rec.price_eur)}
+                      </div>
+                      {(rec.match_reasons_es ?? []).length > 0 && (
+                        <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                          {rec.match_reasons_es?.join(" · ")}
+                        </div>
+                      )}
+                      <div>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                          onClick={() => navigate(`/vehiculo/${rec.slug}`)}
+                        >
+                          Ver ficha
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
