@@ -76,7 +76,7 @@ export const HomePage: React.FC = () => {
 
   const handleToggleFavorite = async (publicId: string) => {
     if (!user) {
-      navigate("/acceso");
+      navigate("/acceso?next=%2F");
       return;
     }
     try {
@@ -91,6 +91,10 @@ export const HomePage: React.FC = () => {
       // Silencioso si la sesión expiró
     }
   };
+
+  const availableHomeBrands = metadata.brands.filter(
+    (b) => !category || !b.category_slugs?.length || b.category_slugs.includes(category)
+  );
 
   const handleQuickSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,7 +273,16 @@ export const HomePage: React.FC = () => {
                     id="vm-home-cat"
                     className="vm-select"
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setCategory(nextCat);
+                      if (nextCat && brand) {
+                        const chosen = metadata.brands.find((b) => b.slug === brand);
+                        if (chosen && chosen.category_slugs?.length && !chosen.category_slugs.includes(nextCat)) {
+                          setBrand("");
+                        }
+                      }
+                    }}
                   >
                     <option value="">Todas</option>
                     <option value="coches">Coches</option>
@@ -291,7 +304,7 @@ export const HomePage: React.FC = () => {
                     onChange={(e) => setBrand(e.target.value)}
                   >
                     <option value="">Todas las marcas</option>
-                    {metadata.brands.map((b) => (
+                    {availableHomeBrands.map((b) => (
                       <option key={b.slug} value={b.slug}>
                         {b.name}
                       </option>

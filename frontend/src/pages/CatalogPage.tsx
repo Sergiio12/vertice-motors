@@ -1,16 +1,22 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { RotateCcw, SlidersHorizontal } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import type { PaginatedResponse, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 
+const CATEGORY_LABELS: Record<string, string> = {
+  coches: "Coches",
+  motos: "Motos",
+};
+
 export const CatalogPage: React.FC = () => {
-  const { config, metadata, uiLabel } = usePlatform();
+  const { config, metadata, formatPrice, formatMileage, uiLabel } = usePlatform();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [data, setData] = useState<PaginatedResponse<VehicleListing> | null>(null);
@@ -45,31 +51,42 @@ export const CatalogPage: React.FC = () => {
     (attr) => attr.is_filterable && (!category || attr.category_slug === category)
   );
 
-  const loadListings = useCallback(async () => {
-    setLoading(true);
-    try {
-      const qs = searchParams.toString();
-      const url = qs ? `/api/v1/catalog/listings/?${qs}` : "/api/v1/catalog/listings/";
-      const res = await apiRequest<PaginatedResponse<VehicleListing>>(url);
-      setData(res);
-    } catch {
-      setData({
-        count: 0,
-        total_pages: 1,
-        current_page: 1,
-        page_size: 12,
-        next: null,
-        previous: null,
-        results: [],
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [searchParams]);
+  const queryString = searchParams.toString();
 
   useEffect(() => {
-    void loadListings();
-  }, [loadListings]);
+    let cancelled = false;
+    setLoading(true);
+    const url = queryString ? `/api/v1/catalog/listings/?${queryString}` : "/api/v1/catalog/listings/";
+
+    apiRequest<PaginatedResponse<VehicleListing>>(url)
+      .then((res) => {
+        if (!cancelled) {
+          setData(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setData({
+            count: 0,
+            total_pages: 1,
+            current_page: 1,
+            page_size: 12,
+            next: null,
+            previous: null,
+            results: [],
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [queryString]);
 
   const updateFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -79,7 +96,12 @@ export const CatalogPage: React.FC = () => {
       next.delete(key);
     }
     if (key === "category") {
-      next.delete("brand");
+      if (value && next.get("brand")) {
+        const chosenBrand = metadata.brands.find((b) => b.slug === next.get("brand"));
+        if (chosenBrand && chosenBrand.category_slugs?.length && !chosenBrand.category_slugs.includes(value)) {
+          next.delete("brand");
+        }
+      }
       next.delete("model");
       Array.from(next.keys())
         .filter((k) => k.startsWith("attr_"))
@@ -100,7 +122,8 @@ export const CatalogPage: React.FC = () => {
 
   const handleToggleFavorite = async (publicId: string) => {
     if (!user) {
-      navigate("/acceso");
+      const returnUrl = `${location.pathname}${location.search}`;
+      navigate(`/acceso?next=${encodeURIComponent(returnUrl)}`);
       return;
     }
     try {
@@ -124,10 +147,68 @@ export const CatalogPage: React.FC = () => {
   };
 
   const catSchema = config.sections.catalog_schema;
+  const availableBrands = (metadata.brands ?? []).filter(
+    (b) => !category || !b.category_slugs?.length || b.category_slugs.includes(category)
+  );
   const availableModels = (metadata.models ?? []).filter(
     (m) => (!brand || m.brand_slug === brand) && (!category || m.category_slug === category)
   );
-  const hasActiveFilters = Array.from(searchParams.keys()).some((k) => k !== "sort" && k !== "page");
+
+  // Construcción de chips legibles para todos los filtros activos
+  const activeFilterChips: { key: string; label: string }[] = [];
+  if (q) activeFilterChips.push({ key: "q", label: `Búsqueda: «${q}»` });
+  if (category) {
+    activeFilterChips.push({
+      key: "category",
+      label: `Categoría: ${CATEGORY_LABELS[category] ?? category}`,
+    });
+  }
+  if (brand) {
+    const brandName = metadata.brands.find((b) => b.slug === brand)?.name ?? brand;
+    activeFilterChips.push({ key: "brand", label: `Marca: ${brandName}` });
+  }
+  if (modelFilter) {
+    const modelName = metadata.models.find((m) => m.slug === modelFilter)?.name ?? modelFilter;
+    activeFilterChips.push({ key: "model", label: `Modelo: ${modelName}` });
+  }
+  if (fuelType) {
+    const fuelLabel =
+      (catSchema.allowed_fuel_types ?? []).find((f) => f.value === fuelType)?.label ?? fuelType;
+    activeFilterChips.push({ key: "fuel_type", label: `Combustible: ${fuelLabel}` });
+  }
+  if (transmission) {
+    const transLabel =
+      (catSchema.allowed_transmissions ?? []).find((t) => t.value === transmission)?.label ?? transmission;
+    activeFilterChips.push({ key: "transmission", label: `Transmisión: ${transLabel}` });
+  }
+  if (maxPrice && Number(maxPrice) > 0) {
+    activeFilterChips.push({
+      key: "max_price",
+      label: `Precio máx.: ${formatPrice(Number(maxPrice))}`,
+    });
+  }
+  if (minYear) {
+    activeFilterChips.push({ key: "min_year", label: `Desde ${minYear}` });
+  }
+  if (maxMileage && Number(maxMileage) > 0) {
+    activeFilterChips.push({
+      key: "max_mileage",
+      label: `Máx.: ${formatMileage(Number(maxMileage))}`,
+    });
+  }
+  for (const [paramKey, val] of searchParams.entries()) {
+    if (paramKey.startsWith("attr_") && val) {
+      const rawAttrKey = paramKey.slice(5);
+      const attrDef = metadata.dynamicAttributes.find((a) => a.key === rawAttrKey);
+      activeFilterChips.push({
+        key: paramKey,
+        label: `${attrDef?.label ?? rawAttrKey}: ${val}`,
+      });
+    }
+  }
+
+  const hasActiveFilters = activeFilterChips.length > 0;
+  const isInitialLoading = loading && !data;
 
   return (
     <div className="vm-container" style={{ padding: "var(--vm-space-8) 0 var(--vm-space-12)" }}>
@@ -189,7 +270,7 @@ export const CatalogPage: React.FC = () => {
           className="vm-card"
           style={{
             padding: "18px",
-            marginBottom: "24px",
+            marginBottom: "18px",
             display: "grid",
             gap: "14px",
           }}
@@ -242,7 +323,7 @@ export const CatalogPage: React.FC = () => {
                 onChange={(e) => updateFilter("brand", e.target.value)}
               >
                 <option value="">Todas</option>
-                {metadata.brands.map((b) => (
+                {availableBrands.map((b) => (
                   <option key={b.slug} value={b.slug}>
                     {b.name}
                   </option>
@@ -388,31 +469,73 @@ export const CatalogPage: React.FC = () => {
               return null;
             })}
           </div>
-
-          {hasActiveFilters && (
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" className="vm-btn vm-btn-ghost" onClick={resetAllFilters}>
-                <RotateCcw size={15} aria-hidden="true" />
-                <span>Restablecer filtros</span>
-              </button>
-            </div>
-          )}
         </section>
       )}
 
+      {hasActiveFilters && (
+        <div
+          role="region"
+          aria-label="Filtros activos"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "8px",
+            marginBottom: "16px",
+          }}
+        >
+          {activeFilterChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => updateFilter(chip.key, "")}
+              aria-label={`Quitar filtro ${chip.label}`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                minHeight: "36px",
+                padding: "4px 12px",
+                borderRadius: "var(--vm-radius-md)",
+                border: "1px solid var(--vm-border-emerald)",
+                backgroundColor: "var(--vm-bg-elevated)",
+                color: "var(--vm-text-primary)",
+                fontSize: "0.8rem",
+                fontWeight: 500,
+                cursor: "pointer",
+              }}
+            >
+              <span>{chip.label}</span>
+              <X size={13} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+            </button>
+          ))}
+
+          <button
+            type="button"
+            className="vm-btn vm-btn-ghost"
+            onClick={resetAllFilters}
+            style={{ minHeight: "36px", padding: "4px 10px", fontSize: "0.8rem" }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            <span>Restablecer filtros</span>
+          </button>
+        </div>
+      )}
+
       <div
+        aria-live="polite"
         style={{
           marginBottom: "16px",
           fontSize: "0.86rem",
           color: "var(--vm-text-secondary)",
         }}
       >
-        {loading
+        {isInitialLoading
           ? "Cargando inventario..."
-          : `${data?.count ?? data?.results?.length ?? 0} vehículos disponibles`}
+          : `${data?.count ?? data?.results?.length ?? 0} vehículos disponibles${loading ? " · actualizando..." : ""}`}
       </div>
 
-      {loading ? (
+      {isInitialLoading ? (
         <div className="vm-catalog-grid">
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="vm-skeleton" style={{ height: "370px" }} />
@@ -434,7 +557,13 @@ export const CatalogPage: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="vm-catalog-grid">
+          <div
+            className="vm-catalog-grid"
+            style={{
+              opacity: loading ? 0.65 : 1,
+              transition: "opacity 160ms var(--vm-ease-luxury)",
+            }}
+          >
             {data.results.map((vehicle) => (
               <VehicleCard
                 key={vehicle.public_id}

@@ -100,11 +100,15 @@ export const AdminWorkspacePage: React.FC = () => {
   const [modListings, setModListings] = useState<VehicleListing[]>([]);
   const [modCounts, setModCounts] = useState<Record<string, number>>({});
   const [modFilter, setModFilter] = useState<string>("");
+  const [modSearch, setModSearch] = useState<string>("");
+  const [confirmModDeleteId, setConfirmModDeleteId] = useState<string | null>(null);
   const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
   const [abuseReports, setAbuseReports] = useState<AbuseReportItem[]>([]);
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [userSearch, setUserSearch] = useState<string>("");
+  const [confirmUserDeleteId, setConfirmUserDeleteId] = useState<string | null>(null);
   const [rolesList, setRolesList] = useState<RoleItem[]>([]);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
   const [cmsFaqs, setCmsFaqs] = useState<FaqItem[]>([]);
@@ -167,10 +171,19 @@ export const AdminWorkspacePage: React.FC = () => {
 
   useEffect(() => {
     if (!user) return;
-    if (activeTab === "moderation") void loadModeration();
-    if (activeTab === "reports") void loadAbuseReports();
-    if (activeTab === "users") void loadUsersAndRoles();
-    if (activeTab === "cms") void loadCms();
+    const handleLoadError = (err: unknown) => {
+      setFeedback({
+        ok: false,
+        text:
+          err instanceof ApiRequestError
+            ? err.message
+            : "No se pudieron cargar los datos de administración.",
+      });
+    };
+    if (activeTab === "moderation") void loadModeration().catch(handleLoadError);
+    if (activeTab === "reports") void loadAbuseReports().catch(handleLoadError);
+    if (activeTab === "users") void loadUsersAndRoles().catch(handleLoadError);
+    if (activeTab === "cms") void loadCms().catch(handleLoadError);
   }, [user, activeTab, loadModeration, loadAbuseReports, loadUsersAndRoles, loadCms]);
 
   if (loading) {
@@ -545,27 +558,49 @@ export const AdminWorkspacePage: React.FC = () => {
 
       {activeTab === "moderation" && canModerate && (
         <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-            {[
-              ["", "Todos"],
-              ["pending_moderation", `Solicitudes pendientes (${modCounts.pending_moderation ?? 0})`],
-              ["published", `Publicados (${modCounts.published ?? 0})`],
-              ["draft", `Borradores (${modCounts.draft ?? 0})`],
-              ["sold", `Vendidos (${modCounts.sold ?? 0})`],
-              ["rejected", `Rechazados (${modCounts.rejected ?? 0})`],
-            ].map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                className={`vm-btn vm-btn-sm ${modFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
-                onClick={() => setModFilter(val)}
-              >
-                {label}
-              </button>
-            ))}
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "10px", alignItems: "center" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+              {[
+                ["", "Todos"],
+                ["pending_moderation", `Solicitudes pendientes (${modCounts.pending_moderation ?? 0})`],
+                ["published", `Publicados (${modCounts.published ?? 0})`],
+                ["draft", `Borradores (${modCounts.draft ?? 0})`],
+                ["sold", `Vendidos (${modCounts.sold ?? 0})`],
+                ["rejected", `Rechazados (${modCounts.rejected ?? 0})`],
+              ].map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={`vm-btn vm-btn-sm ${modFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
+                  onClick={() => setModFilter(val)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="search"
+              aria-label="Filtrar anuncios en moderación"
+              className="vm-input"
+              placeholder="Buscar por título, marca o ciudad..."
+              value={modSearch}
+              onChange={(e) => setModSearch(e.target.value)}
+              style={{ maxWidth: "290px", minHeight: "40px" }}
+            />
           </div>
 
-          {modListings.map((item) => {
+          {modListings
+            .filter((item) => {
+              const q = modSearch.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                item.title.toLowerCase().includes(q) ||
+                (item.brand_name ?? "").toLowerCase().includes(q) ||
+                (item.city ?? "").toLowerCase().includes(q)
+              );
+            })
+            .map((item) => {
             const thumbUrl = item.primary_image || item.cover_image_url;
             const isPending = item.status === "pending_moderation";
             const locationLabel =
@@ -692,20 +727,41 @@ export const AdminWorkspacePage: React.FC = () => {
                     >
                       {item.is_featured ? "★ Destacado" : "☆ Destacar"}
                     </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await apiRequest(`/api/v1/seller/listings/${item.public_id}/`, {
-                          method: "DELETE",
-                        });
-                        await loadModeration();
-                        setFeedback({ ok: true, text: "Anuncio eliminado permanentemente." });
-                      }}
-                      className="vm-btn vm-btn-ghost vm-btn-sm"
-                      style={{ color: "var(--vm-status-danger)" }}
-                    >
-                      Eliminar
-                    </button>
+                    {confirmModDeleteId !== item.public_id ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmModDeleteId(item.public_id)}
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                        style={{ color: "var(--vm-status-danger)" }}
+                      >
+                        Eliminar
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/api/v1/seller/listings/${item.public_id}/`, {
+                              method: "DELETE",
+                            });
+                            setConfirmModDeleteId(null);
+                            await loadModeration();
+                            setFeedback({ ok: true, text: "Anuncio eliminado permanentemente." });
+                          }}
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                          style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmModDeleteId(null)}
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                        >
+                          Cancelar
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1256,9 +1312,39 @@ export const AdminWorkspacePage: React.FC = () => {
       {activeTab === "users" && canUsers && (
         <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
           <section className="vm-panel">
-            <h2 style={{ marginTop: 0 }}>Directorio de cuentas de usuarios</h2>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+                marginBottom: "16px",
+              }}
+            >
+              <h2 style={{ margin: 0 }}>Directorio de cuentas de usuarios</h2>
+              <input
+                type="search"
+                aria-label="Buscar cuenta de usuario"
+                className="vm-input"
+                placeholder="Filtrar por nombre o correo..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                style={{ maxWidth: "280px", minHeight: "40px" }}
+              />
+            </div>
             <div style={{ display: "grid", gap: "12px" }}>
-              {usersList.map((u) => (
+              {usersList
+                .filter((u) => {
+                  const q = userSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    u.full_name.toLowerCase().includes(q) ||
+                    u.email.toLowerCase().includes(q) ||
+                    u.role_slug.toLowerCase().includes(q)
+                  );
+                })
+                .map((u) => (
                 <div
                   key={u.public_id}
                   style={{
@@ -1321,20 +1407,41 @@ export const AdminWorkspacePage: React.FC = () => {
                       >
                         {u.account_status === "active" ? "Sancionar / Suspender" : "Reactivar cuenta"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiRequest(`/api/v1/admin/users/${u.public_id}/`, {
-                            method: "DELETE",
-                          });
-                          await loadUsersAndRoles();
-                          setFeedback({ ok: true, text: "Cuenta de usuario eliminada." });
-                        }}
-                        className="vm-btn vm-btn-ghost vm-btn-sm"
-                        style={{ color: "var(--vm-status-danger)" }}
-                      >
-                        Eliminar cuenta
-                      </button>
+                      {confirmUserDeleteId !== u.public_id ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmUserDeleteId(u.public_id)}
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          style={{ color: "var(--vm-status-danger)" }}
+                        >
+                          Eliminar cuenta
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiRequest(`/api/v1/admin/users/${u.public_id}/`, {
+                                method: "DELETE",
+                              });
+                              setConfirmUserDeleteId(null);
+                              await loadUsersAndRoles();
+                              setFeedback({ ok: true, text: "Cuenta de usuario eliminada." });
+                            }}
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
+                          >
+                            Confirmar baja
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmUserDeleteId(null)}
+                            className="vm-btn vm-btn-ghost vm-btn-sm"
+                          >
+                            Cancelar
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

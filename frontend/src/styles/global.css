@@ -314,7 +314,7 @@ img {
 
 .vm-luxury-header-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: 16px;
   min-height: 78px;
@@ -612,7 +612,7 @@ img {
   background-color: rgba(16, 61, 43, 0.38);
 }
 
-@media (max-width: 1040px) {
+@media (max-width: 1180px) {
   .vm-luxury-header-inner {
     grid-template-columns: minmax(0, 1fr) auto;
     min-height: 68px;

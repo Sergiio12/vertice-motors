@@ -22,6 +22,17 @@ const TRANSMISSION_LABELS: Record<string, string> = {
   manual: "Manual",
 };
 
+function formatDgtShortCode(code?: string): string | null {
+  if (!code) return null;
+  const normalized = code.trim().toUpperCase();
+  if (!normalized || normalized === "SIN") return null;
+  if (normalized === "0" || normalized.startsWith("0 ")) return "DGT CERO";
+  if (normalized === "ECO") return "DGT ECO";
+  if (normalized === "C") return "DGT C";
+  if (normalized === "B") return "DGT B";
+  return `DGT ${normalized}`;
+}
+
 export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
   const { formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { isCompared, toggleCompare } = useCompare();
@@ -35,7 +46,18 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
   const fuelLabel = FUEL_LABELS[vehicle.fuel_type] ?? vehicle.fuel_type;
   const transLabel = TRANSMISSION_LABELS[vehicle.transmission] ?? vehicle.transmission;
   const locationText =
-    vehicle.location_label_es || (vehicle.city ? `${vehicle.city} (${vehicle.province})` : vehicle.province);
+    vehicle.location_label_es ||
+    (vehicle.city &&
+    vehicle.province &&
+    vehicle.city.trim().toLowerCase() !== vehicle.province.trim().toLowerCase()
+      ? `${vehicle.city} (${vehicle.province})`
+      : vehicle.city || vehicle.province);
+
+  const dgtChip = formatDgtShortCode(vehicle.environmental_badge?.code);
+  const showMonthly =
+    isFeatureEnabled("financing_simulator") &&
+    typeof vehicle.monthly_from_eur === "number" &&
+    vehicle.monthly_from_eur > 0;
 
   const detailCtaLabel = uiLabel("card_detail_cta", "Ver ficha");
   const compareBtnLabel = uiLabel("card_compare_cta", "Comparar");
@@ -82,23 +104,51 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
           )}
         </Link>
 
-        {vehicle.status === "sold" && (
-          <span
-            style={{
-              position: "absolute",
-              top: "10px",
-              left: "10px",
-              padding: "4px 10px",
-              borderRadius: "var(--vm-radius-sm)",
-              backgroundColor: "rgba(5, 7, 6, 0.88)",
-              color: "#E5B24A",
-              fontSize: "0.75rem",
-              fontWeight: 700,
-            }}
-          >
-            Vendido
-          </span>
-        )}
+        <div
+          style={{
+            position: "absolute",
+            top: "10px",
+            left: "10px",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "6px",
+            pointerEvents: "none",
+          }}
+        >
+          {vehicle.status === "sold" && (
+            <span
+              style={{
+                padding: "4px 10px",
+                borderRadius: "var(--vm-radius-sm)",
+                backgroundColor: "#070B09",
+                border: "1px solid #594418",
+                color: "#F5B942",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+              }}
+            >
+              Vendido
+            </span>
+          )}
+
+          {dgtChip && (
+            <span
+              title={vehicle.environmental_badge?.label}
+              style={{
+                padding: "4px 9px",
+                borderRadius: "var(--vm-radius-sm)",
+                backgroundColor: "#070B09",
+                border: "1px solid #1C3A2B",
+                color: "#EDF3EF",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                letterSpacing: "0.01em",
+              }}
+            >
+              {dgtChip}
+            </span>
+          )}
+        </div>
 
         {isFeatureEnabled("favorites") && onToggleFavorite && (
           <button
@@ -118,7 +168,7 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               height: "44px",
               borderRadius: "var(--vm-radius-md)",
               border: "1px solid var(--vm-border-subtle)",
-              backgroundColor: "rgba(5, 7, 6, 0.82)",
+              backgroundColor: "#070B09",
               color: vehicle.is_favorited ? "var(--vm-brand-accent)" : "var(--vm-text-primary)",
               display: "inline-flex",
               alignItems: "center",
@@ -160,16 +210,31 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
             )}
           </div>
 
-          <div
-            className="vm-mono"
-            style={{
-              fontWeight: 700,
-              fontSize: "1.08rem",
-              color: "var(--vm-brand-accent)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {formatPrice(vehicle.price_eur)}
+          <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <div
+              className="vm-mono"
+              style={{
+                fontWeight: 700,
+                fontSize: "1.08rem",
+                color: "var(--vm-brand-accent)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {formatPrice(vehicle.price_eur)}
+            </div>
+            {showMonthly && (
+              <div
+                className="vm-mono"
+                style={{
+                  marginTop: "2px",
+                  fontSize: "0.78rem",
+                  color: "var(--vm-text-secondary)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Desde {formatPrice(vehicle.monthly_from_eur!)}/mes
+              </div>
+            )}
           </div>
         </div>
 

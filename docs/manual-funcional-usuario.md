@@ -91,14 +91,15 @@ Para evitar saturar la vista inicial, las herramientas avanzadas se despliegan �
 
 ---
 
-## 6. Área privada del Usuario: solicitudes de publicación, guardados y privacidad RGPD
+## 6. Área privada del Usuario: solicitudes de publicación, consultas, citas, guardados y privacidad RGPD
 
-En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cuatro apartados claros:
+En **`/mi-cuenta`**, la persona con rol **Usuario** dispone de cinco apartados claros:
 
-1. **Mis solicitudes:** consulta el estado de los vehículos enviados a revisión (*Pendiente de aprobación*, *Publicado* o *Rechazado*) y permite exportar su listado en CSV cifrado.
-2. **Solicitar publicación:** formulario estructurado para enviar al administrador una solicitud de publicación de **coche o motocicleta** con fotografía (limpiando metadatos EXIF de ubicación automáticamente).
+1. **Mis solicitudes:** consulta el estado de los vehículos enviados a revisión (*Pendiente de aprobación*, *Publicado*, *Vendido*, *Retirado* o *Rechazado*), permite editar en línea precio, kilometraje o descripción (reenviando a revisión si procede), marcar como vendido o retirar un anuncio, y exportar su listado en CSV.
+2. **Solicitar publicación:** formulario estructurado con filtrado automático de marcas y modelos por segmento (**Coche** o **Motocicleta**), color exterior y carga de fotografía (limpiando metadatos EXIF de ubicación automáticamente).
 3. **Guardados:** listado privado de vehículos marcados como favoritos para consultarlos o retirarlos con un clic.
-4. **Perfil y seguridad:** edición de datos personales, consulta de sesiones activas y **descarga inmediata de datos personales en formato JSON (portabilidad RGPD)**.
+4. **Consultas y citas:** bandeja unificada para consultar respuestas recibidas, cancelar citas programadas en un clic o atender las consultas y visitas solicitadas sobre sus propios anuncios.
+5. **Perfil y seguridad:** edición de datos personales, cierre individual o masivo de sesiones activas en otros dispositivos, **descarga inmediata de datos personales en formato JSON (portabilidad RGPD)** y solicitud voluntaria de baja con anonimización de cuenta.
 
 ---
 

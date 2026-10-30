@@ -1,13 +1,24 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { Download, Heart, PlusCircle, Shield, UserCheck } from "lucide-react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Download,
+  Edit3,
+  Heart,
+  LogOut,
+  MessageSquare,
+  PlusCircle,
+  Shield,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
 import { VehicleCard } from "../components/VehicleCard";
+import { ReauthModal } from "../components/ReauthModal";
 import type { VehicleListing } from "../types/domain";
 
-type PortalTab = "requests" | "publish" | "favorites" | "profile";
+type PortalTab = "requests" | "publish" | "favorites" | "inquiries" | "profile";
 
 interface SessionItem {
   session_token: string;
@@ -18,19 +29,77 @@ interface SessionItem {
   is_current: boolean;
 }
 
+interface InquiryItem {
+  id: number;
+  listing_title: string;
+  listing_slug: string;
+  sender_name: string;
+  sender_email: string;
+  sender_phone: string;
+  topic: string;
+  message: string;
+  reply_message: string;
+  replied_at: string | null;
+  status: string;
+  status_label?: string;
+  created_at: string;
+}
+
+interface AppointmentItem {
+  public_id: string;
+  listing_title: string;
+  listing_slug: string;
+  appointment_kind: string;
+  scheduled_for: string;
+  requester_name: string;
+  requester_email: string;
+  requester_phone: string;
+  notes: string;
+  seller_response: string;
+  status: string;
+  created_at: string;
+}
+
 const STATUS_BADGES: Record<string, { label: string; color: string }> = {
   published: { label: "Publicado", color: "var(--vm-brand-accent)" },
+  paused: { label: "Pausado", color: "#E5B24A" },
   pending_moderation: { label: "Pendiente de aprobación", color: "#E5B24A" },
   rejected: { label: "Rechazado por administración", color: "var(--vm-status-danger)" },
   sold: { label: "Vendido", color: "var(--vm-text-secondary)" },
+  withdrawn: { label: "Retirado", color: "var(--vm-text-secondary)" },
   draft: { label: "Borrador (solo admin)", color: "var(--vm-text-secondary)" },
   archived: { label: "Archivado", color: "var(--vm-text-secondary)" },
 };
 
+const APPOINTMENT_KIND_LABELS: Record<string, string> = {
+  visita_presencial: "Visita presencial",
+  prueba_dinamica: "Prueba dinámica",
+  videollamada: "Videollamada",
+};
+
+const APPOINTMENT_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  pending: { label: "Pendiente de confirmar", color: "#E5B24A" },
+  confirmed: { label: "Confirmada", color: "var(--vm-brand-accent)" },
+  cancelled: { label: "Cancelada", color: "var(--vm-text-secondary)" },
+  completed: { label: "Realizada", color: "var(--vm-text-secondary)" },
+};
+
+function formatDateTimeEs(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("es-ES", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
 export const AccountPortalPage: React.FC = () => {
-  const { user, loading, refreshSession } = useAuth();
+  const { user, loading, refreshSession, logout } = useAuth();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled } = usePlatform();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   useEffect(() => {
     document.title = `Mi cuenta — ${config.sections.visual_identity.brand_name || "VÉRTICE Motors"}`;
@@ -42,6 +111,8 @@ export const AccountPortalPage: React.FC = () => {
       ? "publish"
       : rawTab === "favorites" || rawTab === "guardados"
       ? "favorites"
+      : rawTab === "inquiries" || rawTab === "consultas" || rawTab === "appointments"
+      ? "inquiries"
       : rawTab === "profile" || rawTab === "security"
       ? "profile"
       : "requests";
@@ -51,7 +122,19 @@ export const AccountPortalPage: React.FC = () => {
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [sentInquiries, setSentInquiries] = useState<InquiryItem[]>([]);
+  const [receivedInquiries, setReceivedInquiries] = useState<InquiryItem[]>([]);
+  const [myAppointments, setMyAppointments] = useState<AppointmentItem[]>([]);
+  const [receivedAppointments, setReceivedAppointments] = useState<AppointmentItem[]>([]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [loadingTab, setLoadingTab] = useState(false);
+
+  // Edición rápida en línea de anuncio propio
+  const [editingListingId, setEditingListingId] = useState<string | null>(null);
+  const [editPriceEur, setEditPriceEur] = useState("");
+  const [editMileageKm, setEditMileageKm] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [listingActionMsg, setListingActionMsg] = useState("");
 
   // Formulario limpio de solicitud de publicación de coche o motocicleta
   const [categorySlug, setCategorySlug] = useState<"coches" | "motos">("coches");
@@ -66,7 +149,7 @@ export const AccountPortalPage: React.FC = () => {
   const [priceEur, setPriceEur] = useState("48900");
   const [province, setProvince] = useState("Madrid");
   const [city, setCity] = useState(user?.city || "Madrid");
-  const [color] = useState("Negro");
+  const [color, setColor] = useState("Negro Metalizado");
   const [description, setDescription] = useState("");
   const [adminInitialStatus, setAdminInitialStatus] = useState<"published" | "draft">("published");
   const [dynAttrs, setDynAttrs] = useState<Record<string, string>>({
@@ -80,11 +163,16 @@ export const AccountPortalPage: React.FC = () => {
   const [submitFeedback, setSubmitFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Edición de perfil básico
+  // Edición de perfil, sesiones, reautenticación RGPD y borrado de cuenta
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [userCity, setUserCity] = useState(user?.city ?? "");
   const [profileMsg, setProfileMsg] = useState("");
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [pendingSensitiveOp, setPendingSensitiveOp] = useState<(() => Promise<void>) | null>(null);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     if (user) {
@@ -124,12 +212,44 @@ export const AccountPortalPage: React.FC = () => {
     }
   }, []);
 
+  const loadInquiriesAndAppointments = useCallback(async () => {
+    setLoadingTab(true);
+    try {
+      const [sentInq, myAppt, recvInq, recvAppt] = await Promise.all([
+        apiRequest<{ results?: InquiryItem[] }>("/api/v1/inquiries/mine/", { bypassCache: true }).catch(
+          () => ({ results: [] })
+        ),
+        apiRequest<{ results?: AppointmentItem[] }>("/api/v1/appointments/mine/", {
+          bypassCache: true,
+        }).catch(() => ({ results: [] })),
+        apiRequest<{ results?: InquiryItem[] }>("/api/v1/seller/inquiries/", { bypassCache: true }).catch(
+          () => ({ results: [] })
+        ),
+        apiRequest<{ results?: AppointmentItem[] }>("/api/v1/seller/appointments/", {
+          bypassCache: true,
+        }).catch(() => ({ results: [] })),
+      ]);
+      setSentInquiries(Array.isArray(sentInq?.results) ? sentInq.results : []);
+      setMyAppointments(Array.isArray(myAppt?.results) ? myAppt.results : []);
+      setReceivedInquiries(Array.isArray(recvInq?.results) ? recvInq.results : []);
+      setReceivedAppointments(Array.isArray(recvAppt?.results) ? recvAppt.results : []);
+    } finally {
+      setLoadingTab(false);
+    }
+  }, []);
+
   const loadSecurity = useCallback(async () => {
     try {
-      const res = await apiRequest<{ results: SessionItem[] }>("/api/v1/auth/sessions/", {
-        bypassCache: true,
-      });
-      setSessions(Array.isArray(res?.results) ? res.results : []);
+      const res = await apiRequest<{ sessions?: SessionItem[]; results?: SessionItem[] }>(
+        "/api/v1/auth/sessions/",
+        { bypassCache: true }
+      );
+      const list = Array.isArray(res?.sessions)
+        ? res.sessions
+        : Array.isArray(res?.results)
+        ? res.results
+        : [];
+      setSessions(list);
     } catch {
       setSessions([]);
     }
@@ -139,8 +259,9 @@ export const AccountPortalPage: React.FC = () => {
     if (!user) return;
     if (activeTab === "requests") void loadRequests();
     if (activeTab === "favorites") void loadFavorites();
+    if (activeTab === "inquiries") void loadInquiriesAndAppointments();
     if (activeTab === "profile") void loadSecurity();
-  }, [user, activeTab, loadRequests, loadFavorites, loadSecurity]);
+  }, [user, activeTab, loadRequests, loadFavorites, loadInquiriesAndAppointments, loadSecurity]);
 
   if (loading) {
     return (
@@ -158,9 +279,51 @@ export const AccountPortalPage: React.FC = () => {
     setSearchParams({ tab });
   };
 
+  const fallbackBrands =
+    categorySlug === "motos"
+      ? [
+          { slug: "ducati", name: "Ducati", category_slugs: ["motos"] },
+          { slug: "bmw", name: "BMW", category_slugs: ["coches", "motos"] },
+          { slug: "triumph", name: "Triumph", category_slugs: ["motos"] },
+        ]
+      : [
+          { slug: "porsche", name: "Porsche", category_slugs: ["coches"] },
+          { slug: "bmw", name: "BMW", category_slugs: ["coches", "motos"] },
+          { slug: "mercedes-benz", name: "Mercedes-Benz", category_slugs: ["coches"] },
+        ];
+
+  const categoryBrands =
+    metadata.brands.length > 0
+      ? metadata.brands.filter(
+          (b) => !b.category_slugs?.length || b.category_slugs.includes(categorySlug)
+        )
+      : fallbackBrands;
+
+  const suggestedModels = (metadata.models ?? []).filter(
+    (m) => m.category_slug === categorySlug && (!brandSlug || m.brand_slug === brandSlug)
+  );
+
   const categoryDynamicDefinitions = (metadata.dynamicAttributes ?? []).filter(
     (d) => d.category_slug === categorySlug
   );
+
+  const handleCategoryChange = (nextCategory: "coches" | "motos") => {
+    setCategorySlug(nextCategory);
+    const matchingBrands =
+      metadata.brands.length > 0
+        ? metadata.brands.filter(
+            (b) => !b.category_slugs?.length || b.category_slugs.includes(nextCategory)
+          )
+        : nextCategory === "motos"
+        ? [{ slug: "ducati", name: "Ducati" }]
+        : [{ slug: "porsche", name: "Porsche" }];
+    if (matchingBrands.length > 0 && !matchingBrands.some((b) => b.slug === brandSlug)) {
+      setBrandSlug(matchingBrands[0].slug);
+    }
+    if (nextCategory === "motos" && transmission === "automatico") {
+      setTransmission("manual");
+    }
+  };
 
   const handlePublishRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,7 +362,7 @@ export const AccountPortalPage: React.FC = () => {
           price_eur: Number(priceEur),
           province: province.trim(),
           city: city.trim(),
-          color: color.trim(),
+          color: color.trim() || "Negro",
           description: description.trim(),
           dynamic_attributes: dynamicPayload,
           ...(isAdmin ? { status: adminInitialStatus } : {}),
@@ -239,6 +402,93 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const openOwnerEdit = (item: VehicleListing) => {
+    setEditingListingId(item.public_id);
+    setEditPriceEur(String(item.price_eur));
+    setEditMileageKm(String(item.mileage_km));
+    setEditDescription(item.description ?? "");
+    setListingActionMsg("");
+  };
+
+  const handleSaveOwnerListing = async (e: React.FormEvent, publicId: string) => {
+    e.preventDefault();
+    setListingActionMsg("");
+    try {
+      await apiRequest(`/api/v1/seller/listings/${publicId}/`, {
+        method: "PATCH",
+        body: {
+          price_eur: Number(editPriceEur),
+          mileage_km: Number(editMileageKm),
+          ...(editDescription.trim() ? { description: editDescription.trim() } : {}),
+        },
+      });
+      setEditingListingId(null);
+      setListingActionMsg("Anuncio actualizado correctamente.");
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError ? err.message : "No se pudieron guardar los cambios."
+      );
+    }
+  };
+
+  const handleListingTransition = async (publicId: string, action: "mark_sold" | "withdraw") => {
+    setListingActionMsg("");
+    try {
+      await apiRequest(`/api/v1/seller/listings/${publicId}/transition/`, {
+        method: "POST",
+        body: { action },
+      });
+      setListingActionMsg(
+        action === "mark_sold" ? "Vehículo marcado como vendido." : "Solicitud retirada del catálogo."
+      );
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError ? err.message : "No se pudo actualizar el estado."
+      );
+    }
+  };
+
+  const handleCancelMyAppointment = async (publicId: string) => {
+    try {
+      await apiRequest(`/api/v1/appointments/mine/${publicId}/cancel/`, { method: "POST" });
+      await loadInquiriesAndAppointments();
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const handleReplyInquiry = async (inquiryId: number) => {
+    const replyText = (replyDrafts[inquiryId] ?? "").trim();
+    if (!replyText) return;
+    try {
+      await apiRequest(`/api/v1/seller/inquiries/${inquiryId}/`, {
+        method: "PATCH",
+        body: { reply_message: replyText },
+      });
+      setReplyDrafts((prev) => ({ ...prev, [inquiryId]: "" }));
+      await loadInquiriesAndAppointments();
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const handleUpdateSellerAppointment = async (
+    publicId: string,
+    nextStatus: "confirmed" | "cancelled"
+  ) => {
+    try {
+      await apiRequest(`/api/v1/seller/appointments/${publicId}/`, {
+        method: "PATCH",
+        body: { status: nextStatus },
+      });
+      await loadInquiriesAndAppointments();
+    } catch {
+      // Silencioso
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileMsg("");
@@ -254,20 +504,73 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const executeGdprExport = async () => {
+    if (!user) return;
+    const payload = await apiRequest<Record<string, unknown>>("/api/v1/auth/gdpr/export/", {
+      bypassCache: true,
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `vertice-motors-datos-${user.public_id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setProfileMsg("Archivo de datos personales descargado.");
+  };
+
   const handleDownloadGdpr = async () => {
+    setProfileMsg("");
     try {
-      const payload = await apiRequest<Record<string, unknown>>("/api/v1/auth/gdpr/export/", {
-        bypassCache: true,
+      await executeGdprExport();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingSensitiveOp(() => executeGdprExport);
+        setReauthOpen(true);
+        return;
+      }
+      setProfileMsg(
+        err instanceof ApiRequestError ? err.message : "No se pudo descargar el archivo de portabilidad."
+      );
+    }
+  };
+
+  const handleRevokeSession = async (sessionToken: string) => {
+    try {
+      await apiRequest(`/api/v1/auth/sessions/${encodeURIComponent(sessionToken)}/revoke/`, {
+        method: "POST",
       });
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `vertice-motors-datos-${user.public_id}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      setProfileMsg("Sesión cerrada correctamente.");
+      await loadSecurity();
     } catch {
-      setProfileMsg("No se pudo descargar el archivo de portabilidad.");
+      setProfileMsg("No se pudo cerrar esa sesión.");
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    try {
+      await apiRequest("/api/v1/auth/sessions/revoke-others/", { method: "POST" });
+      setProfileMsg("Se han cerrado todas las demás sesiones activas.");
+      await loadSecurity();
+    } catch {
+      setProfileMsg("No se pudieron cerrar las demás sesiones.");
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError("");
+    try {
+      await apiRequest("/api/v1/auth/account/delete/", {
+        method: "POST",
+        body: { password: deletePassword },
+      });
+      await logout();
+      navigate("/");
+    } catch (err) {
+      setDeleteError(
+        err instanceof ApiRequestError ? err.message : "No se pudo eliminar la cuenta."
+      );
     }
   };
 
@@ -302,8 +605,23 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const otherActiveSessionsCount = sessions.filter((s) => !s.is_current).length;
+
   return (
     <div className="vm-container" style={{ padding: "var(--vm-space-8) 0 var(--vm-space-12)" }}>
+      <ReauthModal
+        open={reauthOpen}
+        onClose={() => setReauthOpen(false)}
+        onVerified={() => {
+          setReauthOpen(false);
+          if (pendingSensitiveOp) {
+            void pendingSensitiveOp().catch(() => {
+              setProfileMsg("No se pudo completar la operación solicitada.");
+            });
+          }
+        }}
+      />
+
       <div
         style={{
           display: "flex",
@@ -380,6 +698,19 @@ export const AccountPortalPage: React.FC = () => {
           </button>
         )}
 
+        {(isFeatureEnabled("seller_contact") || isFeatureEnabled("appointment_booking")) && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "inquiries"}
+            className={`vm-btn ${activeTab === "inquiries" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onClick={() => setTab("inquiries")}
+          >
+            <MessageSquare size={16} aria-hidden="true" />
+            <span>Consultas y citas</span>
+          </button>
+        )}
+
         <button
           type="button"
           role="tab"
@@ -395,7 +726,14 @@ export const AccountPortalPage: React.FC = () => {
       {/* Pestaña 1: Solicitudes enviadas */}
       {activeTab === "requests" && (
         <section style={{ display: "grid", gap: "14px" }}>
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+            {listingActionMsg ? (
+              <span role="status" style={{ fontSize: "0.86rem", color: "var(--vm-brand-accent)" }}>
+                {listingActionMsg}
+              </span>
+            ) : (
+              <span />
+            )}
             <button type="button" className="vm-btn vm-btn-ghost" onClick={handleExportCsv}>
               <Download size={15} aria-hidden="true" />
               <span>Exportar CSV</span>
@@ -418,49 +756,171 @@ export const AccountPortalPage: React.FC = () => {
                 label: item.status,
                 color: "var(--vm-text-secondary)",
               };
+              const isEditingThis = editingListingId === item.public_id;
               return (
                 <article
                   key={item.public_id}
                   className="vm-card"
                   style={{
                     padding: "18px 20px",
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "14px",
+                    display: "grid",
+                    gap: "12px",
                   }}
                 >
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                      <h2 style={{ margin: 0, fontSize: "1.08rem" }}>{item.title}</h2>
-                      <span
-                        style={{
-                          fontSize: "0.78rem",
-                          fontWeight: 700,
-                          color: badge.color,
-                          padding: "3px 10px",
-                          borderRadius: "var(--vm-radius-sm)",
-                          backgroundColor: "var(--vm-bg-elevated)",
-                        }}
-                      >
-                        {badge.label}
-                      </span>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "14px",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                        <h2 style={{ margin: 0, fontSize: "1.08rem" }}>{item.title}</h2>
+                        <span
+                          style={{
+                            fontSize: "0.78rem",
+                            fontWeight: 700,
+                            color: badge.color,
+                            padding: "3px 10px",
+                            borderRadius: "var(--vm-radius-sm)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                          }}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <div className="vm-mono" style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                        {formatPrice(item.price_eur)} · {item.year} · {formatMileage(item.mileage_km)} · {item.city}
+                      </div>
+                      {item.moderation_notes && (
+                        <p style={{ margin: "6px 0 0", fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                          Nota de revisión: {item.moderation_notes}
+                        </p>
+                      )}
                     </div>
-                    <div className="vm-mono" style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
-                      {formatPrice(item.price_eur)} · {item.year} · {formatMileage(item.mileage_km)} · {item.city}
+
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                      {item.status === "published" && (
+                        <Link to={`/vehiculo/${item.slug}`} className="vm-btn vm-btn-secondary">
+                          Ver anuncio público
+                        </Link>
+                      )}
+
+                      {item.status !== "sold" && item.status !== "withdrawn" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-secondary"
+                          onClick={() =>
+                            isEditingThis ? setEditingListingId(null) : openOwnerEdit(item)
+                          }
+                        >
+                          <Edit3 size={15} aria-hidden="true" />
+                          <span>{isEditingThis ? "Cerrar edición" : "Editar"}</span>
+                        </button>
+                      )}
+
+                      {item.status === "published" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          onClick={() => void handleListingTransition(item.public_id, "mark_sold")}
+                        >
+                          Marcar vendido
+                        </button>
+                      )}
+
+                      {item.status !== "sold" && item.status !== "withdrawn" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          onClick={() => void handleListingTransition(item.public_id, "withdraw")}
+                        >
+                          Retirar
+                        </button>
+                      )}
                     </div>
-                    {item.moderation_notes && (
-                      <p style={{ margin: "6px 0 0", fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
-                        Nota de revisión: {item.moderation_notes}
-                      </p>
-                    )}
                   </div>
 
-                  {item.status === "published" && (
-                    <Link to={`/vehiculo/${item.slug}`} className="vm-btn vm-btn-secondary">
-                      Ver anuncio público
-                    </Link>
+                  {isEditingThis && (
+                    <form
+                      onSubmit={(e) => void handleSaveOwnerListing(e, item.public_id)}
+                      style={{
+                        paddingTop: "12px",
+                        borderTop: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "12px",
+                      }}
+                    >
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
+                        <div>
+                          <label
+                            htmlFor={`own-price-${item.public_id}`}
+                            style={{ display: "block", fontSize: "0.78rem", marginBottom: "4px" }}
+                          >
+                            Precio (€)
+                          </label>
+                          <input
+                            id={`own-price-${item.public_id}`}
+                            type="number"
+                            min="500"
+                            required
+                            className="vm-input"
+                            value={editPriceEur}
+                            onChange={(e) => setEditPriceEur(e.target.value)}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`own-km-${item.public_id}`}
+                            style={{ display: "block", fontSize: "0.78rem", marginBottom: "4px" }}
+                          >
+                            Kilometraje (km)
+                          </label>
+                          <input
+                            id={`own-km-${item.public_id}`}
+                            type="number"
+                            min="0"
+                            required
+                            className="vm-input"
+                            value={editMileageKm}
+                            onChange={(e) => setEditMileageKm(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`own-desc-${item.public_id}`}
+                          style={{ display: "block", fontSize: "0.78rem", marginBottom: "4px" }}
+                        >
+                          Descripción (opcional: si modificas el texto volverá a revisión)
+                        </label>
+                        <textarea
+                          id={`own-desc-${item.public_id}`}
+                          rows={3}
+                          className="vm-textarea"
+                          value={editDescription}
+                          onChange={(e) => setEditDescription(e.target.value)}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          onClick={() => setEditingListingId(null)}
+                        >
+                          Cancelar
+                        </button>
+                        <button type="submit" className="vm-btn vm-btn-primary">
+                          Guardar cambios
+                        </button>
+                      </div>
+                    </form>
                   )}
                 </article>
               );
@@ -491,7 +951,7 @@ export const AccountPortalPage: React.FC = () => {
                   id="pub-cat"
                   className="vm-select"
                   value={categorySlug}
-                  onChange={(e) => setCategorySlug(e.target.value as "coches" | "motos")}
+                  onChange={(e) => handleCategoryChange(e.target.value as "coches" | "motos")}
                 >
                   <option value="coches">Coche</option>
                   <option value="motos">Motocicleta</option>
@@ -508,14 +968,7 @@ export const AccountPortalPage: React.FC = () => {
                   value={brandSlug}
                   onChange={(e) => setBrandSlug(e.target.value)}
                 >
-                  {(metadata.brands.length > 0
-                    ? metadata.brands
-                    : [
-                        { slug: "porsche", name: "Porsche" },
-                        { slug: "bmw", name: "BMW" },
-                        { slug: "ducati", name: "Ducati" },
-                      ]
-                  ).map((b) => (
+                  {categoryBrands.map((b) => (
                     <option key={b.slug} value={b.slug}>
                       {b.name}
                     </option>
@@ -529,12 +982,20 @@ export const AccountPortalPage: React.FC = () => {
                 </label>
                 <input
                   id="pub-model"
+                  list={suggestedModels.length > 0 ? "vm-pub-models" : undefined}
                   required
                   className="vm-input"
                   placeholder={categorySlug === "coches" ? "Ej. 911 Carrera" : "Ej. Panigale V4"}
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
                 />
+                {suggestedModels.length > 0 && (
+                  <datalist id="vm-pub-models">
+                    {suggestedModels.map((m) => (
+                      <option key={m.slug} value={m.name} />
+                    ))}
+                  </datalist>
+                )}
               </div>
             </div>
 
@@ -551,7 +1012,7 @@ export const AccountPortalPage: React.FC = () => {
               />
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "12px" }}>
               <div>
                 <label htmlFor="pub-price" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
                   Precio (€)
@@ -610,6 +1071,19 @@ export const AccountPortalPage: React.FC = () => {
                   className="vm-input"
                   value={powerCv}
                   onChange={(e) => setPowerCv(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pub-color" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
+                  Color exterior
+                </label>
+                <input
+                  id="pub-color"
+                  required
+                  className="vm-input"
+                  value={color}
+                  onChange={(e) => setColor(e.target.value)}
                 />
               </div>
             </div>
@@ -872,17 +1346,253 @@ export const AccountPortalPage: React.FC = () => {
         </section>
       )}
 
-      {/* Pestaña 4: Perfil, sesiones y portabilidad RGPD */}
+      {/* Pestaña 4: Bandeja de consultas y citas (enviadas y recibidas) */}
+      {activeTab === "inquiries" && (
+        <div style={{ display: "grid", gap: "20px" }}>
+          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Mis citas programadas</h2>
+            {loadingTab ? (
+              <div className="vm-skeleton" style={{ height: "110px" }} />
+            ) : myAppointments.length === 0 ? (
+              <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                No tienes citas programadas actualmente. Puedes reservar una desde la ficha de cualquier vehículo publicado.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "10px" }}>
+                {myAppointments.map((appt) => {
+                  const st = APPOINTMENT_STATUS_LABELS[appt.status] ?? {
+                    label: appt.status,
+                    color: "var(--vm-text-secondary)",
+                  };
+                  return (
+                    <div
+                      key={appt.public_id}
+                      style={{
+                        padding: "14px 16px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                          <Link
+                            to={`/vehiculo/${appt.listing_slug}`}
+                            style={{ fontWeight: 700, color: "var(--vm-text-primary)" }}
+                          >
+                            {appt.listing_title}
+                          </Link>
+                          <span style={{ fontSize: "0.78rem", fontWeight: 700, color: st.color }}>
+                            {st.label}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                          {APPOINTMENT_KIND_LABELS[appt.appointment_kind] ?? appt.appointment_kind} ·{" "}
+                          {formatDateTimeEs(appt.scheduled_for)}
+                        </div>
+                        {appt.seller_response && (
+                          <div style={{ fontSize: "0.84rem", color: "var(--vm-text-primary)", marginTop: "4px" }}>
+                            Nota: {appt.seller_response}
+                          </div>
+                        )}
+                      </div>
+
+                      {appt.status !== "cancelled" && appt.status !== "completed" && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-secondary"
+                          onClick={() => void handleCancelMyAppointment(appt.public_id)}
+                        >
+                          Cancelar cita
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas enviadas</h2>
+            {loadingTab ? (
+              <div className="vm-skeleton" style={{ height: "110px" }} />
+            ) : sentInquiries.length === 0 ? (
+              <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                Aún no has enviado consultas sobre vehículos del catálogo.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "10px" }}>
+                {sentInquiries.map((inq) => (
+                  <div
+                    key={inq.id}
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      display: "grid",
+                      gap: "6px",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <Link
+                        to={`/vehiculo/${inq.listing_slug}`}
+                        style={{ fontWeight: 700, color: "var(--vm-text-primary)" }}
+                      >
+                        {inq.listing_title}
+                      </Link>
+                      <span
+                        style={{
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          color: inq.reply_message ? "var(--vm-brand-accent)" : "var(--vm-text-secondary)",
+                        }}
+                      >
+                        {inq.status_label ?? (inq.reply_message ? "Respondida" : "Pendiente de respuesta")}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                      <strong>{inq.topic}:</strong> {inq.message}
+                    </div>
+                    {inq.reply_message && (
+                      <div
+                        style={{
+                          marginTop: "4px",
+                          padding: "10px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-surface)",
+                          border: "1px solid var(--vm-border-subtle)",
+                          fontSize: "0.86rem",
+                          color: "var(--vm-text-primary)",
+                        }}
+                      >
+                        <strong>Respuesta:</strong> {inq.reply_message}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {(receivedInquiries.length > 0 || receivedAppointments.length > 0) && (
+            <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas y citas recibidas en mis anuncios</h2>
+
+              {receivedAppointments.map((appt) => (
+                <div
+                  key={appt.public_id}
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700 }}>{appt.listing_title}</div>
+                    <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                      {appt.requester_name} ({appt.requester_email}) ·{" "}
+                      {APPOINTMENT_KIND_LABELS[appt.appointment_kind] ?? appt.appointment_kind} ·{" "}
+                      {formatDateTimeEs(appt.scheduled_for)}
+                    </div>
+                  </div>
+                  {appt.status === "pending" && (
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary"
+                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "confirmed")}
+                      >
+                        Confirmar cita
+                      </button>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-ghost"
+                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "cancelled")}
+                      >
+                        Rechazar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {receivedInquiries.map((inq) => (
+                <div
+                  key={inq.id}
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "grid",
+                    gap: "8px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700 }}>
+                      {inq.listing_title} · De: {inq.sender_name} ({inq.sender_email})
+                    </div>
+                    <div style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                      {inq.message}
+                    </div>
+                  </div>
+                  {inq.reply_message ? (
+                    <div style={{ fontSize: "0.84rem", color: "var(--vm-brand-accent)" }}>
+                      Respondida: {inq.reply_message}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <input
+                        className="vm-input"
+                        aria-label={`Responder a ${inq.sender_name}`}
+                        placeholder="Escribe tu respuesta..."
+                        value={replyDrafts[inq.id] ?? ""}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                        }
+                        style={{ flex: 1, minWidth: "220px" }}
+                      />
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary"
+                        onClick={() => void handleReplyInquiry(inq.id)}
+                      >
+                        Enviar respuesta
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Pestaña 5: Perfil, sesiones y portabilidad RGPD */}
       {activeTab === "profile" && (
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
             gap: "20px",
+            alignItems: "start",
           }}
         >
-          <section className="vm-card" style={{ padding: "24px" }}>
-            <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>Datos personales</h2>
+          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "16px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Datos personales</h2>
             <form onSubmit={handleSaveProfile} style={{ display: "grid", gap: "12px" }}>
               <div>
                 <label htmlFor="prf-name" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
@@ -934,32 +1644,132 @@ export const AccountPortalPage: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            <div style={{ paddingTop: "12px", borderTop: "1px solid var(--vm-border-subtle)" }}>
+              {!deleteAccountOpen ? (
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost"
+                  onClick={() => setDeleteAccountOpen(true)}
+                  style={{ color: "var(--vm-status-danger)", paddingLeft: 0, fontSize: "0.82rem" }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Solicitar baja y anonimización de cuenta</span>
+                </button>
+              ) : (
+                <form onSubmit={handleDeleteAccount} style={{ display: "grid", gap: "10px" }}>
+                  <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                    Esta acción retirará tus anuncios activos, revocará tus sesiones y anonimizará tus datos personales de forma irreversible.
+                  </p>
+                  <div>
+                    <label htmlFor="del-acc-pwd" style={{ display: "block", fontSize: "0.78rem", marginBottom: "4px" }}>
+                      Confirma tu contraseña actual
+                    </label>
+                    <input
+                      id="del-acc-pwd"
+                      type="password"
+                      required
+                      className="vm-input"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                    />
+                  </div>
+                  {deleteError && (
+                    <div role="alert" style={{ fontSize: "0.82rem", color: "var(--vm-status-danger)" }}>
+                      {deleteError}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="submit"
+                      className="vm-btn vm-btn-secondary"
+                      style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
+                    >
+                      Confirmar eliminación definitiva
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost"
+                      onClick={() => {
+                        setDeleteAccountOpen(false);
+                        setDeletePassword("");
+                        setDeleteError("");
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </section>
 
-          <section className="vm-card" style={{ padding: "24px" }}>
-            <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>Sesiones activas</h2>
+          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Sesiones activas</h2>
+              {otherActiveSessionsCount > 0 && (
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost"
+                  onClick={handleRevokeOtherSessions}
+                  style={{ fontSize: "0.8rem" }}
+                >
+                  <LogOut size={14} aria-hidden="true" />
+                  <span>Cerrar demás sesiones</span>
+                </button>
+              )}
+            </div>
+
             <div style={{ display: "grid", gap: "10px" }}>
               {sessions.length === 0 ? (
                 <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.88rem" }}>
                   Sesión actual protegida mediante cookies HttpOnly.
                 </p>
               ) : (
-                sessions.map((s) => (
-                  <div
-                    key={s.session_token}
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "var(--vm-radius-md)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      fontSize: "0.84rem",
-                    }}
-                  >
-                    <div style={{ fontWeight: 600 }}>
-                      {s.device_summary_es || s.user_agent || "Navegador web"}
-                      {s.is_current ? " (sesión actual)" : ""}
+                sessions.map((s) => {
+                  const deviceLabel = s.device_summary_es || s.user_agent || "Navegador web";
+                  return (
+                    <div
+                      key={s.session_token}
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        fontSize: "0.84rem",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {deviceLabel}
+                          {s.is_current ? " (sesión actual)" : ""}
+                        </div>
+                        {s.last_seen_at && (
+                          <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                            Última actividad: {formatDateTimeEs(s.last_seen_at)}
+                          </div>
+                        )}
+                      </div>
+
+                      {!s.is_current && (
+                        <button
+                          type="button"
+                          aria-label={`Cerrar sesión en ${deviceLabel}`}
+                          className="vm-btn vm-btn-secondary"
+                          onClick={() => void handleRevokeSession(s.session_token)}
+                          style={{ minHeight: "38px", padding: "4px 12px", fontSize: "0.78rem" }}
+                        >
+                          Cerrar sesión
+                        </button>
+                      )}
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

@@ -1,12 +1,26 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Edit3, Heart, MapPin, Scale, Trash2, X } from "lucide-react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  Flag,
+  Heart,
+  MapPin,
+  Scale,
+  Trash2,
+  TrendingDown,
+  X,
+} from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { TransferCostCalculator } from "../components/TransferCostCalculator";
 import { FinancingSimulator } from "../components/FinancingSimulator";
+import { VehicleCard } from "../components/VehicleCard";
 import type { VehicleListing } from "../types/domain";
 
 const FUEL_LABELS: Record<string, string> = {
@@ -21,18 +35,40 @@ const TRANSMISSION_LABELS: Record<string, string> = {
   manual: "Manual",
 };
 
+const DYNAMIC_ATTR_FALLBACK_ES: Record<string, { label: string; unit?: string }> = {
+  version: { label: "Versión" },
+  carroceria: { label: "Carrocería" },
+  etiqueta_dgt: { label: "Distintivo ambiental DGT" },
+  traccion: { label: "Tracción" },
+  puertas: { label: "Puertas" },
+  estado_vehiculo: { label: "Estado" },
+  consumo_wltp: { label: "Consumo homologado WLTP" },
+  equipamiento: { label: "Equipamiento destacado" },
+  tipo_moto: { label: "Segmento de motocicleta" },
+  cilindrada_cc: { label: "Cilindrada", unit: "cc" },
+  carnet_requerido: { label: "Carnet requerido" },
+  peso_kg: { label: "Peso en orden de marcha", unit: "kg" },
+};
+
+interface AvailableSlotItem {
+  datetime_local: string;
+  label_es: string;
+}
+
 export const VehicleDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
-  const { config, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
+  const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
   const { toggleCompare, isCompared, openCompareModal } = useCompare();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [vehicle, setVehicle] = useState<VehicleListing | null>(null);
+  const [similarVehicles, setSimilarVehicles] = useState<VehicleListing[]>([]);
   const [activeImage, setActiveImage] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [calcTab, setCalcTab] = useState<"none" | "financing" | "transfer">("none");
+  const [calcTab, setCalcTab] = useState<"none" | "financing" | "transfer" | "appointment">("none");
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Formulario de consulta directa
@@ -46,8 +82,31 @@ export const VehicleDetailPage: React.FC = () => {
   const [contactStatus, setContactStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [sending, setSending] = useState(false);
 
-  // Modal rápido de edición/eliminación para el Administrador
+  // Reserva de cita previa (huecos libres desde servidor + formulario)
+  const [availableSlots, setAvailableSlots] = useState<AvailableSlotItem[]>([]);
+  const [appointmentKind, setAppointmentKind] = useState<
+    "visita_presencial" | "prueba_dinamica" | "videollamada"
+  >("visita_presencial");
+  const [scheduledFor, setScheduledFor] = useState<string>(() => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    tomorrow.setHours(11, 0, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T11:00`;
+  });
+  const [apptNotes, setApptNotes] = useState("");
+  const [apptStatus, setApptStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [bookingAppt, setBookingAppt] = useState(false);
+
+  // Reporte discreto de incidencia sobre el anuncio
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("datos_incorrectos");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportStatus, setReportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sendingReport, setSendingReport] = useState(false);
+
+  // Modal rápido de edición/eliminación para el Administrador (con confirmación en dos pasos)
   const [adminEditOpen, setAdminEditOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [editMileage, setEditMileage] = useState("");
@@ -56,6 +115,18 @@ export const VehicleDetailPage: React.FC = () => {
   const [adminFeedback, setAdminFeedback] = useState<string>("");
 
   const isAdmin = Boolean(user && user.role_slug === "admin");
+
+  const galleryUrls = vehicle
+    ? Array.from(
+        new Set(
+          [
+            vehicle.primary_image,
+            ...(vehicle.images?.map((img) => img.image_url) ?? []),
+            ...(vehicle.gallery_preview_urls ?? []),
+          ].filter((u): u is string => Boolean(u))
+        )
+      )
+    : [];
 
   useEffect(() => {
     const base = vehicle ? `${vehicle.title} (${vehicle.year})` : "Ficha de vehículo";
@@ -68,11 +139,20 @@ export const VehicleDetailPage: React.FC = () => {
       if (e.key === "Escape") {
         setLightboxOpen(false);
         setAdminEditOpen(false);
+      } else if (lightboxOpen && galleryUrls.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        e.preventDefault();
+        const idx = galleryUrls.indexOf(activeImage);
+        const current = idx >= 0 ? idx : 0;
+        const nextIdx =
+          e.key === "ArrowRight"
+            ? (current + 1) % galleryUrls.length
+            : (current - 1 + galleryUrls.length) % galleryUrls.length;
+        setActiveImage(galleryUrls[nextIdx]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [lightboxOpen, adminEditOpen]);
+  }, [lightboxOpen, adminEditOpen, galleryUrls, activeImage]);
 
   useEffect(() => {
     if (user) {
@@ -87,6 +167,9 @@ export const VehicleDetailPage: React.FC = () => {
     let active = true;
     setLoading(true);
     setNotFound(false);
+    setConfirmDeleteOpen(false);
+    setReportOpen(false);
+    setCalcTab("none");
 
     apiRequest<VehicleListing>(`/api/v1/catalog/listings/${encodeURIComponent(slug)}/`)
       .then((res) => {
@@ -111,23 +194,70 @@ export const VehicleDetailPage: React.FC = () => {
         if (active) setLoading(false);
       });
 
+    apiRequest<{ results?: VehicleListing[] }>(
+      `/api/v1/catalog/listings/${encodeURIComponent(slug)}/similar/`
+    )
+      .then((simRes) => {
+        if (active && Array.isArray(simRes?.results)) {
+          setSimilarVehicles(
+            simRes.results.filter(
+              (item) => item && typeof item.slug === "string" && item.slug !== slug
+            )
+          );
+        } else if (active) {
+          setSimilarVehicles([]);
+        }
+      })
+      .catch(() => {
+        if (active) setSimilarVehicles([]);
+      });
+
     return () => {
       active = false;
     };
   }, [slug]);
 
-  const handleToggleFavorite = async () => {
-    if (!vehicle) return;
+  useEffect(() => {
+    if (calcTab !== "appointment" || !vehicle) return;
+    let active = true;
+    apiRequest<{ slots?: AvailableSlotItem[] }>(
+      `/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/available-slots/`
+    )
+      .then((res) => {
+        if (active && Array.isArray(res?.slots)) {
+          setAvailableSlots(res.slots);
+          if (res.slots[0]?.datetime_local) {
+            setScheduledFor(res.slots[0].datetime_local);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setAvailableSlots([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [calcTab, vehicle]);
+
+  const handleToggleFavorite = async (targetPublicId?: string) => {
+    const pubId = targetPublicId ?? vehicle?.public_id;
+    if (!pubId) return;
     if (!user) {
-      navigate("/acceso");
+      navigate(`/acceso?next=${encodeURIComponent(location.pathname)}`);
       return;
     }
     try {
       const res = await apiRequest<{ favorited: boolean }>("/api/v1/favorites/", {
         method: "POST",
-        body: { listing_public_id: vehicle.public_id },
+        body: { listing_public_id: pubId },
       });
-      setVehicle((prev) => (prev ? { ...prev, is_favorited: res.favorited } : prev));
+      if (vehicle && pubId === vehicle.public_id) {
+        setVehicle((prev) => (prev ? { ...prev, is_favorited: res.favorited } : prev));
+      } else {
+        setSimilarVehicles((prev) =>
+          prev.map((v) => (v.public_id === pubId ? { ...v, is_favorited: res.favorited } : v))
+        );
+      }
     } catch {
       // Silencioso
     }
@@ -150,12 +280,73 @@ export const VehicleDetailPage: React.FC = () => {
         },
       });
       setMessage("");
-      setContactStatus({ ok: true, text: "Consulta enviada. Recibirás respuesta en tu correo." });
+      setContactStatus({ ok: true, text: "Consulta enviada. Recibirás respuesta en tu correo y en Mi cuenta." });
     } catch (err) {
       const msg = err instanceof ApiRequestError ? err.message : "No se pudo enviar la consulta.";
       setContactStatus({ ok: false, text: msg });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleBookAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vehicle) return;
+    setBookingAppt(true);
+    setApptStatus(null);
+    try {
+      const isoDate = scheduledFor.length === 16 ? `${scheduledFor}:00` : scheduledFor;
+      await apiRequest(`/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/appointments/`, {
+        method: "POST",
+        body: {
+          appointment_kind: appointmentKind,
+          scheduled_for: isoDate,
+          requester_name: senderName.trim() || user?.full_name || "Interesado",
+          requester_email: senderEmail.trim() || user?.email || "",
+          requester_phone: senderPhone.trim(),
+          notes: apptNotes.trim(),
+        },
+      });
+      setApptNotes("");
+      setApptStatus({
+        ok: true,
+        text: "Solicitud de cita registrada. Puedes consultar su estado o cancelarla desde Mi cuenta.",
+      });
+    } catch (err) {
+      setApptStatus({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo reservar ese tramo horario.",
+      });
+    } finally {
+      setBookingAppt(false);
+    }
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vehicle) return;
+    setSendingReport(true);
+    setReportStatus(null);
+    try {
+      await apiRequest(`/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/report/`, {
+        method: "POST",
+        body: {
+          reason: reportReason,
+          details: reportDetails.trim(),
+        },
+      });
+      setReportDetails("");
+      setReportStatus({
+        ok: true,
+        text: "Aviso registrado para revisión del administrador.",
+      });
+    } catch (err) {
+      setReportStatus({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo registrar el aviso.",
+      });
+    } finally {
+      setSendingReport(false);
     }
   };
 
@@ -193,6 +384,7 @@ export const VehicleDetailPage: React.FC = () => {
       await apiRequest(`/api/v1/seller/listings/${vehicle.public_id}/`, { method: "DELETE" });
       navigate("/catalogo");
     } catch (err) {
+      setConfirmDeleteOpen(false);
       setAdminFeedback(
         err instanceof ApiRequestError ? err.message : "No se pudo eliminar el anuncio."
       );
@@ -223,18 +415,39 @@ export const VehicleDetailPage: React.FC = () => {
     );
   }
 
-  const galleryUrls = Array.from(
-    new Set(
-      [
-        vehicle.primary_image,
-        ...(vehicle.images?.map((img) => img.image_url) ?? []),
-        ...(vehicle.gallery_preview_urls ?? []),
-      ].filter((u): u is string => Boolean(u))
-    )
-  );
   const compared = isCompared(vehicle.public_id);
   const backLabel = uiLabel("detail_back_catalog", "Volver al catálogo");
   const contactTitle = uiLabel("detail_contact_title", "Solicitar información");
+
+  const dynamicEntries = Object.entries(vehicle.dynamic_attributes ?? {}).filter(
+    ([, val]) => val !== null && val !== undefined && val !== "" && (!Array.isArray(val) || val.length > 0)
+  );
+  const scalarAttrs = dynamicEntries.filter(([, val]) => !Array.isArray(val));
+  const listAttrs = dynamicEntries.filter(([, val]) => Array.isArray(val)) as [string, unknown[]][];
+
+  const resolveAttrMeta = (key: string) => {
+    const metaMatch = metadata.dynamicAttributes.find((d) => d.key === key);
+    if (metaMatch) {
+      return { label: metaMatch.label, unit: metaMatch.unit || undefined };
+    }
+    if (DYNAMIC_ATTR_FALLBACK_ES[key]) {
+      return DYNAMIC_ATTR_FALLBACK_ES[key];
+    }
+    const clean = key.replace(/_/g, " ");
+    return { label: clean.charAt(0).toUpperCase() + clean.slice(1) };
+  };
+
+  const activePhotoIndex = Math.max(0, galleryUrls.indexOf(activeImage));
+  const stepLightbox = (delta: number) => {
+    if (galleryUrls.length <= 1) return;
+    const next = (activePhotoIndex + delta + galleryUrls.length) % galleryUrls.length;
+    setActiveImage(galleryUrls[next]);
+  };
+
+  const latestPriceChange =
+    Array.isArray(vehicle.price_history) && vehicle.price_history.length > 0
+      ? vehicle.price_history[0]
+      : null;
 
   return (
     <div className="vm-container" style={{ padding: "var(--vm-space-6) 0 var(--vm-space-12)" }}>
@@ -258,7 +471,7 @@ export const VehicleDetailPage: React.FC = () => {
         )}
 
         {isAdmin && (
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
             <button
               type="button"
               className="vm-btn vm-btn-secondary"
@@ -267,15 +480,40 @@ export const VehicleDetailPage: React.FC = () => {
               <Edit3 size={15} aria-hidden="true" />
               <span>Editar anuncio</span>
             </button>
-            <button
-              type="button"
-              className="vm-btn vm-btn-ghost"
-              onClick={handleAdminDelete}
-              style={{ color: "var(--vm-status-danger)" }}
-            >
-              <Trash2 size={15} aria-hidden="true" />
-              <span>Eliminar</span>
-            </button>
+
+            {!confirmDeleteOpen ? (
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost"
+                onClick={() => setConfirmDeleteOpen(true)}
+                style={{ color: "var(--vm-status-danger)" }}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+                <span>Eliminar</span>
+              </button>
+            ) : (
+              <div
+                role="group"
+                aria-label="Confirmar borrado del anuncio"
+                style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+              >
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-secondary"
+                  onClick={handleAdminDelete}
+                  style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
+                >
+                  Confirmar eliminación
+                </button>
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost"
+                  onClick={() => setConfirmDeleteOpen(false)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -315,24 +553,43 @@ export const VehicleDetailPage: React.FC = () => {
           >
             <MapPin size={15} aria-hidden="true" />
             <span>
-              {vehicle.city &&
-              vehicle.province &&
-              vehicle.city.trim().toLowerCase() !== vehicle.province.trim().toLowerCase()
-                ? `${vehicle.city} (${vehicle.province})`
-                : vehicle.city || vehicle.province}
+              {vehicle.location_label_es ||
+                (vehicle.city &&
+                vehicle.province &&
+                vehicle.city.trim().toLowerCase() !== vehicle.province.trim().toLowerCase()
+                  ? `${vehicle.city} (${vehicle.province})`
+                  : vehicle.city || vehicle.province)}
             </span>
           </div>
         </div>
 
-        <div
-          className="vm-mono"
-          style={{
-            fontSize: "clamp(1.65rem, 3vw, 2.2rem)",
-            fontWeight: 700,
-            color: "var(--vm-brand-accent)",
-          }}
-        >
-          {formatPrice(vehicle.price_eur)}
+        <div style={{ textAlign: "right" }}>
+          <div
+            className="vm-mono"
+            style={{
+              fontSize: "clamp(1.65rem, 3vw, 2.2rem)",
+              fontWeight: 700,
+              color: "var(--vm-brand-accent)",
+            }}
+          >
+            {formatPrice(vehicle.price_eur)}
+          </div>
+          {latestPriceChange && latestPriceChange.previous_price_eur > vehicle.price_eur && (
+            <div
+              className="vm-mono"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                marginTop: "2px",
+                fontSize: "0.8rem",
+                color: "var(--vm-text-secondary)",
+              }}
+            >
+              <TrendingDown size={14} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+              <span>Antes {formatPrice(latestPriceChange.previous_price_eur)}</span>
+            </div>
+          )}
         </div>
       </header>
 
@@ -399,7 +656,8 @@ export const VehicleDetailPage: React.FC = () => {
                   key={url}
                   type="button"
                   onClick={() => setActiveImage(url)}
-                  aria-label={`Ver fotografía ${idx + 1}`}
+                  aria-label={`Ver fotografía ${idx + 1} de ${galleryUrls.length}`}
+                  aria-pressed={activeImage === url}
                   style={{
                     padding: 0,
                     width: "88px",
@@ -429,12 +687,22 @@ export const VehicleDetailPage: React.FC = () => {
           <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
             <h2 style={{ margin: 0, fontSize: "1.2rem" }}>Descripción y especificaciones</h2>
             {vehicle.description && (
-              <p style={{ margin: 0, color: "var(--vm-text-secondary)", whiteSpace: "pre-line" }}>
+              <p style={{ margin: 0, color: "var(--vm-text-secondary)", whiteSpace: "pre-line", maxWidth: "none" }}>
                 {vehicle.description}
               </p>
             )}
 
-            {vehicle.dynamic_attributes && Object.keys(vehicle.dynamic_attributes).length > 0 && (
+            {Array.isArray(vehicle.commercial_tags) && vehicle.commercial_tags.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {vehicle.commercial_tags.map((tag) => (
+                  <span key={tag} className="vm-badge">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {scalarAttrs.length > 0 && (
               <dl
                 style={{
                   margin: 0,
@@ -445,38 +713,239 @@ export const VehicleDetailPage: React.FC = () => {
                   gap: "12px",
                 }}
               >
-                {Object.entries(vehicle.dynamic_attributes).map(([k, val]) => (
-                  <div key={k}>
-                    <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
-                      {k.replace(/_/g, " ")}
-                    </dt>
-                    <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>{String(val)}</dd>
-                  </div>
-                ))}
+                {scalarAttrs.map(([k, val]) => {
+                  const meta = resolveAttrMeta(k);
+                  const formattedValue =
+                    meta.unit && !String(val).toLowerCase().includes(meta.unit.toLowerCase())
+                      ? `${String(val)} ${meta.unit}`
+                      : String(val);
+                  return (
+                    <div key={k}>
+                      <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                        {meta.label}
+                      </dt>
+                      <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>{formattedValue}</dd>
+                    </div>
+                  );
+                })}
               </dl>
             )}
+
+            {listAttrs.map(([k, items]) => {
+              const meta = resolveAttrMeta(k);
+              return (
+                <div
+                  key={k}
+                  style={{
+                    paddingTop: "12px",
+                    borderTop: "1px solid var(--vm-border-subtle)",
+                    display: "grid",
+                    gap: "8px",
+                  }}
+                >
+                  <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--vm-text-secondary)" }}>
+                    {meta.label}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                    {items.map((entry) => (
+                      <span
+                        key={String(entry)}
+                        style={{
+                          padding: "5px 11px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                          fontSize: "0.82rem",
+                          color: "var(--vm-text-primary)",
+                        }}
+                      >
+                        {String(entry)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </section>
 
-          {/* Calculadoras opcionales bajo demanda */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-            <button
-              type="button"
-              className={`vm-btn ${calcTab === "financing" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-              onClick={() => setCalcTab((t) => (t === "financing" ? "none" : "financing"))}
-            >
-              Calcular cuota orientativa
-            </button>
-            <button
-              type="button"
-              className={`vm-btn ${calcTab === "transfer" ? "vm-btn-primary" : "vm-btn-secondary"}`}
-              onClick={() => setCalcTab((t) => (t === "transfer" ? "none" : "transfer"))}
-            >
-              Calcular gastos de transferencia
-            </button>
-          </div>
+          {/* Herramientas opcionales bajo demanda según configuración de módulos */}
+          {(isFeatureEnabled("financing_simulator") ||
+            isFeatureEnabled("transfer_cost_calculator") ||
+            isFeatureEnabled("appointment_booking")) && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+              {isFeatureEnabled("financing_simulator") && (
+                <button
+                  type="button"
+                  aria-expanded={calcTab === "financing"}
+                  className={`vm-btn ${calcTab === "financing" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                  onClick={() => setCalcTab((t) => (t === "financing" ? "none" : "financing"))}
+                >
+                  Calcular cuota orientativa
+                </button>
+              )}
+              {isFeatureEnabled("transfer_cost_calculator") && (
+                <button
+                  type="button"
+                  aria-expanded={calcTab === "transfer"}
+                  className={`vm-btn ${calcTab === "transfer" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                  onClick={() => setCalcTab((t) => (t === "transfer" ? "none" : "transfer"))}
+                >
+                  Calcular gastos de transferencia
+                </button>
+              )}
+              {isFeatureEnabled("appointment_booking") && vehicle.status === "published" && (
+                <button
+                  type="button"
+                  aria-expanded={calcTab === "appointment"}
+                  className={`vm-btn ${calcTab === "appointment" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                  onClick={() => setCalcTab((t) => (t === "appointment" ? "none" : "appointment"))}
+                >
+                  <Calendar size={15} aria-hidden="true" />
+                  <span>Solicitar cita</span>
+                </button>
+              )}
+            </div>
+          )}
 
-          {calcTab === "financing" && <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />}
-          {calcTab === "transfer" && <TransferCostCalculator slug={vehicle.slug} priceEur={vehicle.price_eur} />}
+          {calcTab === "financing" && isFeatureEnabled("financing_simulator") && (
+            <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
+          )}
+          {calcTab === "transfer" && isFeatureEnabled("transfer_cost_calculator") && (
+            <TransferCostCalculator slug={vehicle.slug} priceEur={vehicle.price_eur} />
+          )}
+
+          {calcTab === "appointment" && isFeatureEnabled("appointment_booking") && (
+            <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.12rem" }}>Solicitar visita, prueba o videollamada</h2>
+                <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                  Elige uno de los próximos tramos libres o selecciona fecha y hora preferidas.
+                </p>
+              </div>
+
+              {availableSlots.length > 0 && (
+                <div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "8px" }}>
+                    Próximos huecos disponibles:
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                    {availableSlots.map((slot) => {
+                      const selected = scheduledFor === slot.datetime_local;
+                      return (
+                        <button
+                          key={slot.datetime_local}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setScheduledFor(slot.datetime_local)}
+                          className={`vm-btn ${selected ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                          style={{ minHeight: "38px", padding: "6px 12px", fontSize: "0.8rem" }}
+                        >
+                          {slot.label_es}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleBookAppointment} style={{ display: "grid", gap: "12px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px" }}>
+                  <div>
+                    <label htmlFor="appt-kind" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                      Modalidad
+                    </label>
+                    <select
+                      id="appt-kind"
+                      className="vm-select"
+                      value={appointmentKind}
+                      onChange={(e) =>
+                        setAppointmentKind(
+                          e.target.value as "visita_presencial" | "prueba_dinamica" | "videollamada"
+                        )
+                      }
+                    >
+                      <option value="visita_presencial">Visita presencial</option>
+                      <option value="prueba_dinamica">Prueba dinámica</option>
+                      <option value="videollamada">Inspección por videollamada</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="appt-dt" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                      Fecha y hora
+                    </label>
+                    <input
+                      id="appt-dt"
+                      type="datetime-local"
+                      required
+                      className="vm-input"
+                      value={scheduledFor}
+                      onChange={(e) => setScheduledFor(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px" }}>
+                  <div>
+                    <label htmlFor="appt-name" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                      Nombre
+                    </label>
+                    <input
+                      id="appt-name"
+                      required
+                      className="vm-input"
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="appt-email" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                      Correo electrónico
+                    </label>
+                    <input
+                      id="appt-email"
+                      type="email"
+                      required
+                      className="vm-input"
+                      value={senderEmail}
+                      onChange={(e) => setSenderEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="appt-notes" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                    Observaciones (opcional)
+                  </label>
+                  <input
+                    id="appt-notes"
+                    className="vm-input"
+                    placeholder="Preferencia horaria o detalles que desees revisar..."
+                    value={apptNotes}
+                    onChange={(e) => setApptNotes(e.target.value)}
+                  />
+                </div>
+
+                {apptStatus && (
+                  <div
+                    role="status"
+                    style={{
+                      fontSize: "0.85rem",
+                      color: apptStatus.ok ? "var(--vm-brand-accent)" : "var(--vm-status-danger)",
+                    }}
+                  >
+                    {apptStatus.text}
+                  </div>
+                )}
+
+                <div>
+                  <button type="submit" className="vm-btn vm-btn-primary" disabled={bookingAppt}>
+                    {bookingAppt ? "Reservando..." : "Confirmar solicitud de cita"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
         </div>
 
         {/* Columna derecha: resumen técnico + acciones únicas + contacto */}
@@ -543,7 +1012,7 @@ export const VehicleDetailPage: React.FC = () => {
               {isFeatureEnabled("favorites") && (
                 <button
                   type="button"
-                  onClick={handleToggleFavorite}
+                  onClick={() => void handleToggleFavorite()}
                   className={`vm-btn ${vehicle.is_favorited ? "vm-btn-primary" : "vm-btn-secondary"}`}
                   style={{ flex: 1 }}
                 >
@@ -576,105 +1045,204 @@ export const VehicleDetailPage: React.FC = () => {
           </section>
 
           {/* Formulario limpio de contacto */}
-          <section className="vm-card" style={{ padding: "24px" }}>
-            {contactTitle && (
-              <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>{contactTitle}</h2>
-            )}
-            <form onSubmit={handleContactSubmit} style={{ display: "grid", gap: "12px" }}>
-              <div>
-                <label htmlFor="cnt-name" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
-                  Nombre
-                </label>
-                <input
-                  id="cnt-name"
-                  required
-                  className="vm-input"
-                  value={senderName}
-                  onChange={(e) => setSenderName(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cnt-email" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
-                  Correo electrónico
-                </label>
-                <input
-                  id="cnt-email"
-                  type="email"
-                  required
-                  className="vm-input"
-                  value={senderEmail}
-                  onChange={(e) => setSenderEmail(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cnt-phone" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
-                  Teléfono (opcional)
-                </label>
-                <input
-                  id="cnt-phone"
-                  type="tel"
-                  className="vm-input"
-                  value={senderPhone}
-                  onChange={(e) => setSenderPhone(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cnt-topic" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
-                  Motivo
-                </label>
-                <select
-                  id="cnt-topic"
-                  className="vm-select"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                >
-                  {(config.sections.forms_workflows.contact_topics ?? ["Información general"]).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="cnt-msg" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
-                  Mensaje
-                </label>
-                <textarea
-                  id="cnt-msg"
-                  required
-                  rows={3}
-                  className="vm-textarea"
-                  placeholder="Indica tu consulta o disponibilidad para ver el vehículo..."
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                />
-              </div>
-
-              {contactStatus && (
-                <div
-                  role="status"
-                  style={{
-                    fontSize: "0.85rem",
-                    color: contactStatus.ok ? "var(--vm-brand-accent)" : "var(--vm-status-danger)",
-                  }}
-                >
-                  {contactStatus.text}
-                </div>
+          {isFeatureEnabled("seller_contact") && (
+            <section className="vm-card" style={{ padding: "24px" }}>
+              {contactTitle && (
+                <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>{contactTitle}</h2>
               )}
+              <form onSubmit={handleContactSubmit} style={{ display: "grid", gap: "12px" }}>
+                <div>
+                  <label htmlFor="cnt-name" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                    Nombre
+                  </label>
+                  <input
+                    id="cnt-name"
+                    required
+                    className="vm-input"
+                    value={senderName}
+                    onChange={(e) => setSenderName(e.target.value)}
+                  />
+                </div>
 
-              <button type="submit" className="vm-btn vm-btn-primary" disabled={sending}>
-                {sending ? "Enviando..." : "Enviar consulta"}
+                <div>
+                  <label htmlFor="cnt-email" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="cnt-email"
+                    type="email"
+                    required
+                    className="vm-input"
+                    value={senderEmail}
+                    onChange={(e) => setSenderEmail(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cnt-phone" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                    Teléfono (opcional)
+                  </label>
+                  <input
+                    id="cnt-phone"
+                    type="tel"
+                    required={Boolean(config.sections.forms_workflows.contact_require_phone)}
+                    className="vm-input"
+                    value={senderPhone}
+                    onChange={(e) => setSenderPhone(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cnt-topic" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                    Motivo
+                  </label>
+                  <select
+                    id="cnt-topic"
+                    className="vm-select"
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                  >
+                    {(config.sections.forms_workflows.contact_topics ?? ["Información general"]).map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="cnt-msg" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                    Mensaje
+                  </label>
+                  <textarea
+                    id="cnt-msg"
+                    required
+                    rows={3}
+                    maxLength={config.sections.forms_workflows.contact_max_message_chars ?? 1200}
+                    className="vm-textarea"
+                    placeholder="Indica tu consulta o disponibilidad para ver el vehículo..."
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                  />
+                </div>
+
+                {contactStatus && (
+                  <div
+                    role="status"
+                    style={{
+                      fontSize: "0.85rem",
+                      color: contactStatus.ok ? "var(--vm-brand-accent)" : "var(--vm-status-danger)",
+                    }}
+                  >
+                    {contactStatus.text}
+                  </div>
+                )}
+
+                <button type="submit" className="vm-btn vm-btn-primary" disabled={sending}>
+                  {sending ? "Enviando..." : "Enviar consulta"}
+                </button>
+              </form>
+            </section>
+          )}
+
+          {/* Canal discreto bajo demanda para reportar incidencias sobre el anuncio */}
+          {isFeatureEnabled("abuse_reporting") && (
+            <div>
+              <button
+                type="button"
+                aria-expanded={reportOpen}
+                className="vm-btn vm-btn-ghost"
+                onClick={() => setReportOpen((v) => !v)}
+                style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)", paddingLeft: 0 }}
+              >
+                <Flag size={14} aria-hidden="true" />
+                <span>Reportar incidencia en este anuncio</span>
               </button>
-            </form>
-          </section>
+
+              {reportOpen && (
+                <form
+                  onSubmit={handleReportSubmit}
+                  className="vm-card"
+                  style={{ marginTop: "8px", padding: "18px", display: "grid", gap: "10px" }}
+                >
+                  <div>
+                    <label htmlFor="rep-reason" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                      Motivo del aviso
+                    </label>
+                    <select
+                      id="rep-reason"
+                      className="vm-select"
+                      value={reportReason}
+                      onChange={(e) => setReportReason(e.target.value)}
+                    >
+                      <option value="datos_incorrectos">Ficha técnica incorrecta</option>
+                      <option value="precio_enganoso">Precio o condiciones engañosas</option>
+                      <option value="kilometraje_manipulado">Inconsistencia de kilometraje</option>
+                      <option value="suplantacion">Fotografías o identidad dudosa</option>
+                      <option value="otro">Otra incidencia</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="rep-details" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                      Detalle (mínimo 10 caracteres)
+                    </label>
+                    <textarea
+                      id="rep-details"
+                      required
+                      minLength={10}
+                      rows={2}
+                      className="vm-textarea"
+                      placeholder="Describe brevemente el error detectado..."
+                      value={reportDetails}
+                      onChange={(e) => setReportDetails(e.target.value)}
+                    />
+                  </div>
+
+                  {reportStatus && (
+                    <div
+                      role="status"
+                      style={{
+                        fontSize: "0.82rem",
+                        color: reportStatus.ok ? "var(--vm-brand-accent)" : "var(--vm-status-danger)",
+                      }}
+                    >
+                      {reportStatus.text}
+                    </div>
+                  )}
+
+                  <div>
+                    <button type="submit" className="vm-btn vm-btn-secondary" disabled={sendingReport}>
+                      {sendingReport ? "Enviando..." : "Enviar aviso a moderación"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Visor modal de fotografía ampliada */}
+      {/* Vehículos similares calculados en servidor */}
+      {similarVehicles.length > 0 && (
+        <section
+          aria-label="Vehículos similares disponibles"
+          style={{ marginTop: "clamp(2.5rem, 5vw, 3.75rem)" }}
+        >
+          <h2 style={{ margin: "0 0 18px", fontSize: "1.35rem" }}>Vehículos similares disponibles</h2>
+          <div className="vm-catalog-grid">
+            {similarVehicles.slice(0, 3).map((sim) => (
+              <VehicleCard
+                key={sim.public_id}
+                vehicle={sim}
+                onToggleFavorite={(pubId) => void handleToggleFavorite(pubId)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Visor modal de fotografía ampliada con navegación por teclado */}
       {lightboxOpen && activeImage && (
         <div
           onClick={(e) => {
@@ -697,15 +1265,77 @@ export const VehicleDetailPage: React.FC = () => {
             aria-label={`Fotografía ampliada de ${vehicle.title}`}
             style={{ position: "relative", maxWidth: "1080px", width: "100%" }}
           >
-            <button
-              type="button"
-              onClick={() => setLightboxOpen(false)}
-              aria-label="Cerrar fotografía ampliada"
-              className="vm-btn vm-btn-secondary"
-              style={{ position: "absolute", top: "12px", right: "12px", zIndex: 2 }}
+            <div
+              style={{
+                position: "absolute",
+                top: "12px",
+                right: "12px",
+                zIndex: 2,
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+              }}
             >
-              <X size={18} aria-hidden="true" />
-            </button>
+              {galleryUrls.length > 1 && (
+                <span
+                  className="vm-mono"
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "#070B09",
+                    border: "1px solid var(--vm-border-subtle)",
+                    fontSize: "0.78rem",
+                    color: "var(--vm-text-primary)",
+                  }}
+                >
+                  {activePhotoIndex + 1} / {galleryUrls.length}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(false)}
+                aria-label="Cerrar fotografía ampliada"
+                className="vm-btn vm-btn-secondary"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            {galleryUrls.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => stepLightbox(-1)}
+                  aria-label="Fotografía anterior"
+                  className="vm-btn vm-btn-secondary"
+                  style={{
+                    position: "absolute",
+                    left: "12px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    zIndex: 2,
+                  }}
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepLightbox(1)}
+                  aria-label="Fotografía siguiente"
+                  className="vm-btn vm-btn-secondary"
+                  style={{
+                    position: "absolute",
+                    right: "12px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    zIndex: 2,
+                  }}
+                >
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </>
+            )}
+
             <img
               src={activeImage}
               alt={vehicle.title}

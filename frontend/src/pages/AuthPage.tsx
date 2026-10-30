@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Bell, CalendarCheck2, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -7,10 +7,21 @@ import { usePlatform } from "../context/PlatformContext";
 
 type AuthMode = "login" | "register" | "recover" | "mfa";
 
+function resolveSafeNextPath(rawNext: string | null, fallback = "/mi-cuenta"): string {
+  if (!rawNext) return fallback;
+  const trimmed = rawNext.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.includes("\\")) {
+    return trimmed;
+  }
+  return fallback;
+}
+
 export const AuthPage: React.FC = () => {
   const { refreshSession } = useAuth();
   const { config, isFeatureEnabled } = usePlatform();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = resolveSafeNextPath(searchParams.get("next"), "/mi-cuenta");
 
   const [mode, setMode] = useState<AuthMode>("login");
   const [error, setError] = useState("");
@@ -58,7 +69,7 @@ export const AuthPage: React.FC = () => {
       }
 
       await refreshSession();
-      navigate("/mi-cuenta");
+      navigate(nextPath);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Error al iniciar sesión.");
     } finally {
@@ -77,7 +88,7 @@ export const AuthPage: React.FC = () => {
       });
       if (res.csrfToken) setCsrfToken(res.csrfToken);
       await refreshSession();
-      navigate("/panel-admin");
+      navigate(nextPath !== "/mi-cuenta" ? nextPath : "/panel-admin");
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Código MFA inválido.");
     } finally {
@@ -103,7 +114,7 @@ export const AuthPage: React.FC = () => {
       });
       if (res.csrfToken) setCsrfToken(res.csrfToken);
       await refreshSession();
-      navigate("/mi-cuenta");
+      navigate(nextPath);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "No fue posible completar el registro.");
     } finally {
@@ -145,13 +156,13 @@ export const AuthPage: React.FC = () => {
           <div>
             <span className="vm-badge vm-badge-accent" style={{ marginBottom: "12px" }}>
               <Lock size={13} aria-hidden="true" />
-              <span>Canal cifrado de extremo a extremo</span>
+              <span>Área personal protegida</span>
             </span>
             <h2 style={{ marginTop: 0, fontSize: "1.6rem" }}>
               Ventajas de tu espacio personal VÉRTICE
             </h2>
             <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
-              Tanto si buscas tu próximo coche o motocicleta como si deseas poner a la venta una unidad, todo se gestiona desde un panel sencillo y sin llamadas intrusivas.
+              Tanto si buscas tu próximo coche o motocicleta como si deseas solicitar la publicación de una unidad, todo se gestiona desde un panel sencillo y sin llamadas intrusivas.
             </p>
           </div>
 
@@ -159,9 +170,9 @@ export const AuthPage: React.FC = () => {
             <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
               <Bell size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
               <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Favoritos y avisos de bajada de precio</div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Vehículos guardados y avisos de precio</div>
                 <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Guarda los vehículos que te gustan y recibe alertas instantáneas cuando cambie su precio o entren unidades similares.
+                  Guarda los coches y motocicletas que te interesan y sigue sus actualizaciones desde tu cuenta.
                 </div>
               </div>
             </div>
@@ -169,9 +180,9 @@ export const AuthPage: React.FC = () => {
             <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
               <CalendarCheck2 size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
               <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Citas de visita, prueba o videollamada</div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Consultas, visitas y videollamadas</div>
                 <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Consulta el estado de tus solicitudes con vendedores profesionales y propietarios particulares desde un único buzón privado.
+                  Revisa las respuestas a tus consultas y gestiona tus citas programadas desde un único buzón privado.
                 </div>
               </div>
             </div>
@@ -179,9 +190,9 @@ export const AuthPage: React.FC = () => {
             <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
               <ShieldCheck size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
               <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Publicación asistida y privacidad RGPD</div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Solicitudes de publicación y privacidad RGPD</div>
                 <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Asistente paso a paso para valorar y anunciar tu vehículo, con control total de sesiones activas y descarga o borrado de datos en un clic.
+                  Envía solicitudes de alta revisadas por administración, controla tus sesiones activas y descarga o elimina tus datos cuando quieras.
                 </div>
               </div>
             </div>

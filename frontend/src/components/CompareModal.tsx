@@ -332,7 +332,15 @@ export const CompareComparisonSurface: React.FC<{
             render: (v: ComparedVehicleItem) => {
               const tco = hl?.annual_tco_eur?.[v.public_id] ?? v.estimated_annual_running_eur;
               return (
-                <span className="vm-mono">
+                <span
+                  className="vm-mono"
+                  style={{
+                    color:
+                      items.length > 1 && hl?.lowest_tco_public_id === v.public_id
+                        ? "var(--vm-brand-accent)"
+                        : "var(--vm-text-primary)",
+                  }}
+                >
                   {tco ? `${formatPrice(tco)}/año` : "—"}
                 </span>
               );
@@ -493,10 +501,10 @@ export const CompareComparisonSurface: React.FC<{
                   aria-label="Buscador rápido para añadir vehículo al comparador"
                   style={{
                     position: "absolute",
-                    left: 0,
+                    right: 0,
                     top: "calc(100% + 8px)",
                     zIndex: 80,
-                    width: "min(90vw, 370px)",
+                    width: "min(calc(100vw - 40px), 370px)",
                     backgroundColor: "#0a110d",
                     border: "1px solid var(--vm-brand-accent)",
                     borderRadius: "var(--vm-radius-lg)",
@@ -663,8 +671,16 @@ export const CompareComparisonSurface: React.FC<{
           }}
         >
           <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
-            Aún no has seleccionado vehículos para comparar. Pulsa «Añadir vehículo» arriba o usa el botón «Comparar» en cualquier tarjeta del catálogo.
+            Aún no has seleccionado vehículos para comparar. Elige hasta 3 unidades para contrastar precio llave en mano y ficha técnica.
           </p>
+          <button
+            type="button"
+            className="vm-btn vm-btn-primary"
+            onClick={() => setPickerOpen(true)}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>Seleccionar primer vehículo</span>
+          </button>
         </div>
       ) : (
         <div style={{ overflowX: "auto" }}>
