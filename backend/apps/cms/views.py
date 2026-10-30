@@ -15,6 +15,16 @@ from apps.cms.serializers import (
     FaqItemSerializer,
     PublicPageSerializer,
 )
+from vertice_config.throttles import AdminActionThrottle
+
+PROTECTED_SYSTEM_PAGE_SLUGS = frozenset(
+    {
+        "sobre-nosotros",
+        "aviso-legal-operador",
+        "privacidad",
+        "condiciones-uso",
+    }
+)
 
 
 class PublicFaqListView(APIView):
@@ -38,6 +48,7 @@ class PublicPageDetailView(APIView):
 
 class AdminPublicPageListCreateView(APIView):
     permission_classes = [make_permission_class("cms.manage_content")]
+    throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
         return Response({"results": PublicPageSerializer(PublicPage.objects.all(), many=True).data})
@@ -60,6 +71,7 @@ class AdminPublicPageListCreateView(APIView):
 
 class AdminPublicPageDetailView(APIView):
     permission_classes = [make_permission_class("cms.manage_content")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, slug: str):
         page = get_object_or_404(PublicPage, slug=slug)
@@ -79,6 +91,29 @@ class AdminPublicPageDetailView(APIView):
 
     def delete(self, request, slug: str):
         page = get_object_or_404(PublicPage, slug=slug)
+        if page.slug in PROTECTED_SYSTEM_PAGE_SLUGS:
+            record_audit_event(
+                domain="cms",
+                action="protected_page_delete_blocked",
+                summary=f"Eliminación bloqueada sobre página institucional protegida '{page.title}'.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+                target_type="PublicPage",
+                target_id=page.slug,
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "protected_system_page",
+                        "message": (
+                            "Esta página legal o institucional forma parte de la estructura obligatoria "
+                            "de la tienda y no puede eliminarse; puede editar libremente su contenido."
+                        ),
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         page_slug = page.slug
         page_title = page.title
         page.delete()
@@ -96,6 +131,7 @@ class AdminPublicPageDetailView(APIView):
 
 class AdminFaqListCreateView(APIView):
     permission_classes = [make_permission_class("cms.manage_content")]
+    throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
         return Response({"results": FaqItemSerializer(FaqItem.objects.all(), many=True).data})
@@ -118,6 +154,7 @@ class AdminFaqListCreateView(APIView):
 
 class AdminFaqDetailView(APIView):
     permission_classes = [make_permission_class("cms.manage_content")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, pk: int):
         faq = get_object_or_404(FaqItem, pk=pk)

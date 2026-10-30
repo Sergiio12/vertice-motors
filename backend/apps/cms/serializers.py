@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from django.utils.text import slugify
@@ -8,12 +9,29 @@ from rest_framework import serializers
 from apps.cms.models import FaqItem, PublicPage
 
 LOCKED_CMS_SEO_KEYS = frozenset({"meta_title", "meta_description", "is_indexable"})
+_CONTROL_AND_SPACE_RE = re.compile(r"[\x00-\x20]+")
+_UNSAFE_HTML_SUBSTRINGS = (
+    "<script",
+    "<iframe",
+    "<object",
+    "<embed",
+    "javascript:",
+    "vbscript:",
+    "onerror=",
+    "onload=",
+    "onclick=",
+    "srcdoc=",
+    "data:text/html",
+    "data:image/svg+xml",
+)
 
 
 def _reject_unsafe_html(text: str) -> str:
-    lower = (text or "").lower()
-    for bad in ("<script", "javascript:", "onerror=", "onload=", "data:text/html"):
-        if bad in lower:
+    raw = text or ""
+    lower = raw.lower()
+    compact = _CONTROL_AND_SPACE_RE.sub("", lower)
+    for bad in _UNSAFE_HTML_SUBSTRINGS:
+        if bad in lower or bad in compact:
             raise serializers.ValidationError("No se permite código ejecutable ni HTML inseguro.")
     return text
 
@@ -68,6 +86,7 @@ def compute_reading_time_label_es(markdown_text: str) -> str:
 
 
 class PublicPageSerializer(serializers.ModelSerializer):
+    slug = serializers.SlugField(required=False, allow_blank=True)
     content_blocks = serializers.SerializerMethodField()
     reading_time_label_es = serializers.SerializerMethodField()
 
@@ -99,6 +118,33 @@ class PublicPageSerializer(serializers.ModelSerializer):
 
     def validate_title(self, value: str) -> str:
         return _reject_unsafe_html(value)
+
+    def validate_summary(self, value: str) -> str:
+        return _reject_unsafe_html(value)
+
+    def validate_meta_title(self, value: str) -> str:
+        return _reject_unsafe_html(value)
+
+    def validate_meta_description(self, value: str) -> str:
+        return _reject_unsafe_html(value)
+
+    def create(self, validated_data: dict[str, Any]) -> PublicPage:
+        title = str(validated_data.get("title", "")).strip()
+        summary = str(validated_data.get("summary", "")).strip()
+        raw_slug = str(validated_data.get("slug", "")).strip()
+        if not raw_slug:
+            base_slug = slugify(title)[:72] or "pagina-informativa"
+            candidate = base_slug
+            seq = 2
+            while PublicPage.objects.filter(slug=candidate).exists():
+                candidate = f"{base_slug}-{seq}"
+                seq += 1
+            validated_data["slug"] = candidate
+        if not str(validated_data.get("meta_title", "")).strip():
+            validated_data["meta_title"] = f"{title} | VÉRTICE Motors"[:160]
+        if not str(validated_data.get("meta_description", "")).strip():
+            validated_data["meta_description"] = (summary or title)[:280]
+        return super().create(validated_data)
 
 
 class AdminFunctionalPageSerializer(serializers.ModelSerializer):
@@ -154,6 +200,9 @@ class FaqItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = FaqItem
         fields = ["id", "question", "answer", "category", "display_order", "is_visible"]
+
+    def validate_category(self, value: str) -> str:
+        return _reject_unsafe_html(value)
 
     def validate_question(self, value: str) -> str:
         return _reject_unsafe_html(value)

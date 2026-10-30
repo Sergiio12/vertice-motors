@@ -955,6 +955,8 @@ img {
 .vm-select,
 .vm-textarea {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 0.625rem 0.9rem;
   background-color: #070B08;
@@ -999,7 +1001,13 @@ img {
 }
 
 /* Superficies y paneles Black Emerald Luxury */
+.vm-field {
+  min-width: 0;
+}
+
 .vm-panel {
+  min-width: 0;
+  max-width: 100%;
   background: linear-gradient(165deg, rgba(16, 61, 43, 0.16) 0%, rgba(9, 13, 10, 0.96) 52%, #050706 100%);
   border: 1px solid var(--vm-border-subtle);
   border-radius: var(--vm-radius-lg);
@@ -1467,6 +1475,91 @@ img {
   gap: var(--vm-space-4);
 }
 
+.vm-admin-config-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  gap: var(--vm-space-5);
+  align-items: start;
+}
+
+.vm-admin-shell > *,
+.vm-admin-config-grid > *,
+.vm-admin-live-studio > * {
+  min-width: 0;
+}
+
+.vm-admin-config-rail {
+  padding: var(--vm-space-3);
+  display: grid;
+  gap: 6px;
+}
+
+.vm-admin-config-sec-btn {
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: var(--vm-radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  background: transparent;
+  color: var(--vm-text-secondary);
+  font-family: var(--vm-font-body);
+  font-weight: 500;
+  font-size: 0.85rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 140ms var(--vm-ease-luxury), color 140ms var(--vm-ease-luxury),
+    border-color 140ms var(--vm-ease-luxury);
+}
+
+.vm-admin-config-sec-btn:hover {
+  background: var(--vm-bg-elevated);
+  color: var(--vm-text-primary);
+}
+
+.vm-admin-config-sec-btn--active {
+  border-color: var(--vm-border-strong);
+  background: var(--vm-brand-forest);
+  color: var(--vm-text-primary);
+  font-weight: 600;
+}
+
+.vm-admin-live-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--vm-space-4);
+  padding: var(--vm-space-4);
+  border-radius: var(--vm-radius-md);
+  border: 1px solid var(--vm-border-strong);
+  background: linear-gradient(145deg, rgba(22, 35, 28, 0.72), rgba(10, 13, 11, 0.88));
+}
+
+.vm-admin-contrast-grid {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.vm-admin-contrast-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--vm-radius-sm);
+  background: var(--vm-bg-elevated);
+  border: 1px solid var(--vm-border-subtle);
+  font-size: 0.8125rem;
+}
+
+.vm-admin-health-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--vm-space-3);
+}
+
 @media (max-width: 1080px) {
   .vm-admin-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -1491,6 +1584,11 @@ img {
   .vm-admin-nav-btn {
     width: auto;
     flex: 0 1 auto;
+  }
+
+  .vm-admin-config-grid,
+  .vm-admin-live-studio {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

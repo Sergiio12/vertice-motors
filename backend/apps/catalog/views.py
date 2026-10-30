@@ -1530,15 +1530,42 @@ class AdminAnalyticsOverviewView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def get(self, request):
+        from apps.audit.models import AuditLog
+        from apps.audit.serializers import AuditLogSerializer
         from apps.notifications.models import SavedSearchAlert
 
         inv_agg = VehicleListing.objects.aggregate(
             total=Count("id"),
             published=Count("id", filter=Q(status="published")),
+            featured_published=Count("id", filter=Q(status="published", is_featured=True)),
             pending_moderation=Count("id", filter=Q(status="pending_moderation")),
             sold=Count("id", filter=Q(status="sold")),
             avg_price_eur=Avg("price_eur", filter=Q(status="published")),
             portfolio_value_eur=Sum("price_eur", filter=Q(status="published")),
+        )
+
+        published_without_photos = (
+            VehicleListing.objects.filter(status="published", images__isnull=True).distinct().count()
+        )
+        priority_queue = [
+            {
+                "public_id": str(item.public_id),
+                "title": item.title,
+                "slug": item.slug,
+                "price_eur": int(item.price_eur),
+                "city": item.city,
+                "seller_name": item.owner.full_name or item.owner.email,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in VehicleListing.objects.filter(status="pending_moderation")
+            .select_related("owner")
+            .order_by("created_at")[:5]
+        ]
+
+        recent_activity = (
+            AuditLogSerializer(AuditLog.objects.all()[:6], many=True).data
+            if request.user.has_platform_perm("audit.view_logs")
+            else []
         )
 
         published_total = int(inv_agg["published"] or 0)
@@ -1619,6 +1646,14 @@ class AdminAnalyticsOverviewView(APIView):
                     "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
                     "resolvedAbuseReports": ListingAbuseReport.objects.exclude(status="open").count(),
                 },
+                "catalogHealth": {
+                    "featuredPublished": int(inv_agg["featured_published"] or 0),
+                    "listingsWithoutPhotos": int(published_without_photos),
+                    "activeBrands": Brand.objects.filter(is_active=True).count(),
+                    "dynamicAttributes": DynamicAttributeDefinition.objects.filter(is_active=True).count(),
+                },
+                "priorityQueue": priority_queue,
+                "recentActivity": recent_activity,
             }
         )
 

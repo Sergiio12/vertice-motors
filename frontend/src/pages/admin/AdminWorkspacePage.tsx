@@ -95,8 +95,33 @@ function formatCountdownMmSs(seconds: number): string {
   return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
 
+const PROTECTED_CMS_PAGE_SLUGS = new Set([
+  "sobre-nosotros",
+  "aviso-legal-operador",
+  "privacidad",
+  "condiciones-uso",
+]);
+
+export function sanitizeCsvCell(val: string): string {
+  const text = String(val ?? "");
+  const trimmedStart = text.replace(/^ +/, "");
+  if (
+    trimmedStart.startsWith("=") ||
+    trimmedStart.startsWith("+") ||
+    trimmedStart.startsWith("-") ||
+    trimmedStart.startsWith("@") ||
+    trimmedStart.startsWith("\t") ||
+    trimmedStart.startsWith("\r") ||
+    text.startsWith("\t") ||
+    text.startsWith("\r")
+  ) {
+    return `'${text}`;
+  }
+  return text;
+}
+
 function downloadCsvFile(filename: string, headers: string[], rows: string[][]): void {
-  const escapeCell = (val: string) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const escapeCell = (val: string) => `"${sanitizeCsvCell(val).replace(/"/g, '""')}"`;
   const csvBody = [headers.map(escapeCell).join(";"), ...rows.map((r) => r.map(escapeCell).join(";"))].join(
     "\r\n"
   );
@@ -230,6 +255,9 @@ export const AdminWorkspacePage: React.FC = () => {
   const [confirmBrandDeleteId, setConfirmBrandDeleteId] = useState<number | null>(null);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
   const [cmsPreviewSlugs, setCmsPreviewSlugs] = useState<Record<string, boolean>>({});
+  const [newPageTitle, setNewPageTitle] = useState<string>("");
+  const [newPageSummary, setNewPageSummary] = useState<string>("");
+  const [newPageBody, setNewPageBody] = useState<string>("");
   const [cmsFaqs, setCmsFaqs] = useState<FaqItem[]>([]);
 
   const [newAttrCat, setNewAttrCat] = useState("coches");
@@ -2212,11 +2240,110 @@ export const AdminWorkspacePage: React.FC = () => {
                 <div>
                   <h2 style={{ marginTop: 0, marginBottom: "4px" }}>Páginas informativas de la tienda</h2>
                   <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                    Edite libremente el texto legal y corporativo en español y compruebe su presentación antes de guardar.
+                    Edite libremente el texto legal y corporativo en español, cree páginas adicionales y compruebe su presentación antes de guardar.
                   </p>
                 </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newPageTitle.trim() || !newPageBody.trim()) return;
+                    try {
+                      const created = await apiRequest<PublicPageData>("/api/v1/admin/cms/pages/", {
+                        method: "POST",
+                        body: {
+                          title: newPageTitle.trim(),
+                          summary: newPageSummary.trim() || newPageTitle.trim(),
+                          body_markdown: newPageBody.trim(),
+                          is_published: true,
+                        },
+                      });
+                      setCmsPages((prev) => [...prev, created]);
+                      setNewPageTitle("");
+                      setNewPageSummary("");
+                      setNewPageBody("");
+                      setFeedback({
+                        ok: true,
+                        text: `Nueva página informativa «${created.title}» publicada con éxito.`,
+                      });
+                    } catch (err) {
+                      setFeedback({
+                        ok: false,
+                        text: err instanceof ApiRequestError ? err.message : "No se pudo crear la página informativa.",
+                      });
+                    }
+                  }}
+                  style={{
+                    padding: "16px",
+                    background: "var(--vm-bg-elevated)",
+                    borderRadius: "var(--vm-radius-md)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "grid",
+                    gap: "12px",
+                  }}
+                >
+                  <strong>Nueva página informativa</strong>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "10px",
+                    }}
+                  >
+                    <div className="vm-field">
+                      <label htmlFor="cms-new-title" className="vm-label">
+                        Título de la nueva página
+                      </label>
+                      <input
+                        id="cms-new-title"
+                        type="text"
+                        className="vm-input"
+                        placeholder="Ej. Guía de compra y entrega"
+                        value={newPageTitle}
+                        onChange={(e) => setNewPageTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="vm-field">
+                      <label htmlFor="cms-new-summary" className="vm-label">
+                        Resumen breve de la página
+                      </label>
+                      <input
+                        id="cms-new-summary"
+                        type="text"
+                        className="vm-input"
+                        placeholder="Ej. Pasos previos recomendados antes de formalizar la operación"
+                        value={newPageSummary}
+                        onChange={(e) => setNewPageSummary(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="vm-field">
+                    <label htmlFor="cms-new-body" className="vm-label">
+                      Contenido de la nueva página
+                    </label>
+                    <textarea
+                      id="cms-new-body"
+                      rows={4}
+                      className="vm-textarea"
+                      placeholder="## Apartado principal&#10;&#10;Redacte aquí el contenido informativo en español..."
+                      value={newPageBody}
+                      onChange={(e) => setNewPageBody(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <button
+                      type="submit"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      disabled={!newPageTitle.trim() || !newPageBody.trim()}
+                    >
+                      Publicar nueva página
+                    </button>
+                  </div>
+                </form>
+
                 {cmsPages.map((pg) => {
                   const previewActive = Boolean(cmsPreviewSlugs[pg.slug]);
+                  const isProtectedPage = PROTECTED_CMS_PAGE_SLUGS.has(pg.slug);
                   const appendSnippet = (snippet: string) => {
                     setCmsPages((prev) =>
                       prev.map((item) =>
@@ -2243,8 +2370,38 @@ export const AdminWorkspacePage: React.FC = () => {
                       }}
                     >
                       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-                        <strong>{pg.title}</strong>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <strong>{pg.title}</strong>
+                          {isProtectedPage && (
+                            <span className="vm-badge">Página legal obligatoria</span>
+                          )}
+                        </div>
                         <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                          <label
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              fontSize: "0.8rem",
+                              color: "var(--vm-text-secondary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={pg.is_published !== false}
+                              onChange={(e) =>
+                                setCmsPages((prev) =>
+                                  prev.map((item) =>
+                                    item.slug === pg.slug
+                                      ? { ...item, is_published: e.target.checked }
+                                      : item
+                                  )
+                                )
+                              }
+                            />
+                            <span>Visible en tienda</span>
+                          </label>
                           <button
                             type="button"
                             className={`vm-btn vm-btn-sm ${previewActive ? "vm-btn-secondary" : "vm-btn-ghost"}`}
@@ -2258,19 +2415,60 @@ export const AdminWorkspacePage: React.FC = () => {
                           <Link to={`/p/${pg.slug}`} className="vm-btn vm-btn-ghost vm-btn-sm">
                             Ver en la tienda
                           </Link>
+                          {!isProtectedPage && (
+                            <button
+                              type="button"
+                              aria-label={`Eliminar página ${pg.title}`}
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{ color: "var(--vm-status-danger)" }}
+                              onClick={async () => {
+                                try {
+                                  await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
+                                    method: "DELETE",
+                                  });
+                                  setCmsPages((prev) => prev.filter((item) => item.slug !== pg.slug));
+                                  setFeedback({
+                                    ok: true,
+                                    text: `Página «${pg.title}» eliminada.`,
+                                  });
+                                } catch (err) {
+                                  setFeedback({
+                                    ok: false,
+                                    text:
+                                      err instanceof ApiRequestError
+                                        ? err.message
+                                        : "No se pudo eliminar la página.",
+                                  });
+                                }
+                              }}
+                            >
+                              Eliminar
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="vm-btn vm-btn-primary vm-btn-sm"
                             onClick={async () => {
-                              await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
-                                method: "PATCH",
-                                body: {
-                                  title: pg.title,
-                                  summary: pg.summary,
-                                  body_markdown: pg.body_markdown,
-                                },
-                              });
-                              setFeedback({ ok: true, text: `Página «${pg.title}» guardada con éxito.` });
+                              try {
+                                await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
+                                  method: "PATCH",
+                                  body: {
+                                    title: pg.title,
+                                    summary: pg.summary,
+                                    body_markdown: pg.body_markdown,
+                                    is_published: pg.is_published !== false,
+                                  },
+                                });
+                                setFeedback({ ok: true, text: `Página «${pg.title}» guardada con éxito.` });
+                              } catch (err) {
+                                setFeedback({
+                                  ok: false,
+                                  text:
+                                    err instanceof ApiRequestError
+                                      ? err.message
+                                      : "No se pudo guardar la página.",
+                                });
+                              }
                             }}
                           >
                             Guardar cambios

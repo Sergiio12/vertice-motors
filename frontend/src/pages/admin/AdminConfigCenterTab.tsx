@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Check, Eye, RotateCcw, Save, UploadCloud } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Download, Eye, Lock, RotateCcw, Save, Search, UploadCloud } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
 import { ReauthModal } from "../../components/ReauthModal";
@@ -136,6 +136,37 @@ function toSafeSlugValue(label: string, fallbackIndex: number): string {
   return normalized || `opcion_${fallbackIndex}`;
 }
 
+const COLOR_FIELD_KEYS = new Set([
+  "bg_primary",
+  "bg_surface",
+  "bg_elevated",
+  "brand_forest",
+  "brand_accent",
+  "text_on_accent",
+  "text_primary",
+  "text_secondary",
+  "border_subtle",
+  "border_strong",
+]);
+
+const HEX_COLOR_EXACT_RE = /^#[0-9A-Fa-f]{6}$/;
+
+function relativeLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const rgb = [0, 2, 4].map((idx) => parseInt(clean.slice(idx, idx + 2), 16) / 255);
+  const linear = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function computeHexContrastRatio(c1: string, c2: string): number | null {
+  if (!HEX_COLOR_EXACT_RE.test(c1) || !HEX_COLOR_EXACT_RE.test(c2)) return null;
+  const l1 = relativeLuminance(c1);
+  const l2 = relativeLuminance(c2);
+  const bright = Math.max(l1, l2);
+  const dark = Math.min(l1, l2);
+  return (bright + 0.05) / (dark + 0.05);
+}
+
 function formatDiffValueEs(val: unknown): string {
   if (typeof val === "boolean") return val ? "Activado" : "Desactivado";
   if (val === null || val === undefined || val === "") return "Sin definir";
@@ -157,7 +188,9 @@ export const AdminConfigCenterTab: React.FC = () => {
   const [auditOutcome, setAuditOutcome] = useState("");
   const [auditQuery, setAuditQuery] = useState("");
   const [auditLoadedOnce, setAuditLoadedOnce] = useState(false);
+  const [exportingAuditCsv, setExportingAuditCsv] = useState(false);
   const [publishSummary, setPublishSummary] = useState("");
+  const [fieldFilter, setFieldFilter] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -183,20 +216,24 @@ export const AdminConfigCenterTab: React.FC = () => {
   const loadHub = useCallback(async () => {
     setLoading(true);
     try {
-      const [cfgData, audData] = await Promise.all([
+      const [cfgData, audOutcome] = await Promise.all([
         apiRequest<AdminConfigHubPayload>("/api/v1/admin/config/"),
-        apiRequest<{ results: AuditEventItem[] }>("/api/v1/admin/audit-logs/").catch(() => ({
-          results: [],
-        })),
+        apiRequest<{ results: AuditEventItem[] }>("/api/v1/admin/audit-logs/")
+          .then((res) => ({ ok: true, results: res?.results ?? [] }))
+          .catch(() => ({ ok: false, results: [] as AuditEventItem[] })),
       ]);
       setHub(cfgData);
-      const initialAudit = Array.isArray(audData?.results) ? audData.results.slice(0, 20) : [];
+      const initialAudit = Array.isArray(audOutcome.results) ? audOutcome.results.slice(0, 20) : [];
       setAuditEvents(initialAudit);
-      if (initialAudit.length > 0) setAuditLoadedOnce(true);
+      if (audOutcome.ok) setAuditLoadedOnce(true);
       const firstKey = cfgData.sectionsMeta?.[0]?.key ?? "visual_identity";
-      setSelectedSection((prev) =>
-        cfgData.sectionsMeta.some((s) => s.key === prev) ? prev : firstKey
-      );
+      setSelectedSection((prev) => {
+        const nextKey = cfgData.sectionsMeta.some((s) => s.key === prev) ? prev : firstKey;
+        if (cfgData.draft?.[nextKey]) {
+          setSectionDraft(structuredClone(cfgData.draft[nextKey]));
+        }
+        return nextKey;
+      });
     } finally {
       setLoading(false);
     }
@@ -278,18 +315,55 @@ export const AdminConfigCenterTab: React.FC = () => {
 
   const handleDiscardDraft = async () => {
     setFeedback(null);
-    setSaving(true);
+    await runWithReauthSupport(async () => {
+      setSaving(true);
+      try {
+        await apiRequest("/api/v1/admin/config/discard/", { method: "POST" });
+        setDiffChanges(null);
+        await loadHub();
+        if (previewMode) await refreshPublicConfig(false);
+        setFeedback({
+          type: "ok",
+          msg: "Borrador descartado; se mantiene la versión publicada actual.",
+        });
+      } finally {
+        setSaving(false);
+      }
+    });
+  };
+
+  const handleExportAuditCsv = async () => {
+    setExportingAuditCsv(true);
     try {
-      await apiRequest("/api/v1/admin/config/discard/", { method: "POST" });
-      setDiffChanges(null);
-      await loadHub();
-      if (previewMode) await refreshPublicConfig(false);
+      const params = new URLSearchParams({ enc_csv: "1" });
+      if (auditDomain) params.set("domain", auditDomain);
+      if (auditOutcome) params.set("outcome", auditOutcome);
+      if (auditQuery.trim()) params.set("q", auditQuery.trim());
+      const res = await apiRequest<{ filename: string; rows_count: number; csv_content: string }>(
+        `/api/v1/admin/audit-logs/export-csv/?${params.toString()}`
+      );
+      const blob = new Blob(["\uFEFF" + (res.csv_content ?? "")], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = res.filename || "auditoria_operativa_vertice_motors.csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
       setFeedback({
         type: "ok",
-        msg: "Borrador descartado; se mantiene la versión publicada actual.",
+        msg: `Informe CSV de actividad exportado (${res.rows_count ?? 0} registros).`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        msg: err instanceof ApiRequestError ? err.message : "No se pudo exportar el CSV de actividad.",
       });
     } finally {
-      setSaving(false);
+      setExportingAuditCsv(false);
     }
   };
 
@@ -329,15 +403,40 @@ export const AdminConfigCenterTab: React.FC = () => {
     });
   };
 
+  const hasLocalSectionEdits = useMemo(() => {
+    if (!hub) return false;
+    const savedDraftSec = hub.draft?.[selectedSection] ?? {};
+    return JSON.stringify(sectionDraft) !== JSON.stringify(savedDraftSec);
+  }, [hub, selectedSection, sectionDraft]);
+
+  const handleResetSectionLocal = () => {
+    if (!hub) return;
+    setSectionDraft(structuredClone(hub.draft?.[selectedSection] ?? {}));
+    setFeedback({
+      type: "ok",
+      msg: "Se han descartado los cambios locales sin guardar en esta área.",
+    });
+  };
+
   if (loading || !hub) {
     return <div className="vm-panel">Cargando panel de personalización comercial...</div>;
   }
 
   const currentMeta = hub.sectionsMeta.find((s) => s.key === selectedSection);
   const sectionTitlesByKey = Object.fromEntries(hub.sectionsMeta.map((s) => [s.key, s.title]));
+  const normalizedFilter = fieldFilter.trim().toLowerCase();
+
+  const matchesFieldFilter = (rawKey: string) => {
+    if (!normalizedFilter) return true;
+    const label = humanizeAdminKey(rawKey).toLowerCase();
+    return label.includes(normalizedFilter);
+  };
 
   const renderFieldInput = (key: string, value: unknown) => {
     if (key === "announcement_enabled" || key === "announcement_text") {
+      return null;
+    }
+    if (!matchesFieldFilter(key)) {
       return null;
     }
     const labelText = humanizeAdminKey(key);
@@ -574,6 +673,7 @@ export const AdminConfigCenterTab: React.FC = () => {
               <option value="Sora">Sora (Moderna y editorial)</option>
               <option value="Outfit">Outfit (Geométrica y limpia)</option>
               <option value="Manrope">Manrope (Clásica y clara)</option>
+              <option value="Plus Jakarta Sans">Plus Jakarta Sans (Ejecutiva)</option>
             </select>
           </div>
         );
@@ -592,19 +692,41 @@ export const AdminConfigCenterTab: React.FC = () => {
             >
               <option value="Manrope">Manrope</option>
               <option value="DM Sans">DM Sans</option>
+              <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+              <option value="Inter">Inter</option>
+            </select>
+          </div>
+        );
+      }
+      if (key === "font_mono") {
+        return (
+          <div key={key} className="vm-field">
+            <label className="vm-label" htmlFor={`cfg-${key}`}>
+              {labelText}
+            </label>
+            <select
+              id={`cfg-${key}`}
+              className="vm-select"
+              value={value}
+              onChange={(e) => updateField(key, e.target.value)}
+            >
+              <option value="IBM Plex Mono">IBM Plex Mono (Precisión tabular)</option>
+              <option value="JetBrains Mono">JetBrains Mono (Técnica)</option>
             </select>
           </div>
         );
       }
 
-      const isHexColor = /^#[0-9A-Fa-f]{6}$/.test(value);
+      const publishedSample = String(hub.published?.[selectedSection]?.[key] ?? "");
+      const isColorField = COLOR_FIELD_KEYS.has(key) || HEX_COLOR_EXACT_RE.test(publishedSample);
+      const isValidHex = HEX_COLOR_EXACT_RE.test(value);
       return (
         <div key={key} className="vm-field">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
             <label className="vm-label" htmlFor={`cfg-${key}`}>
               {labelText}
             </label>
-            {!isHexColor && value !== "" && (
+            {!isColorField && value !== "" && (
               <button
                 type="button"
                 className="vm-btn vm-btn-ghost"
@@ -615,14 +737,14 @@ export const AdminConfigCenterTab: React.FC = () => {
               </button>
             )}
           </div>
-          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-            {isHexColor ? (
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            {isColorField ? (
               <>
                 <input
                   id={`cfg-${key}`}
                   type="color"
                   aria-label={`Selector de ${labelText}`}
-                  value={value}
+                  value={isValidHex ? value : HEX_COLOR_EXACT_RE.test(publishedSample) ? publishedSample : "#0A0D0B"}
                   onChange={(e) => updateField(key, e.target.value)}
                   style={{
                     width: "52px",
@@ -639,8 +761,16 @@ export const AdminConfigCenterTab: React.FC = () => {
                   className="vm-input vm-mono"
                   value={value}
                   onChange={(e) => updateField(key, e.target.value)}
-                  style={{ maxWidth: "130px" }}
+                  style={{
+                    maxWidth: "140px",
+                    borderColor: isValidHex ? undefined : "var(--vm-status-danger)",
+                  }}
                 />
+                {!isValidHex && (
+                  <span style={{ fontSize: "0.75rem", color: "var(--vm-status-danger)" }}>
+                    Formato #RRGGBB
+                  </span>
+                )}
               </>
             ) : (
               <input
@@ -661,7 +791,7 @@ export const AdminConfigCenterTab: React.FC = () => {
   };
 
   return (
-    <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--vm-space-6)" }}>
       <ReauthModal
         open={reauthOpen}
         onClose={() => setReauthOpen(false)}
@@ -797,55 +927,54 @@ export const AdminConfigCenterTab: React.FC = () => {
         </div>
       )}
 
-      <div
-        className="vm-admin-config-grid"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(230px, 280px) minmax(0, 1fr)",
-          gap: "var(--vm-space-6)",
-          alignItems: "start",
-        }}
-      >
+      <div className="vm-admin-config-grid">
         <nav
           aria-label="Áreas funcionales de personalización"
-          className="vm-panel"
-          style={{ padding: "var(--vm-space-3)", display: "grid", gap: "4px" }}
+          className="vm-panel vm-admin-config-rail"
         >
           {hub.sectionsMeta.map((sec) => {
             const active = sec.key === selectedSection;
+            const draftDiffersFromPublished =
+              JSON.stringify(hub.draft?.[sec.key] ?? {}) !==
+              JSON.stringify(hub.published?.[sec.key] ?? {});
             return (
               <button
                 key={sec.key}
                 type="button"
                 onClick={() => {
                   setSelectedSection(sec.key);
+                  setFieldFilter("");
                   setFeedback(null);
                 }}
-                style={{
-                  textAlign: "left",
-                  padding: "10px 12px",
-                  borderRadius: "var(--vm-radius-sm)",
-                  border: active ? "1px solid var(--vm-border-strong)" : "1px solid transparent",
-                  cursor: "pointer",
-                  background: active ? "var(--vm-brand-forest)" : "transparent",
-                  color: active ? "var(--vm-text-primary)" : "var(--vm-text-secondary)",
-                  fontWeight: active ? 600 : 500,
-                  fontSize: "0.875rem",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
+                className={`vm-admin-config-sec-btn ${active ? "vm-admin-config-sec-btn--active" : ""}`}
               >
                 <span>
                   {sec.order}. {sec.title}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  {sec.requiresReauth && (
+                    <Lock size={13} aria-hidden="true" style={{ color: "var(--vm-text-secondary)" }} />
+                  )}
+                  {draftDiffersFromPublished && (
+                    <span
+                      title="Con cambios en borrador"
+                      aria-hidden="true"
+                      style={{
+                        width: "8px",
+                        height: "8px",
+                        borderRadius: "999px",
+                        background: "var(--vm-brand-accent)",
+                      }}
+                    />
+                  )}
                 </span>
               </button>
             );
           })}
         </nav>
 
-        <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
-          <section className="vm-panel" style={{ display: "grid", gap: "var(--vm-space-5)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--vm-space-6)", minWidth: 0 }}>
+          <section className="vm-panel" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--vm-space-5)", minWidth: 0 }}>
             <div
               style={{
                 display: "flex",
@@ -856,27 +985,217 @@ export const AdminConfigCenterTab: React.FC = () => {
               }}
             >
               <div>
-                <h2 style={{ marginBottom: "4px", fontSize: "1.35rem" }}>{currentMeta?.title}</h2>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
+                  <h2 style={{ margin: 0, fontSize: "1.35rem" }}>{currentMeta?.title}</h2>
+                  {currentMeta?.requiresReauth && (
+                    <span className="vm-badge">
+                      <Lock size={12} aria-hidden="true" style={{ marginRight: "4px" }} />
+                      Protegida con confirmación
+                    </span>
+                  )}
+                  {hasLocalSectionEdits && (
+                    <span className="vm-badge vm-badge-accent">Edición local sin guardar</span>
+                  )}
+                </div>
                 <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
                   {ADMIN_SECTION_DESCRIPTIONS_ES[selectedSection] ??
                     "Ajustes comerciales aplicables de forma inmediata sin conocimientos técnicos."}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleSaveSectionDraft()}
-                disabled={saving}
-                className="vm-btn vm-btn-primary vm-btn-sm"
-              >
-                <Save size={15} /> Guardar en borrador
-              </button>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                <div style={{ position: "relative" }}>
+                  <Search
+                    size={14}
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      left: "10px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--vm-text-secondary)",
+                    }}
+                  />
+                  <input
+                    type="search"
+                    aria-label="Filtrar ajustes de esta área"
+                    placeholder="Filtrar ajustes..."
+                    className="vm-input"
+                    value={fieldFilter}
+                    onChange={(e) => setFieldFilter(e.target.value)}
+                    style={{ minHeight: "36px", paddingLeft: "30px", width: "180px" }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetSectionLocal}
+                  disabled={!hasLocalSectionEdits || saving}
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                >
+                  <RotateCcw size={14} /> Restablecer área
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveSectionDraft()}
+                  disabled={saving}
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                >
+                  <Save size={15} /> Guardar en borrador
+                </button>
+              </div>
             </div>
+
+            {selectedSection === "visual_identity" && (() => {
+              const bgPrimary = HEX_COLOR_EXACT_RE.test(String(sectionDraft.bg_primary ?? ""))
+                ? String(sectionDraft.bg_primary)
+                : "#0A0D0B";
+              const bgElevated = HEX_COLOR_EXACT_RE.test(String(sectionDraft.bg_elevated ?? ""))
+                ? String(sectionDraft.bg_elevated)
+                : "#16231C";
+              const brandAccent = HEX_COLOR_EXACT_RE.test(String(sectionDraft.brand_accent ?? ""))
+                ? String(sectionDraft.brand_accent)
+                : "#B8F23A";
+              const textOnAccent = HEX_COLOR_EXACT_RE.test(String(sectionDraft.text_on_accent ?? ""))
+                ? String(sectionDraft.text_on_accent)
+                : "#0A0D0B";
+              const textPrimary = HEX_COLOR_EXACT_RE.test(String(sectionDraft.text_primary ?? ""))
+                ? String(sectionDraft.text_primary)
+                : "#F4F7F5";
+              const textSecondary = HEX_COLOR_EXACT_RE.test(String(sectionDraft.text_secondary ?? ""))
+                ? String(sectionDraft.text_secondary)
+                : "#A5B4AC";
+              const borderSubtle = HEX_COLOR_EXACT_RE.test(String(sectionDraft.border_subtle ?? ""))
+                ? String(sectionDraft.border_subtle)
+                : "#22342A";
+              const radiusProfile = String(sectionDraft.radius_profile ?? "precision");
+              const buttonStyle = String(sectionDraft.button_style ?? "solid");
+              const previewRadius =
+                radiusProfile === "sharp"
+                  ? "4px"
+                  : radiusProfile === "soft"
+                  ? "16px"
+                  : radiusProfile === "pill"
+                  ? "24px"
+                  : "10px";
+              const btnRadius =
+                buttonStyle === "pill" || radiusProfile === "pill" ? "999px" : previewRadius;
+
+              const contrastPairs = [
+                {
+                  label: "Texto principal sobre fondo",
+                  ratio: computeHexContrastRatio(textPrimary, bgPrimary),
+                },
+                {
+                  label: "Texto secundario sobre fondo",
+                  ratio: computeHexContrastRatio(textSecondary, bgPrimary),
+                },
+                {
+                  label: "Texto de acción sobre acento",
+                  ratio: computeHexContrastRatio(textOnAccent, brandAccent),
+                },
+              ];
+
+              return (
+                <div className="vm-admin-live-studio">
+                  <div
+                    style={{
+                      padding: "16px",
+                      borderRadius: previewRadius,
+                      background: bgPrimary,
+                      border: `1px solid ${borderSubtle}`,
+                      color: textPrimary,
+                      display: "grid",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                      <strong style={{ fontSize: "0.95rem" }}>
+                        {String(sectionDraft.brand_name || "VÉRTICE Motors")}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: "0.75rem",
+                          padding: "2px 8px",
+                          borderRadius: btnRadius,
+                          background: bgElevated,
+                          color: textSecondary,
+                          border: `1px solid ${borderSubtle}`,
+                        }}
+                      >
+                        Vista en vivo de identidad y contraste
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: "0.83rem", color: textSecondary }}>
+                      {String(
+                        sectionDraft.brand_tagline ||
+                          "Previsualización instantánea de superficies, tipografía y botones antes de guardar."
+                      )}
+                    </p>
+                    <div
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: previewRadius,
+                        background: bgElevated,
+                        border: `1px solid ${borderSubtle}`,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Porsche 911 Carrera GTS</div>
+                        <div className="vm-mono" style={{ fontSize: "0.82rem", color: textSecondary }}>
+                          2024 · 8.900 km · 149.500 €
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          padding: "6px 12px",
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          borderRadius: btnRadius,
+                          background: buttonStyle === "outline" ? "transparent" : brandAccent,
+                          color: buttonStyle === "outline" ? brandAccent : textOnAccent,
+                          border: `1px solid ${brandAccent}`,
+                        }}
+                      >
+                        Ver vehículo
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="vm-admin-contrast-grid">
+                    <strong style={{ fontSize: "0.85rem" }}>
+                      Verificación automática de legibilidad (WCAG 2.2 AA ≥ 4,5:1)
+                    </strong>
+                    {contrastPairs.map((pair) => {
+                      const ok = pair.ratio !== null && pair.ratio >= 4.5;
+                      return (
+                        <div key={pair.label} className="vm-admin-contrast-card">
+                          <span>{pair.label}</span>
+                          <span
+                            className={`vm-badge ${ok ? "vm-badge-accent" : "vm-badge-sold"} vm-mono`}
+                          >
+                            {pair.ratio !== null ? `${pair.ratio.toFixed(1)}:1` : "—"} ·{" "}
+                            {ok ? "Cumple AA" : "Contraste insuficiente"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
                 gap: "var(--vm-space-4)",
+                minWidth: 0,
               }}
             >
               {Object.entries(sectionDraft).map(([k, v]) => renderFieldInput(k, v))}
@@ -1389,6 +1708,8 @@ export const AdminConfigCenterTab: React.FC = () => {
                     <option value="config">Configuración</option>
                     <option value="catalog">Catálogo</option>
                     <option value="moderation">Moderación</option>
+                    <option value="cms">Páginas y ayuda</option>
+                    <option value="security">Protección y sesiones</option>
                     <option value="auth">Acceso y seguridad</option>
                     <option value="users">Usuarios</option>
                   </select>
@@ -1420,6 +1741,15 @@ export const AdminConfigCenterTab: React.FC = () => {
                     }}
                     style={{ minHeight: "36px", maxWidth: "220px" }}
                   />
+                  <button
+                    type="button"
+                    disabled={exportingAuditCsv}
+                    onClick={() => void handleExportAuditCsv()}
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    <span>{exportingAuditCsv ? "Exportando..." : "Exportar actividad CSV"}</span>
+                  </button>
                 </div>
               </div>
               {auditEvents.length === 0 ? (
@@ -1427,7 +1757,12 @@ export const AdminConfigCenterTab: React.FC = () => {
                   No hay eventos de auditoría que coincidan con el filtro seleccionado.
                 </p>
               ) : (
-                <div style={{ overflowX: "auto" }}>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Tabla de actividad administrativa reciente"
+                  style={{ overflowX: "auto" }}
+                >
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
                     <thead>
                       <tr

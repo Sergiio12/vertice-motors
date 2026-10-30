@@ -7,14 +7,20 @@ from typing import Any
 from django.core.exceptions import ValidationError
 
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_CONTROL_SPACE_RE = re.compile(r"[\x00-\x20]+")
 DANGEROUS_PATTERNS = (
     "<script",
+    "<iframe",
+    "<object",
+    "<embed",
     "javascript:",
     "vbscript:",
     "data:text/html",
+    "data:image/svg+xml",
     "onerror=",
     "onload=",
     "onclick=",
+    "srcdoc=",
     "{{secret",
     "{{env",
     "${process",
@@ -64,8 +70,9 @@ def compute_contrast_ratio(c1: str, c2: str) -> float:
 def _scan_for_unsafe_strings(value: Any, path: str = "config") -> None:
     if isinstance(value, str):
         lower = value.lower()
+        compact = _CONTROL_SPACE_RE.sub("", lower)
         for pat in DANGEROUS_PATTERNS:
-            if pat in lower:
+            if pat in lower or pat in compact:
                 raise ValidationError(
                     {path: f"Contenido rechazado por política de seguridad (patrón no permitido '{pat}')."}
                 )
@@ -78,8 +85,55 @@ def _scan_for_unsafe_strings(value: Any, path: str = "config") -> None:
             _scan_for_unsafe_strings(item, f"{path}[{idx}]")
 
 
+def _validate_safe_href(href_val: Any, path: str) -> None:
+    if href_val is None:
+        return
+    href = str(href_val).strip()
+    if href == "":
+        return
+    if href.startswith("//") or href.startswith("/\\") or "\\" in href:
+        raise ValidationError(
+            {path: "No se permiten redirecciones abiertas relativas al protocolo ni rutas ambiguas."}
+        )
+    if href.startswith("/"):
+        return
+    lower = href.lower()
+    if lower.startswith(("https://", "mailto:", "tel:")):
+        return
+    raise ValidationError(
+        {
+            path: (
+                "Los enlaces de navegación deben ser rutas internas que comiencen por '/' "
+                "o direcciones seguras 'https://', 'mailto:' o 'tel:'."
+            )
+        }
+    )
+
+
+def _validate_navigation_and_cta_links(config: dict[str, dict[str, Any]]) -> None:
+    homepage = config.get("homepage", {})
+    if isinstance(homepage, dict):
+        for cta_key in ("hero_primary_cta_href", "hero_secondary_cta_href"):
+            if cta_key in homepage:
+                _validate_safe_href(homepage.get(cta_key), f"homepage.{cta_key}")
+
+    content_pages = config.get("content_pages", {})
+    if isinstance(content_pages, dict):
+        for list_key in ("header_links", "footer_links"):
+            links = content_pages.get(list_key)
+            if links is None:
+                continue
+            if not isinstance(links, list):
+                raise ValidationError({f"content_pages.{list_key}": "Formato de lista de enlaces no válido."})
+            for idx, entry in enumerate(links):
+                if not isinstance(entry, dict):
+                    raise ValidationError({f"content_pages.{list_key}[{idx}]": "Entrada de enlace no válida."})
+                _validate_safe_href(entry.get("href", ""), f"content_pages.{list_key}[{idx}].href")
+
+
 def validate_full_platform_config(config: dict[str, dict[str, Any]]) -> None:
     _scan_for_unsafe_strings(config)
+    _validate_navigation_and_cta_links(config)
     _validate_visual_identity(config.get("visual_identity", {}))
     _validate_modules_dependencies(config.get("modules_features", {}))
     _validate_users_permissions(config.get("users_permissions", {}))
