@@ -1073,11 +1073,13 @@ class AdminModerationBulkDecisionView(APIView):
 
 class AdminToggleFeaturedListingView(APIView):
     permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, public_id: str):
         listing = get_object_or_404(VehicleListing, public_id=public_id)
         listing.is_featured = bool(request.data.get("is_featured", not listing.is_featured))
         listing.save(update_fields=["is_featured", "updated_at"])
+        invalidate_catalog_metadata_cache()
         record_audit_event(
             domain="catalog",
             action="listing_featured_toggled",
@@ -1092,6 +1094,7 @@ class AdminToggleFeaturedListingView(APIView):
 
 class AdminCategoryManageView(APIView):
     permission_classes = [make_permission_class("catalog.manage_schema")]
+    throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
         return Response({"results": VehicleCategorySerializer(VehicleCategory.objects.all(), many=True).data})
@@ -1115,6 +1118,7 @@ class AdminCategoryManageView(APIView):
 
 class AdminCategoryDetailView(APIView):
     permission_classes = [make_permission_class("catalog.manage_schema")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, pk: int):
         cat = get_object_or_404(VehicleCategory, pk=pk)
@@ -1166,6 +1170,7 @@ class AdminCategoryDetailView(APIView):
 
 class AdminBrandManageView(APIView):
     permission_classes = [make_permission_class("catalog.manage_schema")]
+    throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
         return Response({"results": BrandSerializer(Brand.objects.all(), many=True).data})
@@ -1192,6 +1197,7 @@ class AdminBrandManageView(APIView):
 
 class AdminBrandDetailView(APIView):
     permission_classes = [make_permission_class("catalog.manage_schema")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, pk: int):
         brand = get_object_or_404(Brand, pk=pk)
@@ -1246,6 +1252,7 @@ class AdminBrandDetailView(APIView):
 
 class AdminDynamicAttributeManageView(APIView):
     permission_classes = [make_permission_class("catalog.manage_schema")]
+    throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
         attrs = DynamicAttributeDefinition.objects.select_related("category").all()
@@ -1270,6 +1277,7 @@ class AdminDynamicAttributeManageView(APIView):
 
 class AdminDynamicAttributeDetailView(APIView):
     permission_classes = [make_permission_class("catalog.manage_schema")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, pk: int):
         attr = get_object_or_404(DynamicAttributeDefinition, pk=pk)
@@ -1656,6 +1664,66 @@ class AdminAnalyticsOverviewView(APIView):
                 "recentActivity": recent_activity,
             }
         )
+
+
+class AdminOperationsCommunicationsView(APIView):
+    """Supervisión ejecutiva de consultas comerciales y citas concertadas en la tienda."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def get(self, request):
+        inquiry_status_labels = {
+            "new": "Pendiente de respuesta",
+            "read": "Leída",
+            "answered": "Respondida",
+            "archived": "Archivada",
+        }
+        appointment_kind_labels = {
+            "visita_presencial": "Visita presencial",
+            "prueba_dinamica": "Prueba dinámica",
+            "videollamada": "Videollamada",
+        }
+        appointment_status_labels = {
+            "pending": "Pendiente de confirmar",
+            "confirmed": "Confirmada",
+            "cancelled": "Cancelada",
+            "completed": "Realizada",
+        }
+
+        inquiries = [
+            {
+                "id": item.id,
+                "listing_title": item.listing.title,
+                "listing_slug": item.listing.slug,
+                "sender_name": item.sender_name,
+                "topic": item.topic,
+                "status": item.status,
+                "status_label": (
+                    "Respondida"
+                    if item.replied_at is not None
+                    else inquiry_status_labels.get(item.status, "Pendiente de respuesta")
+                ),
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in SellerContactRequest.objects.select_related("listing").order_by("-created_at")[:20]
+        ]
+
+        appointments = [
+            {
+                "public_id": str(appt.public_id),
+                "listing_title": appt.listing.title,
+                "listing_slug": appt.listing.slug,
+                "requester_name": appt.requester_name,
+                "appointment_kind_label": appointment_kind_labels.get(appt.appointment_kind, "Visita"),
+                "scheduled_for": appt.scheduled_for.isoformat(),
+                "status": appt.status,
+                "status_label": appointment_status_labels.get(appt.status, appt.status),
+                "created_at": appt.created_at.isoformat(),
+            }
+            for appt in ViewingAppointment.objects.select_related("listing").order_by("-created_at")[:20]
+        ]
+
+        return Response({"inquiries": inquiries, "appointments": appointments})
 
 
 class PublicAppointmentCreateView(APIView):

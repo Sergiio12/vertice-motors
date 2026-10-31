@@ -67,4 +67,9 @@ urlpatterns = [
     path("admin/catalog/attributes/", views.AdminDynamicAttributeManageView.as_view(), name="admin-catalog-attributes"),
     path("admin/catalog/attributes/<int:pk>/", views.AdminDynamicAttributeDetailView.as_view(), name="admin-catalog-attribute-detail"),
     path("admin/analytics/overview/", views.AdminAnalyticsOverviewView.as_view(), name="admin-analytics-overview"),
+    path(
+        "admin/operations/communications/",
+        views.AdminOperationsCommunicationsView.as_view(),
+        name="admin-operations-communications",
+    ),
 ]

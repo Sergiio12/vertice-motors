@@ -46,6 +46,18 @@ def _build_unique_slug(model_cls, base_text: str, *, field_name: str = "slug", s
     return candidate
 
 
+def _reject_unsafe_schema_text(value: str, field_label: str) -> str:
+    import re
+    import unicodedata
+
+    cleaned = str(value or "").strip()
+    compact = re.sub(r"[\s\x00-\x1f\x7f]+", "", unicodedata.normalize("NFKC", cleaned)).lower()
+    forbidden_tokens = ("<script", "</script", "<iframe", "<object", "<embed", "javascript:", "vbscript:", "data:text/html", "onerror=", "onload=")
+    if "<" in cleaned or ">" in cleaned or any(tok in compact for tok in forbidden_tokens):
+        raise serializers.ValidationError(f"El campo {field_label} no admite etiquetas HTML ni código ejecutable.")
+    return cleaned
+
+
 class VehicleCategorySerializer(serializers.ModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True)
 
@@ -54,6 +66,9 @@ class VehicleCategorySerializer(serializers.ModelSerializer):
         fields = ["id", "slug", "name", "singular_name", "description", "is_active", "display_order"]
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        for fname, flabel in (("name", "nombre"), ("singular_name", "nombre en singular"), ("description", "descripción")):
+            if fname in attrs:
+                attrs[fname] = _reject_unsafe_schema_text(attrs[fname], flabel)
         if not attrs.get("slug") and self.instance is None:
             attrs["slug"] = _build_unique_slug(VehicleCategory, str(attrs.get("name", "")))
         return attrs
@@ -73,6 +88,9 @@ class BrandSerializer(serializers.ModelSerializer):
         fields = ["id", "slug", "name", "country_origin", "category_slugs", "is_active"]
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        for fname, flabel in (("name", "nombre de marca"), ("country_origin", "país de origen")):
+            if fname in attrs:
+                attrs[fname] = _reject_unsafe_schema_text(attrs[fname], flabel)
         if not attrs.get("slug") and self.instance is None:
             attrs["slug"] = _build_unique_slug(Brand, str(attrs.get("name", "")))
         return attrs
@@ -122,6 +140,12 @@ class DynamicAttributeDefinitionSerializer(serializers.ModelSerializer):
         return FIELD_TYPE_LABELS_ES.get(obj.field_type, "Texto corto")
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if "label" in attrs:
+            attrs["label"] = _reject_unsafe_schema_text(attrs["label"], "nombre visible")
+        if "unit" in attrs:
+            attrs["unit"] = _reject_unsafe_schema_text(attrs["unit"], "unidad")
+        if "options" in attrs and isinstance(attrs["options"], list):
+            attrs["options"] = [_reject_unsafe_schema_text(str(opt), "opción") for opt in attrs["options"]]
         category = attrs.get("category") or getattr(self.instance, "category", None)
         if not attrs.get("key") and self.instance is None:
             attrs["key"] = _build_unique_slug(

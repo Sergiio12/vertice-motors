@@ -66,12 +66,41 @@ interface AnalyticsOverview {
   recentActivity?: RecentActivityItem[];
 }
 
+interface AdminInquirySummaryRow {
+  id: number;
+  listing_title: string;
+  listing_slug: string;
+  sender_name: string;
+  topic: string;
+  status: string;
+  status_label: string;
+  created_at: string;
+}
+
+interface AdminAppointmentSummaryRow {
+  public_id: string;
+  listing_title: string;
+  listing_slug: string;
+  requester_name: string;
+  appointment_kind_label: string;
+  scheduled_for: string;
+  status: string;
+  status_label: string;
+  created_at: string;
+}
+
 export const AdminAnalyticsTab: React.FC = () => {
   const { formatPrice } = usePlatform();
   const { hasPerm } = useAuth();
   const [, setSearchParams] = useSearchParams();
   const [data, setData] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [commOpen, setCommOpen] = useState(false);
+  const [commLoading, setCommLoading] = useState(false);
+  const [communications, setCommunications] = useState<{
+    inquiries: AdminInquirySummaryRow[];
+    appointments: AdminAppointmentSummaryRow[];
+  } | null>(null);
   const [auditVerify, setAuditVerify] = useState<{
     valid: boolean;
     checked_count: number;
@@ -106,6 +135,31 @@ export const AdminAnalyticsTab: React.FC = () => {
       setAuditVerify(null);
     } finally {
       setVerifyingAudit(false);
+    }
+  };
+
+  const handleToggleCommunicationsInbox = async () => {
+    if (commOpen) {
+      setCommOpen(false);
+      return;
+    }
+    setCommOpen(true);
+    if (!communications) {
+      setCommLoading(true);
+      try {
+        const res = await apiRequest<{
+          inquiries: AdminInquirySummaryRow[];
+          appointments: AdminAppointmentSummaryRow[];
+        }>("/api/v1/admin/operations/communications/");
+        setCommunications({
+          inquiries: res?.inquiries ?? [],
+          appointments: res?.appointments ?? [],
+        });
+      } catch {
+        setCommunications({ inquiries: [], appointments: [] });
+      } finally {
+        setCommLoading(false);
+      }
     }
   };
 
@@ -380,10 +434,10 @@ export const AdminAnalyticsTab: React.FC = () => {
               </span>
               <button
                 type="button"
-                className="vm-btn vm-btn-ghost vm-btn-sm"
-                onClick={() => setSearchParams({ tab: "security" })}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() => void handleToggleCommunicationsInbox()}
               >
-                Ver protección
+                {commOpen ? "Ocultar bandeja comercial" : "Consultar bandeja comercial"}
               </button>
             </div>
             {hasPerm("security.manage_critical") && (
@@ -549,6 +603,108 @@ export const AdminAnalyticsTab: React.FC = () => {
             )}
           </section>
         </div>
+      )}
+
+      {commOpen && (
+        <section className="vm-panel" style={{ display: "grid", gap: "14px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Bandeja comercial de consultas y citas</h2>
+              <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                Seguimiento reciente de solicitudes de información y visitas concertadas en la exposición.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={() => setCommOpen(false)}
+            >
+              Cerrar bandeja
+            </button>
+          </div>
+
+          {commLoading ? (
+            <div style={{ color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+              Cargando consultas y citas registradas...
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                gap: "var(--vm-space-4)",
+              }}
+            >
+              <div style={{ display: "grid", gap: "8px", alignContent: "start" }}>
+                <strong style={{ fontSize: "0.9rem" }}>
+                  Últimas consultas ({communications?.inquiries.length ?? 0})
+                </strong>
+                {(communications?.inquiries ?? []).length === 0 ? (
+                  <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                    Sin consultas registradas recientemente.
+                  </span>
+                ) : (
+                  (communications?.inquiries ?? []).map((inq) => (
+                    <div
+                      key={inq.id}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-sm)",
+                        background: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "4px",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: "0.875rem" }}>{inq.sender_name}</strong>
+                        <span className={`vm-badge ${inq.status === "new" ? "vm-badge-accent" : ""}`}>
+                          {inq.status_label}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                        {inq.listing_title} · {inq.topic}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div style={{ display: "grid", gap: "8px", alignContent: "start" }}>
+                <strong style={{ fontSize: "0.9rem" }}>
+                  Próximas visitas y citas ({communications?.appointments.length ?? 0})
+                </strong>
+                {(communications?.appointments ?? []).length === 0 ? (
+                  <span style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                    Sin citas registradas recientemente.
+                  </span>
+                ) : (
+                  (communications?.appointments ?? []).map((appt) => (
+                    <div
+                      key={appt.public_id}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-sm)",
+                        background: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "4px",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: "0.875rem" }}>{appt.requester_name}</strong>
+                        <span className="vm-badge">{appt.status_label}</span>
+                      </div>
+                      <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                        {appt.listing_title} · {appt.appointment_kind_label}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

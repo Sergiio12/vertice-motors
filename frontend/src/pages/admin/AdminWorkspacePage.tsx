@@ -251,6 +251,7 @@ export const AdminWorkspacePage: React.FC = () => {
   const [rolesList, setRolesList] = useState<RoleItem[]>([]);
 
   // Características, marcas y CMS
+  const [schemaFilter, setSchemaFilter] = useState<string>("");
   const [confirmAttrDeleteId, setConfirmAttrDeleteId] = useState<number | null>(null);
   const [confirmBrandDeleteId, setConfirmBrandDeleteId] = useState<number | null>(null);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
@@ -283,6 +284,17 @@ export const AdminWorkspacePage: React.FC = () => {
   const [unlockCode, setUnlockCode] = useState("");
   const [unlockError, setUnlockError] = useState("");
   const [unlockSubmitting, setUnlockSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!inspectedListing) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setInspectedListing(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inspectedListing]);
 
   const loadModeration = useCallback(async () => {
     if (!canModerate || mfaLocked) return;
@@ -760,6 +772,9 @@ export const AdminWorkspacePage: React.FC = () => {
       method: "PATCH",
       body: { is_featured: nextFeatured },
     });
+    setInspectedListing((prev) =>
+      prev && prev.public_id === publicId ? { ...prev, is_featured: nextFeatured } : prev
+    );
     await loadModeration();
   };
 
@@ -1082,6 +1097,15 @@ export const AdminWorkspacePage: React.FC = () => {
                 Abrir ficha completa
               </Link>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                  onClick={() =>
+                    void handleToggleFeatured(inspectedListing.public_id, !inspectedListing.is_featured)
+                  }
+                >
+                  {inspectedListing.is_featured ? "Quitar destacado" : "Destacar en portada"}
+                </button>
                 {inspectedListing.status !== "published" && (
                   <button
                     type="button"
@@ -1993,10 +2017,37 @@ export const AdminWorkspacePage: React.FC = () => {
                 </form>
               </div>
 
+              <div className="vm-panel" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+                <div>
+                  <strong style={{ fontSize: "0.95rem" }}>Buscador rápido del catálogo</strong>
+                  <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                    Localice al instante marcas o características activas por nombre o país.
+                  </p>
+                </div>
+                <input
+                  type="search"
+                  aria-label="Filtrar marcas o características"
+                  placeholder="Filtrar marcas o características..."
+                  className="vm-input"
+                  style={{ maxWidth: "300px", minHeight: "38px" }}
+                  value={schemaFilter}
+                  onChange={(e) => setSchemaFilter(e.target.value)}
+                />
+              </div>
+
               <section className="vm-panel">
                 <h3 style={{ marginTop: 0 }}>Características activas en las fichas</h3>
                 <div style={{ display: "grid", gap: "8px" }}>
-                  {metadata?.dynamicAttributes.map((attr) => {
+                  {(metadata?.dynamicAttributes ?? [])
+                    .filter((attr) => {
+                      const q = schemaFilter.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        attr.label.toLowerCase().includes(q) ||
+                        (attr.category_name ?? "").toLowerCase().includes(q)
+                      );
+                    })
+                    .map((attr) => {
                     const catTitle =
                       attr.category_name ?? categoryNameBySlug[attr.category_slug] ?? "Vehículos";
                     const typeTitle =
@@ -2132,7 +2183,16 @@ export const AdminWorkspacePage: React.FC = () => {
               <section className="vm-panel">
                 <h3 style={{ marginTop: 0 }}>Marcas oficiales registradas</h3>
                 <div style={{ display: "grid", gap: "8px" }}>
-                  {(metadata?.brands ?? []).map((br) => (
+                  {(metadata?.brands ?? [])
+                    .filter((br) => {
+                      const q = schemaFilter.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        br.name.toLowerCase().includes(q) ||
+                        (br.country_origin ?? "").toLowerCase().includes(q)
+                      );
+                    })
+                    .map((br) => (
                     <div
                       key={br.slug}
                       style={{

@@ -227,13 +227,9 @@ export const AdminConfigCenterTab: React.FC = () => {
       setAuditEvents(initialAudit);
       if (audOutcome.ok) setAuditLoadedOnce(true);
       const firstKey = cfgData.sectionsMeta?.[0]?.key ?? "visual_identity";
-      setSelectedSection((prev) => {
-        const nextKey = cfgData.sectionsMeta.some((s) => s.key === prev) ? prev : firstKey;
-        if (cfgData.draft?.[nextKey]) {
-          setSectionDraft(structuredClone(cfgData.draft[nextKey]));
-        }
-        return nextKey;
-      });
+      setSelectedSection((prev) =>
+        (cfgData.sectionsMeta ?? []).some((s) => s.key === prev) ? prev : firstKey
+      );
     } finally {
       setLoading(false);
     }
@@ -1045,6 +1041,82 @@ export const AdminConfigCenterTab: React.FC = () => {
             </div>
 
             {selectedSection === "visual_identity" && (() => {
+              const VISUAL_CURATED_PRESETS: Array<{
+                id: string;
+                name: string;
+                subtitle: string;
+                values: Record<string, string>;
+              }> = [
+                {
+                  id: "esmeralda",
+                  name: "Esmeralda Obsidiana",
+                  subtitle: "Oscuro corporativo",
+                  values: {
+                    theme_mode: "dark",
+                    bg_primary: "#0A0D0B",
+                    bg_elevated: "#16231C",
+                    brand_accent: "#B8F23A",
+                    text_on_accent: "#0A0D0B",
+                    text_primary: "#F4F7F5",
+                    text_secondary: "#A5B4AC",
+                    border_subtle: "#22342A",
+                    radius_profile: "precision",
+                    button_style: "solid",
+                  },
+                },
+                {
+                  id: "platino",
+                  name: "Platino Nocturno",
+                  subtitle: " Ejecutivo frío",
+                  values: {
+                    theme_mode: "dark",
+                    bg_primary: "#0B0E11",
+                    bg_elevated: "#161C22",
+                    brand_accent: "#5EEAD4",
+                    text_on_accent: "#0B0E11",
+                    text_primary: "#F3F6F9",
+                    text_secondary: "#9FB0C0",
+                    border_subtle: "#26323F",
+                    radius_profile: "sharp",
+                    button_style: "solid",
+                  },
+                },
+                {
+                  id: "oro-gt",
+                  name: "Oro Gran Turismo",
+                  subtitle: "Cálido de colección",
+                  values: {
+                    theme_mode: "dark",
+                    bg_primary: "#0D0B09",
+                    bg_elevated: "#1D1813",
+                    brand_accent: "#FACC15",
+                    text_on_accent: "#0D0B09",
+                    text_primary: "#F9F6F0",
+                    text_secondary: "#B8ADA0",
+                    border_subtle: "#332B21",
+                    radius_profile: "soft",
+                    button_style: "solid",
+                  },
+                },
+                {
+                  id: "marfil",
+                  name: "Marfil Editorial",
+                  subtitle: "Claro luminoso",
+                  values: {
+                    theme_mode: "light",
+                    bg_primary: "#F6F8F6",
+                    bg_elevated: "#E8EEEA",
+                    brand_accent: "#14532D",
+                    text_on_accent: "#FFFFFF",
+                    text_primary: "#0F1713",
+                    text_secondary: "#3F4E45",
+                    border_subtle: "#C8D5CD",
+                    radius_profile: "soft",
+                    button_style: "solid",
+                  },
+                },
+              ];
+
               const bgPrimary = HEX_COLOR_EXACT_RE.test(String(sectionDraft.bg_primary ?? ""))
                 ? String(sectionDraft.bg_primary)
                 : "#0A0D0B";
@@ -1095,7 +1167,89 @@ export const AdminConfigCenterTab: React.FC = () => {
               ];
 
               return (
-                <div className="vm-admin-live-studio">
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "12px", minWidth: 0 }}>
+                  <div
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: "var(--vm-radius-md)",
+                      background: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      display: "grid",
+                      gap: "10px",
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                      <strong style={{ fontSize: "0.875rem" }}>Estilos curados listos para aplicar</strong>
+                      <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                        Cargue una combinación verificada y personalícela al detalle antes de guardar
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                        gap: "8px",
+                        minWidth: 0,
+                      }}
+                    >
+                      {VISUAL_CURATED_PRESETS.map((preset) => {
+                        const isActivePreset =
+                          String(sectionDraft.brand_accent ?? "").toUpperCase() ===
+                            preset.values.brand_accent.toUpperCase() &&
+                          String(sectionDraft.bg_primary ?? "").toUpperCase() ===
+                            preset.values.bg_primary.toUpperCase();
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setSectionDraft((prev) => ({
+                                ...prev,
+                                ...preset.values,
+                              }));
+                            }}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "var(--vm-radius-md)",
+                              background: "var(--vm-bg-primary)",
+                              border: isActivePreset
+                                ? "1px solid var(--vm-brand-accent)"
+                                : "1px solid var(--vm-border-subtle)",
+                              color: "var(--vm-text-primary)",
+                              cursor: "pointer",
+                              textAlign: "left",
+                              minWidth: 0,
+                            }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                display: "inline-flex",
+                                flexShrink: 0,
+                                width: "26px",
+                                height: "26px",
+                                borderRadius: "999px",
+                                background: `linear-gradient(135deg, ${preset.values.bg_primary} 50%, ${preset.values.brand_accent} 50%)`,
+                                border: "1px solid var(--vm-border-strong)",
+                              }}
+                            />
+                            <span style={{ display: "grid", minWidth: 0 }}>
+                              <strong style={{ fontSize: "0.82rem", lineHeight: 1.25 }}>{preset.name}</strong>
+                              <span style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                                {preset.subtitle.trim()}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="vm-admin-live-studio">
                   <div
                     style={{
                       padding: "16px",
@@ -1186,6 +1340,7 @@ export const AdminConfigCenterTab: React.FC = () => {
                       );
                     })}
                   </div>
+                </div>
                 </div>
               );
             })()}

@@ -35,4 +35,9 @@ urlpatterns = [
     path("admin/roles/<slug:slug>/", views.AdminRoleDetailView.as_view(), name="admin-role-detail"),
     path("admin/security/lock-session/", views.AdminLockSessionView.as_view(), name="admin-security-lock-session"),
     path("admin/security/posture/", views.AdminSecurityPostureView.as_view(), name="admin-security-posture"),
+    path(
+        "admin/security/emergency-revoke-sessions/",
+        views.AdminEmergencyRevokeSessionsView.as_view(),
+        name="admin-security-emergency-revoke-sessions",
+    ),
 ]
