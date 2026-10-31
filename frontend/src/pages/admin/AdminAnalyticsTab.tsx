@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Clock, RefreshCw, ShieldCheck } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowRight, CheckCircle2, Clock, Download, RefreshCw, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
 import { useAuth } from "../../context/AuthContext";
@@ -161,6 +161,96 @@ export const AdminAnalyticsTab: React.FC = () => {
         setCommLoading(false);
       }
     }
+  };
+
+  const handleUpdateAppointment = async (
+    publicId: string,
+    status: "confirmed" | "completed" | "cancelled"
+  ) => {
+    const res = await apiRequest<{ status: string; status_label: string }>(
+      `/api/v1/admin/operations/appointments/${publicId}/`,
+      {
+        method: "PATCH",
+        body: { status },
+      }
+    );
+    setCommunications((prev) =>
+      prev
+        ? {
+            ...prev,
+            appointments: prev.appointments.map((a) =>
+              a.public_id === publicId ? { ...a, status: res.status, status_label: res.status_label } : a
+            ),
+          }
+        : prev
+    );
+    void loadOverview();
+  };
+
+  const handleUpdateInquiry = async (id: number, status: "read" | "answered" | "archived") => {
+    const res = await apiRequest<{ status: string; status_label: string }>(
+      `/api/v1/admin/operations/inquiries/${id}/`,
+      {
+        method: "PATCH",
+        body: { status },
+      }
+    );
+    setCommunications((prev) =>
+      prev
+        ? {
+            ...prev,
+            inquiries: prev.inquiries.map((inq) =>
+              inq.id === id ? { ...inq, status: res.status, status_label: res.status_label } : inq
+            ),
+          }
+        : prev
+    );
+    void loadOverview();
+  };
+
+  const handleExportCommunicationsCsv = () => {
+    if (!communications) return;
+    const esc = (raw: string) => {
+      const trimmed = raw.trimStart();
+      const safe = /^[=+\-@\t\r]/.test(trimmed) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const lines = [
+      ["Tipo", "Solicitante", "Vehículo", "Motivo o modalidad", "Estado", "Fecha"].map(esc).join(","),
+      ...communications.inquiries.map((inq) =>
+        [
+          "Consulta comercial",
+          inq.sender_name,
+          inq.listing_title,
+          inq.topic,
+          inq.status_label,
+          inq.created_at,
+        ]
+          .map((c) => esc(String(c ?? "")))
+          .join(",")
+      ),
+      ...communications.appointments.map((appt) =>
+        [
+          "Cita de visita",
+          appt.requester_name,
+          appt.listing_title,
+          appt.appointment_kind_label,
+          appt.status_label,
+          appt.scheduled_for,
+        ]
+          .map((c) => esc(String(c ?? "")))
+          .join(",")
+      ),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "bandeja-comercial-consultas-citas.csv";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   useEffect(() => {
@@ -614,13 +704,25 @@ export const AdminAnalyticsTab: React.FC = () => {
                 Seguimiento reciente de solicitudes de información y visitas concertadas en la exposición.
               </p>
             </div>
-            <button
-              type="button"
-              className="vm-btn vm-btn-ghost vm-btn-sm"
-              onClick={() => setCommOpen(false)}
-            >
-              Cerrar bandeja
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+              {communications &&
+                (communications.inquiries.length > 0 || communications.appointments.length > 0) && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={handleExportCommunicationsCsv}
+                  >
+                    <Download size={14} aria-hidden="true" /> Exportar bandeja CSV
+                  </button>
+                )}
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => setCommOpen(false)}
+              >
+                Cerrar bandeja
+              </button>
+            </div>
           </div>
 
           {commLoading ? (
@@ -653,7 +755,7 @@ export const AdminAnalyticsTab: React.FC = () => {
                         background: "var(--vm-bg-elevated)",
                         border: "1px solid var(--vm-border-subtle)",
                         display: "grid",
-                        gap: "4px",
+                        gap: "6px",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
@@ -665,6 +767,25 @@ export const AdminAnalyticsTab: React.FC = () => {
                       <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
                         {inq.listing_title} · {inq.topic}
                       </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                        <Link
+                          to={`/vehiculo/${inq.listing_slug}`}
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                        >
+                          Ver vehículo
+                        </Link>
+                        {inq.status === "new" && (
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                            onClick={() => void handleUpdateInquiry(inq.id, "answered")}
+                          >
+                            Marcar atendida
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
@@ -688,16 +809,47 @@ export const AdminAnalyticsTab: React.FC = () => {
                         background: "var(--vm-bg-elevated)",
                         border: "1px solid var(--vm-border-subtle)",
                         display: "grid",
-                        gap: "4px",
+                        gap: "6px",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
                         <strong style={{ fontSize: "0.875rem" }}>{appt.requester_name}</strong>
-                        <span className="vm-badge">{appt.status_label}</span>
+                        <span className={`vm-badge ${appt.status === "confirmed" ? "vm-badge-accent" : ""}`}>
+                          {appt.status_label}
+                        </span>
                       </div>
                       <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
                         {appt.listing_title} · {appt.appointment_kind_label}
                       </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                        <Link
+                          to={`/vehiculo/${appt.listing_slug}`}
+                          className="vm-btn vm-btn-ghost vm-btn-sm"
+                          style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                        >
+                          Ver vehículo
+                        </Link>
+                        {appt.status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-primary vm-btn-sm"
+                              style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                              onClick={() => void handleUpdateAppointment(appt.public_id, "confirmed")}
+                            >
+                              Confirmar cita
+                            </button>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                              onClick={() => void handleUpdateAppointment(appt.public_id, "cancelled")}
+                            >
+                              Cancelar cita
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}

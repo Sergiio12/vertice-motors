@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Eye, Lock, RotateCcw, Save, Search, UploadCloud } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { usePlatform } from "../../context/PlatformContext";
@@ -214,6 +214,9 @@ export const AdminConfigCenterTab: React.FC = () => {
     if (list.length > 0) setAuditLoadedOnce(true);
   }, []);
 
+  const selectedSectionRef = useRef(selectedSection);
+  selectedSectionRef.current = selectedSection;
+
   const loadHub = useCallback(async () => {
     setLoading(true);
     try {
@@ -228,9 +231,13 @@ export const AdminConfigCenterTab: React.FC = () => {
       setAuditEvents(initialAudit);
       if (audOutcome.ok) setAuditLoadedOnce(true);
       const firstKey = cfgData.sectionsMeta?.[0]?.key ?? "visual_identity";
-      setSelectedSection((prev) =>
-        (cfgData.sectionsMeta ?? []).some((s) => s.key === prev) ? prev : firstKey
-      );
+      const nextKey = (cfgData.sectionsMeta ?? []).some((s) => s.key === selectedSectionRef.current)
+        ? selectedSectionRef.current
+        : firstKey;
+      setSelectedSection(nextKey);
+      if (cfgData.draft?.[nextKey]) {
+        setSectionDraft(structuredClone(cfgData.draft[nextKey]));
+      }
     } finally {
       setLoading(false);
     }
@@ -240,9 +247,13 @@ export const AdminConfigCenterTab: React.FC = () => {
     void loadHub();
   }, [loadHub]);
 
+  const prevSelectedSectionRef = useRef(selectedSection);
   useEffect(() => {
-    if (hub && hub.draft[selectedSection]) {
-      setSectionDraft(structuredClone(hub.draft[selectedSection]));
+    if (prevSelectedSectionRef.current !== selectedSection) {
+      prevSelectedSectionRef.current = selectedSection;
+      if (hub && hub.draft[selectedSection]) {
+        setSectionDraft(structuredClone(hub.draft[selectedSection]));
+      }
     }
   }, [hub, selectedSection]);
 

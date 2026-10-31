@@ -1015,12 +1015,12 @@ class AdminModerationBulkDecisionView(APIView):
         action = str(request.data.get("action") or request.data.get("decision") or "").strip()
         notes = str(request.data.get("notes", "")).strip()
 
-        if action not in ("approve", "reject", "draft", "withdraw"):
+        if action not in ("approve", "reject", "draft", "withdraw", "feature", "unfeature"):
             return Response(
                 {
                     "error": {
                         "code": "invalid_bulk_action",
-                        "message": "Acción de lote inválida. Utilice aprobar, solicitar corrección, borrador o retirar.",
+                        "message": "Acción de lote inválida. Utilice aprobar, solicitar corrección, borrador, retirar o destacar.",
                     }
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -1043,12 +1043,21 @@ class AdminModerationBulkDecisionView(APIView):
         skipped_count = 0
 
         with transaction.atomic():
-            for listing in listings:
-                try:
-                    apply_listing_transition(listing=listing, action=action, actor=request.user, notes=notes)
+            if action in ("feature", "unfeature"):
+                target_featured = action == "feature"
+                for listing in listings:
+                    listing.is_featured = target_featured
+                    listing.save(update_fields=["is_featured", "updated_at"])
                     processed_ids.append(str(listing.public_id))
-                except Exception:  # noqa: BLE001
-                    skipped_count += 1
+                if processed_ids:
+                    invalidate_catalog_metadata_cache()
+            else:
+                for listing in listings:
+                    try:
+                        apply_listing_transition(listing=listing, action=action, actor=request.user, notes=notes)
+                        processed_ids.append(str(listing.public_id))
+                    except Exception:  # noqa: BLE001
+                        skipped_count += 1
 
             record_audit_event(
                 domain="moderation",
@@ -1724,6 +1733,127 @@ class AdminOperationsCommunicationsView(APIView):
         ]
 
         return Response({"inquiries": inquiries, "appointments": appointments})
+
+
+class AdminOperationAppointmentUpdateView(APIView):
+    """Gestión directa por administración de citas de exposición (confirmar, completar o cancelar)."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+
+    def patch(self, request, public_id):
+        appt = get_object_or_404(ViewingAppointment.objects.select_related("listing", "requester_user"), public_id=public_id)
+        new_status = str(request.data.get("status", "")).strip()
+        seller_response = str(request.data.get("seller_response", "")).strip()[:600]
+
+        allowed_statuses = {
+            "confirmed": "Confirmada",
+            "completed": "Realizada",
+            "cancelled": "Cancelada",
+        }
+        if new_status not in allowed_statuses:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_appointment_status",
+                        "message": "El estado debe ser confirmada, realizada o cancelada.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            appt.status = new_status
+            if seller_response:
+                appt.seller_response = seller_response
+            appt.save(update_fields=["status", "seller_response"] if seller_response else ["status"])
+
+            if appt.requester_user_id:
+                from apps.notifications.models import InAppNotification
+
+                InAppNotification.objects.create(
+                    recipient=appt.requester_user,
+                    category="system",
+                    title=f"Cita {allowed_statuses[new_status].lower()}: {appt.listing.title}"[:180],
+                    body=(
+                        seller_response
+                        or f"El estado de su cita para '{appt.listing.title}' es ahora: {allowed_statuses[new_status]}."
+                    ),
+                    action_url=f"/vehiculo/{appt.listing.slug}",
+                )
+
+            record_audit_event(
+                domain="moderation",
+                action="admin_appointment_updated",
+                summary=f"Cita '{appt.public_id}' actualizada a '{allowed_statuses[new_status]}' desde administración.",
+                actor=request.user,
+                request=request,
+                target_type="ViewingAppointment",
+                target_id=str(appt.public_id),
+                metadata={"status": new_status},
+            )
+
+        return Response(
+            {
+                "public_id": str(appt.public_id),
+                "status": appt.status,
+                "status_label": allowed_statuses[new_status],
+                "seller_response": appt.seller_response,
+            }
+        )
+
+
+class AdminOperationInquiryUpdateView(APIView):
+    """Gestión directa por administración del estado de atención de consultas comerciales."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+
+    def patch(self, request, pk: int):
+        inquiry = get_object_or_404(SellerContactRequest.objects.select_related("listing"), pk=pk)
+        new_status = str(request.data.get("status", "")).strip()
+        status_labels = {
+            "read": "Leída",
+            "answered": "Respondida",
+            "archived": "Archivada",
+        }
+        if new_status not in status_labels:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_inquiry_status",
+                        "message": "El estado debe ser leída, respondida o archivada.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            inquiry.status = new_status
+            update_fields = ["status"]
+            if new_status == "answered" and inquiry.replied_at is None:
+                inquiry.replied_at = timezone.now()
+                update_fields.append("replied_at")
+            inquiry.save(update_fields=update_fields)
+
+            record_audit_event(
+                domain="moderation",
+                action="admin_inquiry_updated",
+                summary=f"Consulta comercial #{inquiry.pk} marcada como '{status_labels[new_status]}'.",
+                actor=request.user,
+                request=request,
+                target_type="SellerContactRequest",
+                target_id=str(inquiry.pk),
+                metadata={"status": new_status},
+            )
+
+        return Response(
+            {
+                "id": inquiry.pk,
+                "status": inquiry.status,
+                "status_label": status_labels[new_status],
+            }
+        )
 
 
 class PublicAppointmentCreateView(APIView):

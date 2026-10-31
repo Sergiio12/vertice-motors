@@ -72,4 +72,14 @@ urlpatterns = [
         views.AdminOperationsCommunicationsView.as_view(),
         name="admin-operations-communications",
     ),
+    path(
+        "admin/operations/appointments/<uuid:public_id>/",
+        views.AdminOperationAppointmentUpdateView.as_view(),
+        name="admin-operations-appointment-detail",
+    ),
+    path(
+        "admin/operations/inquiries/<int:pk>/",
+        views.AdminOperationInquiryUpdateView.as_view(),
+        name="admin-operations-inquiry-detail",
+    ),
 ]

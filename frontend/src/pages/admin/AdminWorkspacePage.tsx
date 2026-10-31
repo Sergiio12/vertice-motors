@@ -739,7 +739,9 @@ export const AdminWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleBulkModAction = async (action: "approve" | "reject" | "draft" | "withdraw") => {
+  const handleBulkModAction = async (
+    action: "approve" | "reject" | "draft" | "withdraw" | "feature" | "unfeature"
+  ) => {
     if (selectedListingIds.length === 0) return;
     setFeedback(null);
     try {
@@ -1612,6 +1614,20 @@ export const AdminWorkspacePage: React.FC = () => {
                       onClick={() => void handleBulkModAction("approve")}
                     >
                       Aprobar seleccionados
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() => void handleBulkModAction("feature")}
+                    >
+                      Destacar seleccionados
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      onClick={() => void handleBulkModAction("unfeature")}
+                    >
+                      Quitar destacado
                     </button>
                     <button
                       type="button"

@@ -412,24 +412,29 @@ class ReauthenticateView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        if user.requires_admin_mfa() and user.mfa_enabled and not user.verify_totp(mfa_code):
-            record_audit_event(
-                domain="security",
-                action="reauth_mfa_failed",
-                summary="Reautenticación fallida por código MFA incorrecto.",
-                actor=user,
-                request=request,
-                outcome="denied",
-            )
-            return Response(
-                {
-                    "error": {
-                        "code": "invalid_mfa_code",
-                        "message": "Debe introducir un código MFA válido para confirmar esta operación crítica.",
-                    }
-                },
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+        used_backup_code = False
+        if user.requires_admin_mfa() and user.mfa_enabled:
+            if not user.verify_totp(mfa_code):
+                if user.consume_mfa_backup_code(mfa_code):
+                    used_backup_code = True
+                else:
+                    record_audit_event(
+                        domain="security",
+                        action="reauth_mfa_failed",
+                        summary="Reautenticación fallida por código MFA o de respaldo incorrecto.",
+                        actor=user,
+                        request=request,
+                        outcome="denied",
+                    )
+                    return Response(
+                        {
+                            "error": {
+                                "code": "invalid_mfa_code",
+                                "message": "Debe introducir un código MFA o de respaldo válido para confirmar esta operación crítica.",
+                            }
+                        },
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
 
         from apps.platform_config.services import get_published_section
 
@@ -456,14 +461,19 @@ class ReauthenticateView(APIView):
 
         record_audit_event(
             domain="security",
-            action="reauth_verified",
-            summary="Ventana temporal de reautenticación administrativa abierta y sesión regenerada.",
+            action="reauth_verified_backup_code" if used_backup_code else "reauth_verified",
+            summary=(
+                "Ventana temporal de reautenticación administrativa abierta mediante código MFA de respaldo de un solo uso."
+                if used_backup_code
+                else "Ventana temporal de reautenticación administrativa abierta y sesión regenerada."
+            ),
             actor=user,
             request=request,
         )
         return Response(
             {
                 "reauthenticated": True,
+                "usedBackupCode": used_backup_code,
                 "mfaSatisfied": is_session_mfa_satisfied(request),
                 "validUntil": until.isoformat(),
                 "reauthRemainingSeconds": reauth_remaining_seconds(request),
@@ -778,6 +788,16 @@ class AdminUserDetailView(APIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
             if not is_reauthenticated_recently(request):
+                record_audit_event(
+                    domain="security",
+                    action="privilege_change_reauth_denied",
+                    summary="Intento bloqueado de modificar roles o privilegios sin reautenticación reciente.",
+                    actor=actor,
+                    request=request,
+                    target_type="User",
+                    target_id=str(target.public_id),
+                    outcome="denied",
+                )
                 return Response(
                     {
                         "error": {
@@ -787,6 +807,9 @@ class AdminUserDetailView(APIView):
                     },
                     status=status.HTTP_403_FORBIDDEN,
                 )
+
+        prev_role_slug = target.role_slug
+        prev_custom_perms = list(target.custom_permissions or [])
 
         with transaction.atomic():
             for profile_field in ("full_name", "phone", "city", "seller_type", "company_name"):
@@ -893,6 +916,20 @@ class AdminUserDetailView(APIView):
                         target.sanction_reason = ""
 
             target.save()
+            privilege_changed = (
+                prev_role_slug != target.role_slug
+                or prev_custom_perms != list(target.custom_permissions or [])
+            )
+            revoked_sessions_count = 0
+            if privilege_changed:
+                from django.contrib.sessions.models import Session
+
+                active_qs = UserSession.objects.filter(user=target, is_revoked=False)
+                dj_keys = [k for k in active_qs.values_list("django_session_key", flat=True) if k]
+                if dj_keys:
+                    Session.objects.filter(session_key__in=dj_keys).delete()
+                revoked_sessions_count = active_qs.update(is_revoked=True)
+
             record_audit_event(
                 domain="accounts",
                 action="admin_user_updated",
@@ -901,7 +938,10 @@ class AdminUserDetailView(APIView):
                 request=request,
                 target_type="User",
                 target_id=str(target.public_id),
-                metadata={"changes": changes},
+                metadata={
+                    "changes": changes,
+                    "revoked_sessions_on_privilege_change": revoked_sessions_count,
+                },
             )
 
         serialized = UserProfileSerializer(target).data
@@ -967,10 +1007,12 @@ class AdminUserDetailView(APIView):
 
 
 class AdminRoleListCreateView(APIView):
+    throttle_classes = [AdminActionThrottle]
+
     def get_permissions(self):
         if self.request.method == "GET":
             return [make_permission_class("users.view_directory")()]
-        return [make_permission_class("users.manage_roles", require_reauth=True)()]
+        return [make_permission_class("users.manage_roles")()]
 
     def get(self, request):
         roles = RoleDefinition.objects.filter(slug__in=["admin", "user"])
@@ -996,9 +1038,30 @@ class AdminRoleListCreateView(APIView):
 
 
 class AdminRoleDetailView(APIView):
-    permission_classes = [make_permission_class("users.manage_roles", require_reauth=True)]
+    permission_classes = [make_permission_class("users.manage_roles")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, slug: str):
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="role_update_reauth_denied",
+                summary="Intento bloqueado de actualizar definición de rol sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                target_type="RoleDefinition",
+                target_id=slug,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de modificar permisos de rol.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         role = get_object_or_404(RoleDefinition, slug=slug)
         if role.slug in ("admin", "superadmin"):
             return Response(
