@@ -285,8 +285,8 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               type="button"
               aria-label={
                 compared
-                  ? `Quitar ${vehicle.title} del comparador`
-                  : `Añadir ${vehicle.title} al comparador`
+                  ? `${comparedBtnLabel || "En comparador"} — Quitar ${vehicle.title} del comparador`
+                  : `${compareBtnLabel} — Añadir ${vehicle.title} al comparador`
               }
               aria-pressed={compared}
               className={`vm-btn ${compared ? "vm-btn-primary" : "vm-btn-secondary"}`}

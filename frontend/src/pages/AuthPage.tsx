@@ -169,85 +169,10 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="vm-container" style={{ paddingBlock: "var(--vm-space-6)" }}>
+    <div className="vm-container vm-page-shell">
       <div className="vm-auth-layout">
-        {/* Columna comercial de confianza y beneficios claros */}
-        <section
-          aria-label="Beneficios del área de cliente"
-          className="vm-panel"
-          style={{
-            padding: "var(--vm-space-6)",
-            border: "1px solid var(--vm-border-strong)",
-            display: "grid",
-            gap: "20px",
-          }}
-        >
-          <div>
-            <span className="vm-badge vm-badge-accent" style={{ marginBottom: "12px" }}>
-              <Lock size={13} aria-hidden="true" />
-              <span>Área personal protegida</span>
-            </span>
-            <h2 style={{ marginTop: 0, fontSize: "1.6rem" }}>
-              Ventajas de tu espacio personal VÉRTICE
-            </h2>
-            <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
-              Tanto si buscas tu próximo coche o motocicleta como si deseas solicitar la publicación de una unidad, todo se gestiona desde un panel sencillo y sin llamadas intrusivas.
-            </p>
-          </div>
-
-          <div style={{ display: "grid", gap: "14px" }}>
-            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
-              <Bell size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Vehículos guardados y avisos de precio</div>
-                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Guarda los coches y motocicletas que te interesan y sigue sus actualizaciones desde tu cuenta.
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
-              <CalendarCheck2 size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Consultas, visitas y videollamadas</div>
-                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Revisa las respuestas a tus consultas y gestiona tus citas programadas desde un único buzón privado.
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
-              <ShieldCheck size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Solicitudes de publicación y privacidad RGPD</div>
-                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                  Envía solicitudes de alta revisadas por administración, controla tus sesiones activas y descarga o elimina tus datos cuando quieras.
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div
-            style={{
-              paddingTop: "14px",
-              borderTop: "1px solid var(--vm-border-subtle)",
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "10px",
-              fontSize: "0.875rem",
-            }}
-          >
-            <span style={{ color: "var(--vm-text-secondary)" }}>¿Primera vez usando la plataforma?</span>
-            <Link to="/ayuda" className="vm-btn vm-btn-secondary vm-btn-sm">
-              Abrir guía fácil paso a paso
-            </Link>
-          </div>
-        </section>
-
-        {/* Tarjeta interactiva de acceso, registro y MFA */}
-        <div className="vm-panel" style={{ padding: "var(--vm-space-6)", border: "1px solid var(--vm-border-strong)" }}>
+        {/* Tarjeta interactiva de acceso, registro y MFA (primera en DOM y foco para ergonomía móvil inmediata) */}
+        <div className="vm-panel" style={{ padding: "clamp(18px, 3vw, 32px)", border: "1px solid var(--vm-border-strong)" }}>
           {mode !== "mfa" && (
             <div style={{ display: "flex", gap: "8px", marginBottom: "var(--vm-space-5)" }}>
               <button
@@ -587,6 +512,81 @@ export const AuthPage: React.FC = () => {
             </form>
           )}
         </div>
+
+        {/* Columna comercial de confianza y beneficios claros */}
+        <section
+          aria-label="Beneficios del área de cliente"
+          className="vm-panel"
+          style={{
+            padding: "clamp(18px, 3vw, 32px)",
+            border: "1px solid var(--vm-border-strong)",
+            display: "grid",
+            gap: "20px",
+          }}
+        >
+          <div>
+            <span className="vm-badge vm-badge-accent" style={{ marginBottom: "12px" }}>
+              <Lock size={13} aria-hidden="true" />
+              <span>Área personal protegida</span>
+            </span>
+            <h2 style={{ marginTop: 0, fontSize: "clamp(1.3rem, 2.8vw, 1.6rem)" }}>
+              Ventajas de tu espacio personal VÉRTICE
+            </h2>
+            <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0 }}>
+              Tanto si buscas tu próximo coche o motocicleta como si deseas solicitar la publicación de una unidad, todo se gestiona desde un panel sencillo y sin llamadas intrusivas.
+            </p>
+          </div>
+
+          <div style={{ display: "grid", gap: "14px" }}>
+            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+              <Bell size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Vehículos guardados y avisos de precio</div>
+                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                  Guarda los coches y motocicletas que te interesan y sigue sus actualizaciones desde tu cuenta.
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+              <CalendarCheck2 size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Consultas, visitas y videollamadas</div>
+                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                  Revisa las respuestas a tus consultas y gestiona tus citas programadas desde un único buzón privado.
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+              <ShieldCheck size={20} style={{ color: "var(--vm-accent-ink)", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Solicitudes de publicación y privacidad RGPD</div>
+                <div style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
+                  Envía solicitudes de alta revisadas por administración, controla tus sesiones activas y descarga o elimina tus datos cuando quieras.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              paddingTop: "14px",
+              borderTop: "1px solid var(--vm-border-subtle)",
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "10px",
+              fontSize: "0.875rem",
+            }}
+          >
+            <span style={{ color: "var(--vm-text-secondary)" }}>¿Primera vez usando la plataforma?</span>
+            <Link to="/ayuda" className="vm-btn vm-btn-secondary vm-btn-sm">
+              Abrir guía fácil paso a paso
+            </Link>
+          </div>
+        </section>
       </div>
     </div>
   );

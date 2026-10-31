@@ -11,8 +11,8 @@ export const ComparePage: React.FC = () => {
   }, [pageTitle, config.sections.visual_identity.brand_name]);
 
   return (
-    <section className="vm-container" style={{ padding: "var(--vm-space-8) 0 var(--vm-space-12)" }}>
-      <div className="vm-card" style={{ padding: "24px" }}>
+    <section className="vm-container vm-page-shell">
+      <div className="vm-card" style={{ padding: "clamp(16px, 3vw, 24px)" }}>
         <CompareComparisonSurface embeddedInPage />
       </div>
     </section>

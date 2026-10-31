@@ -147,7 +147,7 @@ export const HomePage: React.FC = () => {
           style={{
             position: "relative",
             borderBottom: "1px solid var(--vm-border-subtle)",
-            padding: "clamp(2.5rem, 6vw, 4.75rem) 0 clamp(2.25rem, 5vw, 4rem)",
+            padding: "clamp(1.6rem, 5.5vw, 4.5rem) 0 clamp(1.75rem, 4.5vw, 3.75rem)",
           }}
         >
           <div className="vm-container">
@@ -155,19 +155,20 @@ export const HomePage: React.FC = () => {
               style={{
                 display: "grid",
                 gridTemplateColumns: home.hero_image_url
-                  ? "repeat(auto-fit, minmax(min(100%, 360px), 1fr))"
+                  ? "repeat(auto-fit, minmax(min(100%, 340px), 1fr))"
                   : "1fr",
-                gap: "clamp(1.75rem, 4vw, 3.25rem)",
+                gap: "clamp(1.35rem, 3.8vw, 3.25rem)",
                 alignItems: "center",
               }}
             >
-              <div style={{ display: "grid", gap: "18px" }}>
+              <div style={{ display: "grid", gap: "14px" }}>
                 {heroTitle && (
                   <h1
                     style={{
-                      fontSize: "clamp(2rem, 4.2vw, 3.35rem)",
+                      fontSize: "clamp(1.72rem, 5.2vw, 3.35rem)",
                       margin: 0,
                       letterSpacing: "-0.03em",
+                      lineHeight: 1.12,
                     }}
                   >
                     {heroTitle}
@@ -223,7 +224,7 @@ export const HomePage: React.FC = () => {
                     alt={heroTitle || vis.brand_name || "Vehículo destacado"}
                     style={{
                       width: "100%",
-                      height: "clamp(240px, 34vw, 380px)",
+                      height: "clamp(205px, 32vw, 380px)",
                       objectFit: "cover",
                     }}
                   />
@@ -235,17 +236,13 @@ export const HomePage: React.FC = () => {
               <form
                 onSubmit={handleQuickSearch}
                 aria-label="Buscador rápido de vehículos"
-                className="vm-card"
+                className="vm-card vm-home-quick-search"
                 style={{
-                  marginTop: "clamp(1.75rem, 3.5vw, 2.5rem)",
+                  marginTop: "clamp(1.35rem, 3.2vw, 2.5rem)",
                   padding: "16px",
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-                  gap: "12px",
-                  alignItems: "end",
                 }}
               >
-                <div>
+                <div className="vm-qs-full">
                   <label
                     htmlFor="vm-home-q"
                     style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}
@@ -347,7 +344,7 @@ export const HomePage: React.FC = () => {
         <section
           key="featured_vehicles"
           className="vm-container"
-          style={{ padding: "clamp(2.5rem, 5vw, 4rem) 0" }}
+          style={{ paddingBlock: "clamp(2rem, 5vw, 4rem)" }}
         >
           <div
             style={{
@@ -411,7 +408,7 @@ export const HomePage: React.FC = () => {
         <section
           key="categories"
           className="vm-container"
-          style={{ padding: "0 0 clamp(2.5rem, 5vw, 4rem)" }}
+          style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
           {categoriesTitle && (
             <h2 style={{ fontSize: "clamp(1.35rem, 2.4vw, 1.8rem)", marginBottom: "18px" }}>
@@ -482,7 +479,7 @@ export const HomePage: React.FC = () => {
         <section
           key="promo_banner"
           className="vm-container"
-          style={{ padding: "0 0 clamp(2.5rem, 5vw, 4rem)" }}
+          style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
           <div
             className="vm-card"
@@ -520,7 +517,7 @@ export const HomePage: React.FC = () => {
         <section
           key="faq"
           className="vm-container"
-          style={{ padding: "0 0 clamp(2.5rem, 5vw, 4rem)" }}
+          style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
           {faqHeading && (
             <h2 style={{ fontSize: "clamp(1.35rem, 2.4vw, 1.8rem)", marginBottom: "18px" }}>{faqHeading}</h2>

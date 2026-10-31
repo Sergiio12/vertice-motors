@@ -61,10 +61,10 @@ export const CompareDock: React.FC = () => {
       aria-label="Selección activa del comparador"
       style={{
         position: "fixed",
-        bottom: "18px",
+        bottom: "max(14px, env(safe-area-inset-bottom))",
         left: "50%",
         transform: "translateX(-50%)",
-        zIndex: 60,
+        zIndex: 62,
         width: "min(94vw, 760px)",
         backgroundColor: "var(--vm-bg-surface)",
         border: "1px solid var(--vm-border-emerald)",
@@ -683,7 +683,12 @@ export const CompareComparisonSurface: React.FC<{
           </button>
         </div>
       ) : (
-        <div style={{ overflowX: "auto" }}>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Tabla comparativa de especificaciones"
+          style={{ overflowX: "auto" }}
+        >
           {loadingCompare && (
             <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "8px" }}>
               Actualizando cálculos de transferencia...
@@ -834,7 +839,7 @@ export const CompareModal: React.FC = () => {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "16px",
+        padding: "clamp(10px, 2.5vw, 16px)",
       }}
     >
       <div
@@ -843,13 +848,13 @@ export const CompareModal: React.FC = () => {
         aria-labelledby="vm-compare-dialog-title"
         style={{
           width: "min(1060px, 100%)",
-          maxHeight: "90vh",
+          maxHeight: "92dvh",
           overflowY: "auto",
           backgroundColor: "var(--vm-bg-surface)",
           border: "1px solid var(--vm-border-emerald)",
           borderRadius: "var(--vm-radius-xl)",
           boxShadow: "var(--vm-shadow-elevated)",
-          padding: "22px",
+          padding: "clamp(14px, 3vw, 22px)",
         }}
       >
         <CompareComparisonSurface onCloseModal={closeCompareModal} />

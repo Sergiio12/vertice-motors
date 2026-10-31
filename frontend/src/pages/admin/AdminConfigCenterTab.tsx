@@ -1056,8 +1056,8 @@ export const AdminConfigCenterTab: React.FC = () => {
                     "Ajustes comerciales aplicables de forma inmediata sin conocimientos técnicos."}
                 </span>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                <div style={{ position: "relative" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", width: "100%", maxWidth: "fit-content" }}>
+                <div className="vm-admin-config-filter-wrap" style={{ position: "relative" }}>
                   <Search
                     size={14}
                     aria-hidden="true"

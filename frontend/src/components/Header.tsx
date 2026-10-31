@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CircleHelp, LogOut, Menu, Scale, SunMoon, User, X } from "lucide-react";
 import { usePlatform } from "../context/PlatformContext";
@@ -41,6 +41,19 @@ export const Header: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   const vis = config.sections.visual_identity;
   const contentPages = config.sections.content_pages;
@@ -130,7 +143,7 @@ export const Header: React.FC = () => {
         {/* Ala izquierda (1fr): emblema + identidad corporativa */}
         <Link
           to="/"
-          aria-label={vis.brand_name || "Inicio"}
+          aria-label={vis.brand_name ? undefined : "Inicio"}
           className="vm-header-brand"
         >
           {vis.logo_primary_url ? (

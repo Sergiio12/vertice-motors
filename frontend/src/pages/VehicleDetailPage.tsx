@@ -88,7 +88,7 @@ export const VehicleDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
-  const { toggleCompare, isCompared, openCompareModal } = useCompare();
+  const { compared: comparedItems, toggleCompare, isCompared, openCompareModal } = useCompare();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -429,7 +429,7 @@ export const VehicleDetailPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="vm-container" style={{ padding: "var(--vm-space-8) 0" }}>
+      <div className="vm-container vm-page-shell">
         <div className="vm-skeleton" style={{ height: "420px" }} />
       </div>
     );
@@ -437,7 +437,7 @@ export const VehicleDetailPage: React.FC = () => {
 
   if (notFound || !vehicle) {
     return (
-      <div className="vm-container" style={{ padding: "var(--vm-space-12) 0" }}>
+      <div className="vm-container vm-page-shell">
         <div className="vm-card" style={{ padding: "36px 24px", textAlign: "center" }}>
           <h1 style={{ fontSize: "1.45rem", marginBottom: "8px" }}>Vehículo no disponible</h1>
           <p style={{ margin: "0 auto 18px", color: "var(--vm-text-secondary)" }}>
@@ -485,8 +485,15 @@ export const VehicleDetailPage: React.FC = () => {
       ? vehicle.price_history[0]
       : null;
 
+  const showMobileCtaBar =
+    !lightboxOpen &&
+    !adminEditOpen &&
+    comparedItems.length === 0 &&
+    (isFeatureEnabled("seller_contact") ||
+      (isFeatureEnabled("appointment_booking") && vehicle.status === "published"));
+
   return (
-    <div className="vm-container" style={{ padding: "var(--vm-space-6) 0 var(--vm-space-12)" }}>
+    <div className={`vm-container vm-page-shell${showMobileCtaBar ? " vm-has-mobile-cta" : ""}`}>
       <div
         style={{
           display: "flex",
@@ -599,11 +606,11 @@ export const VehicleDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ textAlign: "right" }}>
+        <div>
           <div
             className="vm-mono"
             style={{
-              fontSize: "clamp(1.65rem, 3vw, 2.2rem)",
+              fontSize: "clamp(1.55rem, 3vw, 2.2rem)",
               fontWeight: 700,
               color: "var(--vm-brand-accent)",
             }}
@@ -805,7 +812,7 @@ export const VehicleDetailPage: React.FC = () => {
           </section>
 
           {/* Herramientas opcionales bajo demanda según configuración de módulos */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+          <div className="vm-pill-rail" style={{ paddingBottom: "4px" }}>
             {isFeatureEnabled("financing_simulator") && (
               <button
                 type="button"
@@ -1295,7 +1302,7 @@ export const VehicleDetailPage: React.FC = () => {
 
           {/* Formulario limpio de contacto */}
           {isFeatureEnabled("seller_contact") && (
-            <section className="vm-card" style={{ padding: "24px" }}>
+            <section id="vm-seller-contact-section" className="vm-card" style={{ padding: "clamp(18px, 3vw, 24px)" }}>
               {contactTitle && (
                 <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>{contactTitle}</h2>
               )}
@@ -1718,6 +1725,74 @@ export const VehicleDetailPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Barra inferior fija de acción rápida optimizada para pulgar en dispositivos móviles */}
+      {showMobileCtaBar && (
+        <div
+          role="region"
+          aria-label="Acciones rápidas del vehículo"
+          className="vm-mobile-vehicle-cta-bar"
+        >
+          <div style={{ minWidth: 0 }}>
+            <div
+              className="vm-mono"
+              style={{
+                fontWeight: 700,
+                fontSize: "1.05rem",
+                color: "var(--vm-brand-accent)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {formatPrice(vehicle.price_eur)}
+            </div>
+            {typeof vehicle.monthly_from_eur === "number" && vehicle.monthly_from_eur > 0 && (
+              <div
+                className="vm-mono"
+                style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)", whiteSpace: "nowrap" }}
+              >
+                Desde {formatPrice(vehicle.monthly_from_eur)}/mes
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+            {isFeatureEnabled("appointment_booking") && vehicle.status === "published" && (
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary"
+                style={{ minHeight: "42px", padding: "6px 12px", fontSize: "0.84rem" }}
+                onClick={() => {
+                  setCalcTab("appointment");
+                  setTimeout(() => {
+                    document
+                      .getElementById("appt-kind")
+                      ?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+                  }, 60);
+                }}
+              >
+                <Calendar size={15} aria-hidden="true" />
+                <span>Cita</span>
+              </button>
+            )}
+
+            {isFeatureEnabled("seller_contact") && (
+              <button
+                type="button"
+                className="vm-btn vm-btn-primary"
+                style={{ minHeight: "42px", padding: "6px 14px", fontSize: "0.85rem" }}
+                onClick={() => {
+                  const section = document.getElementById("vm-seller-contact-section");
+                  section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                  const input = document.getElementById("cnt-name") as HTMLInputElement | null;
+                  input?.focus();
+                }}
+              >
+                <span>Consultar</span>
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -376,7 +376,7 @@ export const AccountPortalPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="vm-container" style={{ padding: "48px 0" }}>
+      <div className="vm-container vm-page-shell">
         <div className="vm-skeleton" style={{ height: "240px" }} />
       </div>
     );
@@ -933,7 +933,7 @@ export const AccountPortalPage: React.FC = () => {
   const otherActiveSessionsCount = sessions.filter((s) => !s.is_current).length;
 
   return (
-    <div className="vm-container" style={{ padding: "var(--vm-space-8) 0 var(--vm-space-12)" }}>
+    <div className="vm-container vm-page-shell">
       <ReauthModal
         open={reauthOpen}
         onClose={() => setReauthOpen(false)}
@@ -974,17 +974,15 @@ export const AccountPortalPage: React.FC = () => {
         )}
       </div>
 
-      {/* Navegación limpia de cuenta */}
+      {/* Navegación limpia de cuenta (deslizable horizontalmente en una sola fila en móvil) */}
       <div
         role="tablist"
         aria-label="Secciones de mi cuenta"
+        className="vm-pill-rail"
         style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "8px",
-          marginBottom: "24px",
+          marginBottom: "20px",
           borderBottom: "1px solid var(--vm-border-subtle)",
-          paddingBottom: "12px",
+          paddingBottom: "10px",
         }}
       >
         <button

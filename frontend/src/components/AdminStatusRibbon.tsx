@@ -66,6 +66,7 @@ export const AdminStatusRibbon: React.FC = () => {
       data-testid="xenforo-admin-status-ribbon"
       role="region"
       aria-label="Estado funcional de la plataforma y acceso de administración"
+      className="vm-admin-ribbon-bar vm-admin-ribbon-inner"
       style={{
         width: "100%",
         backgroundColor: "#000000",
@@ -73,24 +74,15 @@ export const AdminStatusRibbon: React.FC = () => {
         borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
         fontSize: "0.78rem",
         lineHeight: 1.4,
-        padding: "6px 20px",
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "8px 20px",
       }}
     >
       {/* Bloque funcional alineado al extremo izquierdo, sin ningún detalle técnico */}
       <div
         data-testid="xenforo-admin-functional-info"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "flex-start",
-          gap: "6px 16px",
-        }}
+        role="group"
+        aria-label="Resumen operativo de plataforma"
+        tabIndex={0}
+        className="vm-admin-ribbon-metrics"
       >
         <span
           style={{
@@ -163,6 +155,7 @@ export const AdminStatusRibbon: React.FC = () => {
           lineHeight: 1.2,
           textDecoration: "none",
           whiteSpace: "nowrap",
+          flexShrink: 0,
         }}
       >
         <Shield size={14} aria-hidden="true" style={{ color: "#FFFFFF", flexShrink: 0 }} />

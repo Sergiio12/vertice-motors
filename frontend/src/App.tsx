@@ -37,7 +37,7 @@ const NotFoundPage = lazy(() =>
 );
 
 const RouteFallback: React.FC = () => (
-  <div className="vm-container" style={{ padding: "48px 0" }} role="status" aria-live="polite">
+  <div className="vm-container vm-page-shell" role="status" aria-live="polite">
     <div className="vm-skeleton" style={{ height: "220px", borderRadius: "var(--vm-radius-lg)" }} />
   </div>
 );
@@ -76,9 +76,11 @@ export const AppShell: React.FC = () => {
       <a href="#contenido-principal" className="vm-skip-link skip-link">
         Saltar al contenido principal
       </a>
-      {/* Cinta negra superior tipo XenForo (exclusivamente para Administrador, 100 % informativa) */}
-      <AdminStatusRibbon />
-      <Header />
+      {/* Cabecera superior unificada y permanente: mantiene el header negro de Administración y la barra principal siempre visibles al hacer scroll */}
+      <div className="vm-sticky-chrome">
+        <AdminStatusRibbon />
+        <Header />
+      </div>
       <main id="contenido-principal" tabIndex={-1} style={{ flex: 1 }}>
         <Suspense fallback={<RouteFallback />}>
           <Routes>

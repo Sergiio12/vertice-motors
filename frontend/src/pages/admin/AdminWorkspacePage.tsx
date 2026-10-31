@@ -224,6 +224,23 @@ export const AdminWorkspacePage: React.FC = () => {
     [setSearchParams]
   );
 
+  // En vista móvil horizontal, centra automáticamente la píldora activa del módulo seleccionado
+  useEffect(() => {
+    const rail = document.querySelector(".vm-admin-sidebar") as HTMLElement | null;
+    const activeBtn = rail?.querySelector(".vm-admin-nav-btn--active") as HTMLElement | null;
+    if (rail && activeBtn && rail.scrollWidth > rail.clientWidth) {
+      const targetLeft = Math.max(
+        0,
+        activeBtn.offsetLeft - rail.clientWidth / 2 + activeBtn.clientWidth / 2
+      );
+      if (typeof rail.scrollTo === "function") {
+        rail.scrollTo({ left: targetLeft, behavior: "auto" });
+      } else {
+        rail.scrollLeft = targetLeft;
+      }
+    }
+  }, [activeTab]);
+
   // Estado de moderación avanzada y selección en lote
   const [modListings, setModListings] = useState<VehicleListing[]>([]);
   const [modCounts, setModCounts] = useState<Record<string, number>>({});

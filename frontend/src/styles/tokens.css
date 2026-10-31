@@ -42,6 +42,9 @@
   --vm-space-6: 2rem;
   --vm-space-7: 3rem;
   --vm-space-8: 4.75rem;
+  --vm-space-9: 3.5rem;
+  --vm-space-10: 4rem;
+  --vm-space-12: 5rem;
 
   --vm-container-max: 1320px;
   --vm-shadow-elevated: 0 22px 54px rgba(0, 0, 0, 0.62);

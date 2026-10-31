@@ -103,9 +103,17 @@ img {
   padding-inline: var(--vm-space-5);
 }
 
+.vm-page-shell {
+  padding-block: clamp(1.35rem, 3.5vw, 2.75rem) clamp(2.75rem, 6vw, 4.5rem);
+}
+
 @media (max-width: 640px) {
   .vm-container {
     padding-inline: var(--vm-space-4);
+  }
+
+  .vm-page-shell {
+    padding-block: 1.15rem 2.75rem;
   }
 }
 
@@ -282,11 +290,18 @@ img {
   padding-block: 14px;
 }
 
-/* Cabecera principal simétrica Black Emerald Luxury */
-.vm-luxury-header {
+/* Contenedor superior permanente: mantiene pegados tanto el header negro de Administración como el header principal */
+.vm-sticky-chrome {
   position: sticky;
   top: 0;
-  z-index: 50;
+  z-index: 65;
+  width: 100%;
+}
+
+/* Cabecera principal simétrica Black Emerald Luxury */
+.vm-luxury-header {
+  position: relative;
+  z-index: 2;
   background-color: #060A08;
   background-image: linear-gradient(180deg, rgba(16, 61, 43, 0.16) 0%, rgba(5, 7, 6, 0.96) 100%);
   backdrop-filter: blur(18px);
@@ -380,6 +395,8 @@ img {
   line-height: 1.15;
   color: var(--vm-text-primary);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vm-desktop-nav {
@@ -587,8 +604,10 @@ img {
 .vm-mobile-drawer {
   border-top: 1px solid var(--vm-border-subtle);
   background-color: #060A08;
-  padding: 16px 0 22px;
-  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.58);
+  padding: 14px 0 max(20px, env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 108px);
+  overflow-y: auto;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.72);
 }
 
 .vm-mobile-drawer-link {
@@ -914,7 +933,7 @@ img {
 
 .vm-auth-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 470px);
+  grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
   gap: var(--vm-space-6);
   align-items: start;
 }
@@ -1560,35 +1579,374 @@ img {
   gap: var(--vm-space-3);
 }
 
+/* === Tier 32: Barra negra permanente de Administración + experiencia Mobile-First === */
+.vm-admin-ribbon-bar {
+  background-color: #000000;
+  border-bottom: 1px solid #1C2721;
+  color: #D9E2DC;
+  font-size: 0.78rem;
+}
+
+.vm-admin-ribbon-inner {
+  width: 100%;
+  padding: 7px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+}
+
+.vm-admin-ribbon-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  min-width: 0;
+}
+
+.vm-pill-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.vm-pill-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.vm-pill-rail > .vm-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.vm-segment-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--vm-border-strong);
+  background-color: rgba(9, 14, 11, 0.85);
+  color: var(--vm-text-secondary);
+  font-family: var(--vm-font-body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--vm-ease-luxury),
+    border-color 160ms var(--vm-ease-luxury),
+    color 160ms var(--vm-ease-luxury);
+}
+
+.vm-segment-pill:hover {
+  color: var(--vm-text-primary);
+  border-color: var(--vm-border-emerald);
+}
+
+.vm-segment-pill.is-active {
+  background-color: var(--vm-brand-accent);
+  border-color: var(--vm-brand-accent);
+  color: var(--vm-text-on-accent);
+}
+
+.vm-home-quick-search {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.vm-catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.vm-catalog-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.vm-mobile-vehicle-cta-bar {
+  display: none;
+}
+
 @media (max-width: 1080px) {
   .vm-admin-shell {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--vm-space-4);
   }
 
   .vm-admin-sidebar {
     position: static;
-    gap: 10px;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .vm-admin-sidebar::-webkit-scrollbar {
+    display: none;
   }
 
   .vm-admin-nav-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: contents;
+  }
+
+  .vm-admin-nav-group + .vm-admin-nav-group {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
   }
 
   .vm-admin-nav-group-label {
-    width: 100%;
-    padding: 0 2px;
+    display: none;
   }
 
   .vm-admin-nav-btn {
     width: auto;
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 40px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--vm-border-subtle);
+    background-color: rgba(9, 14, 11, 0.72);
+  }
+
+  .vm-admin-nav-btn--active {
+    background-color: var(--vm-brand-accent);
+    border-color: var(--vm-brand-accent);
+    color: var(--vm-text-on-accent);
   }
 
   .vm-admin-config-grid,
   .vm-admin-live-studio {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--vm-space-4);
+  }
+
+  .vm-admin-config-rail {
+    position: static !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    gap: 6px;
+    padding: 8px !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .vm-admin-config-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .vm-admin-config-sec-btn {
+    width: auto !important;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 40px;
+    padding: 7px 13px !important;
+    border-radius: 999px !important;
+    border: 1px solid var(--vm-border-subtle);
+    background-color: rgba(9, 14, 11, 0.72);
+  }
+
+  .vm-admin-config-sec-btn--active {
+    background-color: var(--vm-brand-accent) !important;
+    border-color: var(--vm-brand-accent) !important;
+    color: var(--vm-text-on-accent) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Evita zoom forzado en iOS Safari al enfocar controles de formulario */
+  .vm-input,
+  .vm-select,
+  .vm-textarea,
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="number"],
+  input[type="tel"],
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+
+  /* Cinta negra de administración compacta de una sola fila en móvil */
+  .vm-admin-ribbon-inner {
+    padding: 5px 12px;
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .vm-admin-ribbon-metrics {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    gap: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    white-space: nowrap;
+    padding-block: 3px;
+  }
+
+  .vm-admin-ribbon-metrics::-webkit-scrollbar {
+    display: none;
+  }
+
+  .vm-admin-independent-btn,
+  .vm-admin-independent-btn:visited {
+    flex-shrink: 0;
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 0.76rem;
+  }
+
+  /* Cabecera principal compacta en móvil */
+  .vm-luxury-header-inner {
+    min-height: 58px;
+    padding-block: 7px;
+    gap: 10px;
+  }
+
+  .vm-brand-emblem {
+    width: 36px;
+    height: 36px;
+    font-size: 0.8rem;
+  }
+
+  .vm-brand-wordmark {
+    font-size: 1rem;
+  }
+
+  /* Cabecera del panel de administración optimizada para móvil */
+  .vm-admin-topbar {
+    padding: 14px 16px;
+    gap: 10px;
+    margin-bottom: var(--vm-space-3);
+  }
+
+  .vm-admin-topbar h1 {
+    font-size: 1.28rem !important;
+  }
+
+  .vm-admin-kbd {
+    display: none;
+  }
+
+  .vm-admin-topbar-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .vm-admin-topbar-actions .vm-btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  .vm-panel {
+    padding: 16px;
+  }
+
+  /* Barra inferior fija de acción rápida en ficha de vehículo */
+  .vm-has-mobile-cta {
+    padding-bottom: 6.5rem;
+  }
+
+  .vm-mobile-vehicle-cta-bar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 55;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+    background-color: rgba(6, 10, 8, 0.96);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--vm-border-emerald);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55);
+  }
+}
+
+@media (max-width: 640px) {
+  .vm-select {
+    padding-inline: 0.72rem 1.95rem;
+  }
+
+  .vm-home-quick-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .vm-home-quick-search > .vm-qs-full {
+    grid-column: 1 / -1;
+  }
+
+  .vm-catalog-toolbar {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .vm-catalog-toolbar > .vm-toolbar-full {
+    grid-column: 1 / -1;
+  }
+
+  .vm-catalog-toolbar .vm-btn,
+  .vm-catalog-toolbar .vm-select {
+    width: 100%;
+  }
+
+  .vm-catalog-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .vm-catalog-filters-grid > .vm-filter-full {
+    grid-column: 1 / -1;
+  }
+
+  .vm-admin-drawer {
+    width: 100vw;
+    max-width: 100vw;
+    padding: 16px 16px max(22px, env(safe-area-inset-bottom));
+  }
+
+  .vm-admin-config-filter-wrap,
+  .vm-admin-config-filter-wrap .vm-input {
+    width: 100% !important;
   }
 }
 

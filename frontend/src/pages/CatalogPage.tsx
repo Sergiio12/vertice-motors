@@ -283,33 +283,42 @@ export const CatalogPage: React.FC = () => {
 
   const hasActiveFilters = activeFilterChips.length > 0;
   const isInitialLoading = loading && !data;
+  const quickSegmentItems =
+    metadata.categories.length > 0
+      ? metadata.categories.map((c) => ({ slug: c.slug, label: c.name }))
+      : [
+          { slug: "coches", label: CATEGORY_LABELS.coches },
+          { slug: "motos", label: CATEGORY_LABELS.motos },
+        ];
 
   return (
-    <div className="vm-container" style={{ padding: "var(--vm-space-8) 0 var(--vm-space-12)" }}>
+    <div className="vm-container vm-page-shell">
       <div
         style={{
           display: "flex",
           flexWrap: "wrap",
           alignItems: "flex-end",
           justifyContent: "space-between",
-          gap: "16px",
-          marginBottom: "22px",
+          gap: "14px",
+          marginBottom: "14px",
         }}
       >
         <div>
           {catalogTitle && (
-            <h1 style={{ margin: 0, fontSize: "clamp(1.65rem, 3vw, 2.35rem)" }}>{catalogTitle}</h1>
+            <h1 style={{ margin: 0, fontSize: "clamp(1.55rem, 3vw, 2.35rem)" }}>{catalogTitle}</h1>
           )}
           {catalogSubtitle && (
-            <p style={{ margin: "6px 0 0", color: "var(--vm-text-secondary)" }}>{catalogSubtitle}</p>
+            <p style={{ margin: "6px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.94rem" }}>
+              {catalogSubtitle}
+            </p>
           )}
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+        <div className="vm-catalog-toolbar">
           {isFeatureEnabled("advanced_search") && (
             <button
               type="button"
-              className={`vm-btn ${advisorOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              className={`vm-btn vm-toolbar-full ${advisorOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
               aria-expanded={advisorOpen}
               onClick={() => setAdvisorOpen((v) => !v)}
             >
@@ -325,7 +334,10 @@ export const CatalogPage: React.FC = () => {
             onClick={() => setFiltersExpanded((v) => !v)}
           >
             <SlidersHorizontal size={16} aria-hidden="true" />
-            <span>{filtersExpanded ? "Ocultar filtros" : "Mostrar filtros"}</span>
+            <span>
+              {filtersExpanded ? "Ocultar filtros" : "Mostrar filtros"}
+              {activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
+            </span>
           </button>
 
           <div>
@@ -350,25 +362,50 @@ export const CatalogPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Selector rápido de segmento táctil de un solo toque */}
+      <div
+        role="group"
+        aria-label="Segmento rápido"
+        className="vm-pill-rail"
+        style={{ marginBottom: "16px" }}
+      >
+        <button
+          type="button"
+          aria-pressed={!category}
+          onClick={() => updateFilter("category", "")}
+          className={`vm-segment-pill${!category ? " is-active" : ""}`}
+        >
+          Todos
+        </button>
+        {quickSegmentItems.map((seg) => {
+          const active = category === seg.slug;
+          return (
+            <button
+              key={seg.slug}
+              type="button"
+              aria-pressed={active}
+              onClick={() => updateFilter("category", active ? "" : seg.slug)}
+              className={`vm-segment-pill${active ? " is-active" : ""}`}
+            >
+              {seg.label}
+            </button>
+          );
+        })}
+      </div>
+
       {filtersExpanded && (
         <section
           aria-label="Filtros del catálogo"
           className="vm-card"
           style={{
-            padding: "18px",
+            padding: "16px",
             marginBottom: "18px",
             display: "grid",
             gap: "14px",
           }}
         >
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-              gap: "12px",
-            }}
-          >
-            <div>
+          <div className="vm-catalog-filters-grid">
+            <div className="vm-filter-full">
               <label htmlFor="flt-q" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
                 Búsqueda
               </label>
