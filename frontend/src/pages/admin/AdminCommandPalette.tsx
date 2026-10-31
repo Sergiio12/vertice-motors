@@ -24,14 +24,21 @@ export const AdminCommandPalette: React.FC<AdminCommandPaletteProps> = ({
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
       setQuery("");
       setSelectedIndex(0);
       window.setTimeout(() => {
         inputRef.current?.focus();
       }, 0);
+    } else if (previousFocusRef.current) {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      prev.focus?.();
     }
   }, [open]);
 
@@ -57,6 +64,27 @@ export const AdminCommandPalette: React.FC<AdminCommandPaletteProps> = ({
         e.preventDefault();
         onClose();
         return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length > 0) {
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+            return;
+          }
+          if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+            return;
+          }
+        }
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -95,6 +123,7 @@ export const AdminCommandPalette: React.FC<AdminCommandPaletteProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Paleta rápida de administración"

@@ -254,6 +254,7 @@ export const AdminWorkspacePage: React.FC = () => {
   const [schemaFilter, setSchemaFilter] = useState<string>("");
   const [confirmAttrDeleteId, setConfirmAttrDeleteId] = useState<number | null>(null);
   const [confirmBrandDeleteId, setConfirmBrandDeleteId] = useState<number | null>(null);
+  const [confirmFaqDeleteId, setConfirmFaqDeleteId] = useState<number | null>(null);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
   const [cmsPreviewSlugs, setCmsPreviewSlugs] = useState<Record<string, boolean>>({});
   const [newPageTitle, setNewPageTitle] = useState<string>("");
@@ -1325,7 +1326,7 @@ export const AdminWorkspacePage: React.FC = () => {
                 <h2 style={{ margin: 0 }}>
                   Avisos e incidencias comunicados por usuarios ({filteredAbuseReports.length})
                 </h2>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
                   {[
                     ["", "Todos"],
                     ["open", "Pendientes"],
@@ -1340,6 +1341,28 @@ export const AdminWorkspacePage: React.FC = () => {
                       {label}
                     </button>
                   ))}
+                  {filteredAbuseReports.length > 0 && (
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() =>
+                        downloadCsvFile(
+                          "avisos-incidencias.csv",
+                          ["Anuncio", "Motivo", "Estado", "Comunicado por", "Detalle", "Resolución"],
+                          filteredAbuseReports.map((r) => [
+                            r.listing_title,
+                            r.reason_label ?? REPORT_REASON_ES[r.reason] ?? r.reason,
+                            r.status_label ?? REPORT_STATUS_ES[r.status] ?? r.status,
+                            r.reporter_identifier,
+                            r.details,
+                            r.resolution_notes ?? "",
+                          ])
+                        )
+                      }
+                    >
+                      <Download size={14} aria-hidden="true" /> Exportar avisos CSV
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1348,10 +1371,19 @@ export const AdminWorkspacePage: React.FC = () => {
               ) : (
                 filteredAbuseReports.map((rep) => (
                   <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
-                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px" }}>
-                      <div>
+                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
                         <strong>{rep.listing_title}</strong> ·{" "}
                         <span>{rep.reason_label ?? REPORT_REASON_ES[rep.reason] ?? "Incidencia reportada"}</span>
+                        {rep.listing_slug && (
+                          <Link
+                            to={`/vehiculo/${rep.listing_slug}`}
+                            className="vm-btn vm-btn-ghost vm-btn-sm"
+                            style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.78rem" }}
+                          >
+                            Ver anuncio afectado
+                          </Link>
+                        )}
                       </div>
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                         <span className="vm-badge">
@@ -1365,10 +1397,34 @@ export const AdminWorkspacePage: React.FC = () => {
                     <p style={{ margin: 0 }}>{rep.details}</p>
                     <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
                       Comunicado por: <strong>{rep.reporter_identifier}</strong>
+                      {rep.status !== "open" && rep.resolution_notes
+                        ? ` · Resolución: ${rep.resolution_notes}`
+                        : ""}
                     </div>
 
                     {rep.status === "open" && (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                      <div style={{ display: "grid", gap: "8px", marginTop: "4px" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                          <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                            Notas rápidas:
+                          </span>
+                          {[
+                            "Incidencia verificada y corregida",
+                            "Anuncio retirado cautelarmente por incumplimiento",
+                            "Comprobado sin anomalías aparentes",
+                          ].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.76rem" }}
+                              onClick={() => setReportNotes({ ...reportNotes, [rep.public_id]: preset })}
+                            >
+                              + {preset}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                         <input
                           type="text"
                           aria-label={`Nota de resolución para aviso ${rep.public_id}`}
@@ -1427,6 +1483,7 @@ export const AdminWorkspacePage: React.FC = () => {
                         >
                           Desestimar
                         </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2666,37 +2723,92 @@ export const AdminWorkspacePage: React.FC = () => {
                             )
                           }
                         />
-                        <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="vm-btn vm-btn-secondary vm-btn-sm"
-                            onClick={async () => {
-                              await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
-                                method: "PATCH",
-                                body: {
-                                  question: faq.question,
-                                  answer: faq.answer,
-                                  is_visible: faq.is_visible,
-                                },
-                              });
-                              setFeedback({ ok: true, text: "Pregunta frecuente actualizada." });
-                            }}
-                          >
-                            Guardar respuesta
-                          </button>
-                          <button
-                            type="button"
-                            className="vm-btn vm-btn-ghost vm-btn-sm"
-                            onClick={async () => {
-                              await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
-                                method: "DELETE",
-                              });
-                              await loadCms();
-                              setFeedback({ ok: true, text: "Pregunta frecuente retirada de la tienda." });
-                            }}
-                          >
-                            Retirar
-                          </button>
+                        <div style={{ display: "flex", gap: "8px", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+                          <span className={`vm-badge ${faq.is_visible ? "vm-badge-accent" : ""}`}>
+                            {faq.is_visible ? "Visible en tienda" : "Oculta temporalmente"}
+                          </span>
+
+                          <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              onClick={async () => {
+                                const nextVisible = !faq.is_visible;
+                                await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
+                                  method: "PATCH",
+                                  body: {
+                                    question: faq.question,
+                                    answer: faq.answer,
+                                    is_visible: nextVisible,
+                                  },
+                                });
+                                setCmsFaqs((prev) =>
+                                  prev.map((f) => (f.id === faq.id ? { ...f, is_visible: nextVisible } : f))
+                                );
+                                setFeedback({
+                                  ok: true,
+                                  text: nextVisible
+                                    ? "Pregunta frecuente publicada nuevamente en la tienda."
+                                    : "Pregunta frecuente ocultada temporalmente sin perder su texto.",
+                                });
+                              }}
+                            >
+                              {faq.is_visible ? "Ocultar en tienda" : "Mostrar en tienda"}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              onClick={async () => {
+                                await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
+                                  method: "PATCH",
+                                  body: {
+                                    question: faq.question,
+                                    answer: faq.answer,
+                                    is_visible: faq.is_visible,
+                                  },
+                                });
+                                setFeedback({ ok: true, text: "Pregunta frecuente actualizada." });
+                              }}
+                            >
+                              Guardar respuesta
+                            </button>
+
+                            {confirmFaqDeleteId === faq.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                                  style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
+                                  onClick={async () => {
+                                    await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
+                                      method: "DELETE",
+                                    });
+                                    setConfirmFaqDeleteId(null);
+                                    await loadCms();
+                                    setFeedback({ ok: true, text: "Pregunta frecuente retirada de la tienda." });
+                                  }}
+                                >
+                                  Confirmar retirada
+                                </button>
+                                <button
+                                  type="button"
+                                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                                  onClick={() => setConfirmFaqDeleteId(null)}
+                                >
+                                  Cancelar
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="vm-btn vm-btn-ghost vm-btn-sm"
+                                onClick={() => setConfirmFaqDeleteId(faq.id)}
+                              >
+                                Retirar
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))}

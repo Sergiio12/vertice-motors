@@ -40,4 +40,9 @@ urlpatterns = [
         views.AdminEmergencyRevokeSessionsView.as_view(),
         name="admin-security-emergency-revoke-sessions",
     ),
+    path(
+        "admin/security/read-only-shield/",
+        views.AdminReadOnlyShieldToggleView.as_view(),
+        name="admin-security-read-only-shield",
+    ),
 ]

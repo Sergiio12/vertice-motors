@@ -189,6 +189,7 @@ export const AdminConfigCenterTab: React.FC = () => {
   const [auditQuery, setAuditQuery] = useState("");
   const [auditLoadedOnce, setAuditLoadedOnce] = useState(false);
   const [exportingAuditCsv, setExportingAuditCsv] = useState(false);
+  const [exportingSnapshot, setExportingSnapshot] = useState(false);
   const [publishSummary, setPublishSummary] = useState("");
   const [fieldFilter, setFieldFilter] = useState("");
 
@@ -360,6 +361,42 @@ export const AdminConfigCenterTab: React.FC = () => {
       });
     } finally {
       setExportingAuditCsv(false);
+    }
+  };
+
+  const handleExportConfigSnapshot = async () => {
+    setFeedback(null);
+    setExportingSnapshot(true);
+    try {
+      const res = await apiRequest<{
+        publishedVersion: number;
+        exportedAt: string;
+        sectionsCount: number;
+        sections: Record<string, unknown>;
+      }>("/api/v1/admin/config/export-snapshot/");
+      const ver = res?.publishedVersion ?? hub?.publishedVersion ?? 1;
+      const blob = new Blob([JSON.stringify(res, null, 2)], {
+        type: "application/octet-stream;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `respaldo-ajustes-v${ver}.bak`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setFeedback({
+        type: "ok",
+        msg: `Respaldo completo de ajustes publicados (v${ver}) descargado correctamente.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        msg: err instanceof ApiRequestError ? err.message : "No se pudo descargar el respaldo de ajustes.",
+      });
+    } finally {
+      setExportingSnapshot(false);
     }
   };
 
@@ -823,6 +860,16 @@ export const AdminConfigCenterTab: React.FC = () => {
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+          <button
+            type="button"
+            disabled={exportingSnapshot}
+            className="vm-btn vm-btn-ghost vm-btn-sm"
+            onClick={() => void handleExportConfigSnapshot()}
+          >
+            <Download size={15} aria-hidden="true" />
+            Descargar respaldo
+          </button>
+
           <button
             type="button"
             className={`vm-btn vm-btn-sm ${previewMode ? "vm-btn-primary" : "vm-btn-secondary"}`}

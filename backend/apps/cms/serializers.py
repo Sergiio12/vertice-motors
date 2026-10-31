@@ -27,8 +27,13 @@ _UNSAFE_HTML_SUBSTRINGS = (
 
 
 def _reject_unsafe_html(text: str) -> str:
+    import html
+    import unicodedata
+
     raw = text or ""
-    lower = raw.lower()
+    unescaped = html.unescape(html.unescape(raw))
+    normalized = unicodedata.normalize("NFKC", unescaped)
+    lower = normalized.lower()
     compact = _CONTROL_AND_SPACE_RE.sub("", lower)
     for bad in _UNSAFE_HTML_SUBSTRINGS:
         if bad in lower or bad in compact:

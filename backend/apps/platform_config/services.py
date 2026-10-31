@@ -222,6 +222,42 @@ def rollback_published_version(*, actor, target_version_number: int) -> Platform
         return state
 
 
+def toggle_emergency_read_only_shield(*, actor, enabled: bool) -> PlatformConfigState:
+    """
+    Activa o desactiva de inmediato el modo solo lectura de la tienda en la configuración publicada
+    y en el borrador operativo, preservando cualquier otro cambio pendiente en secciones ajenas.
+    """
+    with transaction.atomic():
+        state = get_or_bootstrap_state()
+        published = deep_merge_with_defaults(state.published_config)
+        draft = deep_merge_with_defaults(state.draft_config)
+
+        published.setdefault("operational", {})["read_only_marketplace"] = bool(enabled)
+        draft.setdefault("operational", {})["read_only_marketplace"] = bool(enabled)
+        validate_full_platform_config(published)
+        validate_full_platform_config(draft)
+
+        next_version = state.published_version + 1
+        state.published_config = copy.deepcopy(published)
+        state.draft_config = copy.deepcopy(draft)
+        state.published_version = next_version
+        state.has_unpublished_changes = draft != published
+        state.updated_by = actor
+        state.save()
+
+        action_label = "Activación" if enabled else "Desactivación"
+        PlatformConfigVersion.objects.create(
+            state=state,
+            version_number=next_version,
+            snapshot=copy.deepcopy(published),
+            change_summary=f"{action_label} inmediata del escudo de modo solo lectura.",
+            published_by=actor,
+            published_by_identifier=getattr(actor, "email", "admin"),
+        )
+        invalidate_config_cache()
+        return state
+
+
 def resolve_config_target(state: PlatformConfigState, spec: str) -> dict[str, dict[str, Any]]:
     normalized = str(spec or "published").strip().lower()
     if normalized == "published":

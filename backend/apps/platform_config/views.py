@@ -6,6 +6,7 @@ import json
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import HttpResponseNotModified
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -31,6 +32,7 @@ from apps.platform_config.services import (
     rollback_published_version,
     save_draft_section,
 )
+from vertice_config.throttles import AdminActionThrottle
 
 
 class PublicPlatformConfigView(APIView):
@@ -129,6 +131,7 @@ class AdminConfigHubView(APIView):
 
 class AdminConfigSectionDraftView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, section_key: str):
         meta = SECTION_METADATA.get(section_key)
@@ -219,6 +222,7 @@ def _user_can_edit_any_config_section(user) -> bool:
 
 class AdminConfigPublishView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
+    throttle_classes = [AdminActionThrottle]
 
     def post(self, request):
         if not _user_can_edit_any_config_section(request.user):
@@ -298,6 +302,7 @@ class AdminConfigPublishView(APIView):
 
 class AdminConfigDiscardDraftView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
+    throttle_classes = [AdminActionThrottle]
 
     def post(self, request):
         if not _user_can_edit_any_config_section(request.user):
@@ -373,6 +378,7 @@ class AdminConfigDiscardDraftView(APIView):
 
 class AdminConfigRollbackView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
+    throttle_classes = [AdminActionThrottle]
 
     def post(self, request, version_number: int):
         if not _user_can_edit_any_config_section(request.user):
@@ -541,3 +547,46 @@ class AdminStatusRibbonView(APIView):
                 },
             }
         )
+
+
+class AdminConfigSnapshotExportView(APIView):
+    """
+    Exportación auditada de copia de respaldo de los ajustes publicados en la tienda,
+    acotada estrictamente a las áreas permitidas para el operador autenticado.
+    """
+
+    permission_classes = [make_permission_class("config.view_admin")]
+    throttle_classes = [AdminActionThrottle]
+
+    def get(self, request):
+        user = request.user
+        state = get_or_bootstrap_state()
+        published = deep_merge_with_defaults(state.published_config)
+
+        scoped_sections: dict[str, dict] = {}
+        for sec_key, meta in sorted(SECTION_METADATA.items(), key=lambda x: x[1]["order"]):
+            if user.has_platform_perm(meta["permission"]):
+                scoped_sections[sec_key] = published.get(sec_key, {})
+
+        record_audit_event(
+            domain="config",
+            action="config_snapshot_exported",
+            summary=f"Respaldo de ajustes publicados exportado (v{state.published_version}).",
+            actor=user,
+            request=request,
+            target_type="PlatformConfigVersion",
+            target_id=str(state.published_version),
+            metadata={"sections_count": len(scoped_sections)},
+        )
+
+        resp = Response(
+            {
+                "publishedVersion": state.published_version,
+                "exportedAt": timezone.now().isoformat(),
+                "sectionsCount": len(scoped_sections),
+                "sections": scoped_sections,
+            }
+        )
+        resp["Cache-Control"] = "no-store, private"
+        return resp
+

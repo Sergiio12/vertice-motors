@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, Download, KeyRound, Lock, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
+import { usePlatform } from "../../context/PlatformContext";
 
 interface AdminSessionRow {
   session_token: string;
@@ -100,13 +101,15 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
   onLockConsole,
   onRequestReauth,
 }) => {
-  const { reauthenticatedRecently, reauthRemainingSeconds } = useAuth();
+  const { reauthenticatedRecently, reauthRemainingSeconds, hasPerm } = useAuth();
+  const { refreshPublicConfig } = usePlatform();
   const [posture, setPosture] = useState<SecurityPosturePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [generatedCodes, setGeneratedCodes] = useState<string[] | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [confirmEmergencyRevoke, setConfirmEmergencyRevoke] = useState(false);
+  const [confirmReadOnlyToggle, setConfirmReadOnlyToggle] = useState(false);
   const [emergencyScope, setEmergencyScope] = useState<"everyone_except_current" | "other_admins" | "all_users">(
     "everyone_except_current"
   );
@@ -243,6 +246,39 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
       setStatusMessage({
         ok: false,
         text: err instanceof ApiRequestError ? err.message : "No se pudo ejecutar el cierre global de sesiones.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleToggleReadOnlyShield = async (nextEnabled: boolean) => {
+    setStatusMessage(null);
+    setBusyAction(true);
+    try {
+      await apiRequest("/api/v1/admin/security/read-only-shield/", {
+        method: "POST",
+        body: { enabled: nextEnabled },
+      });
+      setConfirmReadOnlyToggle(false);
+      await Promise.all([loadPosture(), refreshPublicConfig(false)]);
+      setStatusMessage({
+        ok: true,
+        text: nextEnabled
+          ? "Escudo de modo solo lectura activado inmediatamente en toda la tienda."
+          : "Modo solo lectura desactivado; la operativa comercial vuelve a estar habilitada.",
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setConfirmReadOnlyToggle(false);
+        onRequestReauth(() => {
+          void handleToggleReadOnlyShield(nextEnabled);
+        });
+        return;
+      }
+      setStatusMessage({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo actualizar el modo solo lectura.",
       });
     } finally {
       setBusyAction(false);
@@ -575,7 +611,7 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
               <select
                 aria-label="Alcance del cierre de sesiones de emergencia"
                 className="vm-select"
-                style={{ maxWidth: "280px", minHeight: "36px", fontSize: "0.85rem" }}
+                style={{ maxWidth: "340px", minHeight: "36px", fontSize: "0.85rem", paddingRight: "34px" }}
                 value={emergencyScope}
                 onChange={(e) =>
                   setEmergencyScope(
@@ -620,6 +656,58 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
                 </>
               )}
             </div>
+
+            {hasPerm("config.edit_operational") && (
+              <div
+                style={{
+                  paddingTop: "10px",
+                  borderTop: "1px dashed var(--vm-border-subtle)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                  <strong style={{ color: "var(--vm-text-primary)" }}>Escudo de modo solo lectura:</strong>{" "}
+                  {ps.readOnlyMarketplace
+                    ? "Activo (bloquea nuevas altas y ediciones de anuncios)"
+                    : "Inactivo (operativa comercial habitual)"}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {!confirmReadOnlyToggle ? (
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() => setConfirmReadOnlyToggle(true)}
+                    >
+                      {ps.readOnlyMarketplace ? "Desactivar modo solo lectura" : "Activar modo solo lectura"}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                        onClick={() => void handleToggleReadOnlyShield(!ps.readOnlyMarketplace)}
+                      >
+                        {ps.readOnlyMarketplace ? "Confirmar reactivación" : "Confirmar modo solo lectura"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        className="vm-btn vm-btn-ghost vm-btn-sm"
+                        onClick={() => setConfirmReadOnlyToggle(false)}
+                      >
+                        Cancelar
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       </div>

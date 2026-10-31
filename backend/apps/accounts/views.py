@@ -1375,3 +1375,59 @@ class AdminEmergencyRevokeSessionsView(APIView):
         return Response({"revoked": True, "revokedCount": revoked_count, "scope": scope})
 
 
+class AdminReadOnlyShieldToggleView(APIView):
+    """
+    Conmutador ejecutivo de respuesta rápida ante incidentes: activa o desactiva el modo solo lectura
+    de la tienda exigiendo reautenticación reciente y trazabilidad inmutable.
+    """
+
+    permission_classes = [make_permission_class("config.edit_operational")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="read_only_shield_reauth_denied",
+                summary="Intento bloqueado de conmutar el escudo de modo solo lectura sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de activar o desactivar el modo solo lectura.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        from apps.platform_config.services import toggle_emergency_read_only_shield
+
+        enabled = bool(request.data.get("enabled", True))
+        state = toggle_emergency_read_only_shield(actor=request.user, enabled=enabled)
+        record_audit_event(
+            domain="security",
+            action="read_only_shield_toggled",
+            summary=(
+                "Escudo de modo solo lectura activado inmediatamente en toda la tienda."
+                if enabled
+                else "Escudo de modo solo lectura desactivado; operativa habitual restablecida."
+            ),
+            actor=request.user,
+            request=request,
+            target_type="PlatformConfigVersion",
+            target_id=str(state.published_version),
+            metadata={"read_only_marketplace": enabled, "published_version": state.published_version},
+        )
+        return Response(
+            {
+                "readOnlyMarketplace": enabled,
+                "publishedVersion": state.published_version,
+                "hasUnpublishedChanges": state.has_unpublished_changes,
+            }
+        )
+
+
