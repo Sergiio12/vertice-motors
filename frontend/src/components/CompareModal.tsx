@@ -56,9 +56,12 @@ export const CompareDock: React.FC = () => {
     return null;
   }
 
+  const isVehicleDetailRoute = location.pathname.startsWith("/vehiculo/");
+
   return (
     <aside
       aria-label="Selección activa del comparador"
+      className={`vm-compare-dock${isVehicleDetailRoute ? " vm-compare-dock--above-cta" : ""}`}
       style={{
         position: "fixed",
         bottom: "max(14px, env(safe-area-inset-bottom))",
@@ -70,28 +73,57 @@ export const CompareDock: React.FC = () => {
         border: "1px solid var(--vm-border-emerald)",
         borderRadius: "var(--vm-radius-lg)",
         boxShadow: "var(--vm-shadow-elevated)",
-        padding: "10px 14px",
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "10px",
+        padding: "8px 12px",
+        display: "grid",
+        gap: "6px",
       }}
     >
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "nowrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "6px",
+          minWidth: 0,
+        }}
+      >
         <span
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "6px",
+            gap: "5px",
             fontWeight: 700,
-            fontSize: "0.85rem",
+            fontSize: "0.78rem",
             color: "var(--vm-text-primary)",
+            whiteSpace: "nowrap",
           }}
         >
-          <Scale size={16} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+          <Scale size={14} aria-hidden="true" style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }} />
           Comparador ({compared.length}/3)
         </span>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+          <button
+            type="button"
+            className="vm-btn vm-btn-ghost"
+            onClick={clearCompare}
+            style={{ minHeight: "34px", padding: "4px 7px", fontSize: "0.75rem" }}
+          >
+            Vaciar
+          </button>
+          <button
+            type="button"
+            className="vm-btn vm-btn-primary"
+            onClick={openCompareModal}
+            style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.76rem", whiteSpace: "nowrap" }}
+          >
+            Abrir comparador
+          </button>
+        </div>
+      </div>
+
+      <div className="vm-pill-rail" style={{ gap: "6px" }}>
         {compared.map((item) => (
           <span
             key={item.public_id}
@@ -99,10 +131,13 @@ export const CompareDock: React.FC = () => {
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
-              padding: "4px 10px",
+              flexShrink: 0,
+              whiteSpace: "nowrap",
+              padding: "3px 8px 3px 10px",
               borderRadius: "var(--vm-radius-sm)",
               backgroundColor: "var(--vm-bg-elevated)",
-              fontSize: "0.8rem",
+              border: "1px solid var(--vm-border-subtle)",
+              fontSize: "0.78rem",
               color: "var(--vm-text-primary)",
             }}
           >
@@ -130,25 +165,6 @@ export const CompareDock: React.FC = () => {
             </button>
           </span>
         ))}
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-        <button
-          type="button"
-          className="vm-btn vm-btn-ghost"
-          onClick={clearCompare}
-          style={{ minHeight: "44px", padding: "6px 12px", fontSize: "0.82rem" }}
-        >
-          Vaciar
-        </button>
-        <button
-          type="button"
-          className="vm-btn vm-btn-primary"
-          onClick={openCompareModal}
-          style={{ minHeight: "44px", padding: "6px 16px", fontSize: "0.85rem" }}
-        >
-          Abrir comparador
-        </button>
       </div>
     </aside>
   );
@@ -426,30 +442,48 @@ export const CompareComparisonSurface: React.FC<{
       {/* Cabecera limpia y controles rápidos */}
       <div
         style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: "14px",
+          display: "grid",
+          gap: "12px",
         }}
       >
-        <div>
-          {titleText && (
-            <h2
-              id="vm-compare-dialog-title"
-              style={{ margin: 0, fontSize: embeddedInPage ? "1.65rem" : "1.35rem" }}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: "12px",
+          }}
+        >
+          <div>
+            {titleText && (
+              <h2
+                id="vm-compare-dialog-title"
+                style={{ margin: 0, fontSize: embeddedInPage ? "1.65rem" : "1.35rem" }}
+              >
+                {titleText}
+              </h2>
+            )}
+            {subtitleText && (
+              <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                {subtitleText}
+              </p>
+            )}
+          </div>
+
+          {onCloseModal && (
+            <button
+              type="button"
+              className="vm-btn vm-btn-secondary"
+              onClick={onCloseModal}
+              aria-label="Cerrar ventana del comparador"
+              style={{ minHeight: "42px", minWidth: "42px", padding: "6px 10px", flexShrink: 0 }}
             >
-              {titleText}
-            </h2>
-          )}
-          {subtitleText && (
-            <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-              {subtitleText}
-            </p>
+              <X size={18} aria-hidden="true" />
+            </button>
           )}
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <label htmlFor="vm-compare-region" style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
               Comunidad:
@@ -482,7 +516,7 @@ export const CompareComparisonSurface: React.FC<{
           )}
 
           {compared.length < 3 && (
-            <div style={{ position: "relative" }}>
+            <div style={{ position: "relative", flex: "0 1 auto", maxWidth: "100%" }}>
               <button
                 type="button"
                 className="vm-btn vm-btn-secondary"
@@ -494,11 +528,12 @@ export const CompareComparisonSurface: React.FC<{
                 Añadir vehículo
               </button>
 
-              {/* Pop-up flotante para añadir vehículos sin salir del comparador */}
+              {/* Pop-up flotante en escritorio y tarjeta integrada en móvil sin desbordamiento */}
               {pickerOpen && (
                 <div
                   role="region"
                   aria-label="Buscador rápido para añadir vehículo al comparador"
+                  className="vm-compare-picker-popover"
                   style={{
                     position: "absolute",
                     right: 0,
@@ -622,18 +657,6 @@ export const CompareComparisonSurface: React.FC<{
               Limpiar
             </button>
           )}
-
-          {onCloseModal && (
-            <button
-              type="button"
-              className="vm-btn vm-btn-secondary"
-              onClick={onCloseModal}
-              aria-label="Cerrar ventana del comparador"
-              style={{ minHeight: "44px", padding: "6px 12px" }}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -697,21 +720,22 @@ export const CompareComparisonSurface: React.FC<{
           <table
             style={{
               width: "100%",
-              borderCollapse: "collapse",
-              minWidth: items.length > 1 ? "580px" : "340px",
+              borderCollapse: "separate",
+              borderSpacing: 0,
+              minWidth: items.length > 1 ? "480px" : "300px",
             }}
           >
             <thead>
               <tr>
                 <th
                   scope="col"
+                  className="vm-compare-sticky-col"
                   style={{
                     textAlign: "left",
-                    padding: "12px",
+                    padding: "10px",
                     borderBottom: "1px solid var(--vm-border-subtle)",
-                    width: "180px",
                     color: "var(--vm-text-secondary)",
-                    fontSize: "0.82rem",
+                    fontSize: "0.8rem",
                   }}
                 >
                   Especificación
@@ -778,13 +802,14 @@ export const CompareComparisonSurface: React.FC<{
                 <tr key={row.key}>
                   <th
                     scope="row"
+                    className="vm-compare-sticky-col"
                     style={{
                       textAlign: "left",
-                      padding: "11px 12px",
+                      padding: "10px",
                       borderBottom: "1px solid var(--vm-border-subtle)",
                       color: "var(--vm-text-secondary)",
                       fontWeight: 500,
-                      fontSize: "0.86rem",
+                      fontSize: "0.83rem",
                     }}
                   >
                     {row.label}

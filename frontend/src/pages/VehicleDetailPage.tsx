@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -149,6 +149,7 @@ export const VehicleDetailPage: React.FC = () => {
   const [editStatus, setEditStatus] = useState("published");
   const [editDesc, setEditDesc] = useState("");
   const [adminFeedback, setAdminFeedback] = useState<string>("");
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const isAdmin = Boolean(user && user.role_slug === "admin");
 
@@ -480,6 +481,24 @@ export const VehicleDetailPage: React.FC = () => {
     setActiveImage(galleryUrls[next]);
   };
 
+  const handleGalleryTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+  const handleGalleryTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || galleryUrls.length <= 1) return;
+    const end = e.changedTouches[0];
+    if (!end) return;
+    const dx = end.clientX - start.x;
+    const dy = end.clientY - start.y;
+    if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy)) {
+      stepLightbox(dx < 0 ? 1 : -1);
+    }
+  };
+
   const latestPriceChange =
     Array.isArray(vehicle.price_history) && vehicle.price_history.length > 0
       ? vehicle.price_history[0]
@@ -644,15 +663,20 @@ export const VehicleDetailPage: React.FC = () => {
           alignItems: "start",
         }}
       >
-        {/* Galería limpia */}
+        {/* Galería limpia con soporte táctil nativo (swipe) */}
         <div style={{ display: "grid", gap: "12px" }}>
           <div
+            data-testid="vehicle-gallery-stage"
+            onTouchStart={handleGalleryTouchStart}
+            onTouchEnd={handleGalleryTouchEnd}
             className="vm-card"
             style={{
+              position: "relative",
               padding: 0,
               overflow: "hidden",
               aspectRatio: "16 / 10",
               backgroundColor: "var(--vm-bg-primary)",
+              touchAction: "pan-y",
             }}
           >
             {activeImage ? (
@@ -689,6 +713,73 @@ export const VehicleDetailPage: React.FC = () => {
               >
                 {vehicle.brand_name} {vehicle.model_name}
               </div>
+            )}
+
+            {galleryUrls.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stepLightbox(-1);
+                  }}
+                  aria-label="Fotografía anterior"
+                  className="vm-btn vm-btn-secondary"
+                  style={{
+                    position: "absolute",
+                    left: "10px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    minWidth: "40px",
+                    minHeight: "40px",
+                    padding: "6px",
+                    backgroundColor: "rgba(7, 11, 9, 0.82)",
+                    zIndex: 2,
+                  }}
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stepLightbox(1);
+                  }}
+                  aria-label="Fotografía siguiente"
+                  className="vm-btn vm-btn-secondary"
+                  style={{
+                    position: "absolute",
+                    right: "10px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    minWidth: "40px",
+                    minHeight: "40px",
+                    padding: "6px",
+                    backgroundColor: "rgba(7, 11, 9, 0.82)",
+                    zIndex: 2,
+                  }}
+                >
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+                <span
+                  className="vm-mono"
+                  style={{
+                    position: "absolute",
+                    right: "10px",
+                    bottom: "10px",
+                    padding: "4px 9px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "rgba(7, 11, 9, 0.86)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    fontSize: "0.75rem",
+                    color: "var(--vm-text-primary)",
+                    pointerEvents: "none",
+                    zIndex: 2,
+                  }}
+                >
+                  {activePhotoIndex + 1} / {galleryUrls.length}
+                </span>
+              </>
             )}
           </div>
 
@@ -1519,7 +1610,9 @@ export const VehicleDetailPage: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label={`Fotografía ampliada de ${vehicle.title}`}
-            style={{ position: "relative", maxWidth: "1080px", width: "100%" }}
+            onTouchStart={handleGalleryTouchStart}
+            onTouchEnd={handleGalleryTouchEnd}
+            style={{ position: "relative", maxWidth: "1080px", width: "100%", touchAction: "pan-y" }}
           >
             <div
               style={{

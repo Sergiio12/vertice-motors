@@ -677,6 +677,35 @@ export const CatalogPage: React.FC = () => {
               return null;
             })}
           </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              paddingTop: "12px",
+              borderTop: "1px solid var(--vm-border-subtle)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="vm-btn vm-btn-ghost"
+              style={{ flex: "1 1 140px" }}
+            >
+              Restablecer filtros
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltersExpanded(false)}
+              className="vm-btn vm-btn-primary"
+              style={{ flex: "2 1 190px" }}
+            >
+              Ver resultados ({data?.count ?? 0})
+            </button>
+          </div>
         </section>
       )}
 

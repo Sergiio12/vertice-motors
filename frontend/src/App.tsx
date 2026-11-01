@@ -2,7 +2,7 @@ import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { PlatformProvider } from "./context/PlatformContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { CompareProvider } from "./context/CompareContext";
+import { CompareProvider, useCompare } from "./context/CompareContext";
 import { AdminStatusRibbon } from "./components/AdminStatusRibbon";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
@@ -71,8 +71,14 @@ const ProtectedRoute: React.FC<{ children: React.ReactElement; requireAdmin?: bo
 };
 
 export const AppShell: React.FC = () => {
+  const { compared, isModalOpen } = useCompare();
+  const hasCompareDock = compared.length > 0 && !isModalOpen;
+
   return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+    <div
+      className={hasCompareDock ? "vm-has-compare-dock" : undefined}
+      style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}
+    >
       <a href="#contenido-principal" className="vm-skip-link skip-link">
         Saltar al contenido principal
       </a>

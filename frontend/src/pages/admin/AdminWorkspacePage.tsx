@@ -1345,7 +1345,7 @@ export const AdminWorkspacePage: React.FC = () => {
                 <h2 style={{ margin: 0 }}>
                   Avisos e incidencias comunicados por usuarios ({filteredAbuseReports.length})
                 </h2>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                <div className="vm-pill-rail" style={{ minWidth: 0 }}>
                   {[
                     ["", "Todos"],
                     ["open", "Pendientes"],
@@ -1354,6 +1354,7 @@ export const AdminWorkspacePage: React.FC = () => {
                     <button
                       key={val}
                       type="button"
+                      style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                       className={`vm-btn vm-btn-sm ${reportFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
                       onClick={() => setReportFilter(val)}
                     >
@@ -1514,8 +1515,8 @@ export const AdminWorkspacePage: React.FC = () => {
           {activeTab === "moderation" && canModerate && (
             <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
               <div className="vm-panel" style={{ display: "grid", gap: "12px", padding: "var(--vm-space-4)" }}>
-                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "10px", alignItems: "center" }}>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "10px", alignItems: "center", minWidth: 0 }}>
+                  <div className="vm-pill-rail" style={{ flex: "1 1 260px", minWidth: 0 }}>
                     {[
                       ["", "Todos"],
                       ["pending_moderation", `Solicitudes pendientes (${modCounts.pending_moderation ?? 0})`],
@@ -1527,6 +1528,7 @@ export const AdminWorkspacePage: React.FC = () => {
                       <button
                         key={val}
                         type="button"
+                        style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                         className={`vm-btn vm-btn-sm ${modFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
                         onClick={() => setModFilter(val)}
                       >
@@ -1696,13 +1698,13 @@ export const AdminWorkspacePage: React.FC = () => {
                           gap: "16px",
                         }}
                       >
-                        <div style={{ display: "flex", gap: "12px", alignItems: "center", minWidth: 0, flex: "1 1 320px" }}>
+                        <div className="vm-admin-mod-card-lead" style={{ display: "flex", gap: "12px", alignItems: "center", minWidth: 0, flex: "1 1 320px" }}>
                           <input
                             type="checkbox"
                             aria-label={`Seleccionar ${item.title}`}
                             checked={isChecked}
                             onChange={() => toggleSelectListing(item.public_id)}
-                            style={{ width: "18px", height: "18px", flexShrink: 0, cursor: "pointer" }}
+                            style={{ width: "20px", height: "20px", flexShrink: 0, cursor: "pointer" }}
                           />
 
                           {thumbUrl ? (
@@ -1740,7 +1742,7 @@ export const AdminWorkspacePage: React.FC = () => {
                             </div>
                           )}
 
-                          <div style={{ minWidth: 0 }}>
+                          <div className="vm-admin-mod-card-body" style={{ minWidth: 0 }}>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginBottom: "4px" }}>
                               <span className={`vm-badge ${isPending ? "vm-badge-accent" : ""}`}>
                                 {item.status_label ?? LISTING_STATUS_ES[item.status] ?? "En catálogo"}
@@ -1771,7 +1773,7 @@ export const AdminWorkspacePage: React.FC = () => {
                           </div>
                         </div>
 
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                        <div className="vm-admin-mod-card-actions" style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
                           <button
                             type="button"
                             className="vm-btn vm-btn-ghost vm-btn-sm"
@@ -2939,7 +2941,7 @@ export const AdminWorkspacePage: React.FC = () => {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                <div className="vm-pill-rail" style={{ minWidth: 0 }}>
                   {[
                     ["", "Todas las cuentas"],
                     ["admin", "Administradores"],
@@ -2949,6 +2951,7 @@ export const AdminWorkspacePage: React.FC = () => {
                     <button
                       key={val}
                       type="button"
+                      style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                       className={`vm-btn vm-btn-sm ${userRoleFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
                       onClick={() => setUserRoleFilter(val)}
                     >

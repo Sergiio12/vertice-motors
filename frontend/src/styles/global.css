@@ -1812,6 +1812,9 @@ img {
     -ms-overflow-style: none;
     white-space: nowrap;
     padding-block: 3px;
+    padding-right: 16px;
+    mask-image: linear-gradient(90deg, #000000 0%, #000000 calc(100% - 18px), transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000000 0%, #000000 calc(100% - 18px), transparent 100%);
   }
 
   .vm-admin-ribbon-metrics::-webkit-scrollbar {
@@ -1948,6 +1951,73 @@ img {
   .vm-admin-config-filter-wrap .vm-input {
     width: 100% !important;
   }
+
+  .vm-admin-config-header-actions {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .vm-admin-config-header-actions > .vm-btn {
+    flex: 1 1 0;
+  }
+
+  .vm-admin-mod-card-lead {
+    flex-wrap: wrap !important;
+    flex: 1 1 100% !important;
+  }
+
+  .vm-admin-mod-card-body {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-top: 4px;
+  }
+
+  .vm-admin-mod-card-actions {
+    width: 100%;
+  }
+
+  .vm-compare-picker-popover {
+    position: static !important;
+    width: 100% !important;
+    margin-top: 8px;
+  }
+
+  .vm-compare-dock--above-cta {
+    bottom: calc(76px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+.vm-luxury-header.is-drawer-open {
+  backdrop-filter: none;
+}
+
+.vm-luxury-header-inner,
+.vm-mobile-drawer {
+  position: relative;
+  z-index: 3;
+}
+
+.vm-mobile-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background-color: rgba(2, 5, 3, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.vm-compare-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background-color: var(--vm-bg-surface);
+  border-right: 1px solid var(--vm-border-subtle);
+  width: clamp(108px, 31vw, 175px);
+  min-width: clamp(108px, 31vw, 175px);
+  max-width: clamp(108px, 31vw, 175px);
+}
+
+.vm-has-compare-dock .vm-minimal-footer {
+  padding-bottom: 7.25rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

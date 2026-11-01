@@ -299,7 +299,8 @@ export const HelpManualPage: React.FC = () => {
           <div
             role="group"
             aria-label="Filtrar guía por tema"
-            style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
+            className="vm-pill-rail"
+            style={{ minWidth: 0 }}
           >
             {CATEGORY_FILTERS.map((cat) => {
               const active = selectedCategory === cat.id;
@@ -307,6 +308,7 @@ export const HelpManualPage: React.FC = () => {
                 <button
                   key={cat.id}
                   type="button"
+                  style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                   onClick={() => setSelectedCategory(cat.id)}
                   aria-pressed={active}
                   className={`vm-btn vm-btn-sm ${active ? "vm-btn-primary" : "vm-btn-ghost"}`}

@@ -47,12 +47,19 @@ export const Header: React.FC = () => {
   }, [location.pathname, location.search]);
 
   useEffect(() => {
-    if (!mobileOpen) return;
+    if (!mobileOpen) {
+      document.body.style.overflow = "";
+      return;
+    }
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMobileOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [mobileOpen]);
 
   const vis = config.sections.visual_identity;
@@ -88,7 +95,7 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="vm-luxury-header">
+    <header className={`vm-luxury-header${mobileOpen ? " is-drawer-open" : ""}`}>
       {previewMode && (
         <div
           role="region"
@@ -293,8 +300,15 @@ export const Header: React.FC = () => {
       </div>
 
       {mobileOpen && (
-        <div id="vm-mobile-drawer" className="vm-mobile-drawer">
-          <div className="vm-container" style={{ display: "grid", gap: "8px" }}>
+        <>
+          <div
+            data-testid="mobile-drawer-backdrop"
+            aria-hidden="true"
+            className="vm-mobile-drawer-backdrop"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div id="vm-mobile-drawer" className="vm-mobile-drawer">
+            <div className="vm-container" style={{ display: "grid", gap: "8px" }}>
             {navLinks.map((item) => {
               const active = isNavItemActive(item.href, location.pathname, location.search);
               return (
@@ -386,6 +400,7 @@ export const Header: React.FC = () => {
             </div>
           </div>
         </div>
+        </>
       )}
     </header>
   );

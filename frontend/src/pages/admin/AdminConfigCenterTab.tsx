@@ -248,6 +248,7 @@ export const AdminConfigCenterTab: React.FC = () => {
   }, [loadHub]);
 
   const prevSelectedSectionRef = useRef(selectedSection);
+  const configRailRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (prevSelectedSectionRef.current !== selectedSection) {
       prevSelectedSectionRef.current = selectedSection;
@@ -255,6 +256,15 @@ export const AdminConfigCenterTab: React.FC = () => {
         setSectionDraft(structuredClone(hub.draft[selectedSection]));
       }
     }
+    const rail = configRailRef.current;
+    if (!rail || typeof rail.scrollTo !== "function") return;
+    const activeBtn = rail.querySelector(".vm-admin-config-sec-btn--active") as HTMLElement | null;
+    if (!activeBtn) return;
+    const targetLeft = Math.max(
+      0,
+      activeBtn.offsetLeft - rail.clientWidth / 2 + activeBtn.offsetWidth / 2
+    );
+    rail.scrollTo({ left: targetLeft, behavior: "smooth" });
   }, [hub, selectedSection]);
 
   const runWithReauthSupport = async (fn: () => Promise<void>) => {
@@ -983,6 +993,7 @@ export const AdminConfigCenterTab: React.FC = () => {
 
       <div className="vm-admin-config-grid">
         <nav
+          ref={configRailRef}
           aria-label="Áreas funcionales de personalización"
           className="vm-panel vm-admin-config-rail"
         >
@@ -1056,7 +1067,7 @@ export const AdminConfigCenterTab: React.FC = () => {
                     "Ajustes comerciales aplicables de forma inmediata sin conocimientos técnicos."}
                 </span>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", width: "100%", maxWidth: "fit-content" }}>
+              <div className="vm-admin-config-header-actions" style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", width: "100%", maxWidth: "fit-content" }}>
                 <div className="vm-admin-config-filter-wrap" style={{ position: "relative" }}>
                   <Search
                     size={14}
@@ -1246,7 +1257,7 @@ export const AdminConfigCenterTab: React.FC = () => {
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
                         gap: "8px",
                         minWidth: 0,
                       }}
@@ -2025,6 +2036,55 @@ export const AdminConfigCenterTab: React.FC = () => {
                 </div>
               )}
             </section>
+          )}
+
+          {(hasLocalSectionEdits || hub.hasUnpublishedChanges) && (
+            <div
+              role="region"
+              aria-label="Acciones rápidas de guardado y publicación"
+              className="vm-panel"
+              style={{
+                position: "sticky",
+                bottom: "max(12px, env(safe-area-inset-bottom))",
+                zIndex: 40,
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+                padding: "10px 14px",
+                borderColor: "var(--vm-brand-accent)",
+                boxShadow: "0 14px 36px rgba(0, 0, 0, 0.72)",
+              }}
+            >
+              <span style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--vm-text-primary)" }}>
+                {hasLocalSectionEdits
+                  ? `Cambios sin guardar en «${currentMeta?.title ?? "esta área"}»`
+                  : "Borrador listo para publicar en tienda"}
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                {hasLocalSectionEdits && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSaveSectionDraft()}
+                    className="vm-btn vm-btn-primary vm-btn-sm"
+                  >
+                    <Save size={14} aria-hidden="true" /> Guardar borrador
+                  </button>
+                )}
+                {hub.hasUnpublishedChanges && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handlePublish()}
+                    className={`vm-btn vm-btn-sm ${hasLocalSectionEdits ? "vm-btn-secondary" : "vm-btn-primary"}`}
+                  >
+                    <UploadCloud size={14} aria-hidden="true" /> Publicar ahora
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>
