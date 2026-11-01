@@ -23,17 +23,24 @@ export const ReauthModal: React.FC<ReauthModalProps> = ({ open, onClose, onVerif
 
   useEffect(() => {
     if (open) {
+      document.body.style.overflow = "hidden";
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       setError("");
       setUseBackupCode(false);
       window.setTimeout(() => {
         passwordInputRef.current?.focus();
       }, 0);
-    } else if (previousFocusRef.current) {
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      prev.focus?.();
+    } else {
+      document.body.style.overflow = "";
+      if (previousFocusRef.current) {
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
+        prev.focus?.();
+      }
     }
+    return () => {
+      document.body.style.overflow = "";
+    };
   }, [open]);
 
   useEffect(() => {

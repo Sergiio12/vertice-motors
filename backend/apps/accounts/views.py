@@ -1310,6 +1310,28 @@ class AdminSecurityPostureView(APIView):
             is_revoked=False,
             expires_at__gt=now,
         ).count()
+        current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
+        peer_admin_qs = (
+            UserSession.objects.select_related("user")
+            .filter(user__role_slug="admin", is_revoked=False, expires_at__gt=now)
+            .order_by("-last_seen_at")[:25]
+        )
+        peer_admin_sessions = [
+            {
+                "session_token": sess.session_token,
+                "operator_name": sess.user.full_name or sess.user.email,
+                "operator_email": sess.user.email,
+                "user_agent": sess.user_agent or "",
+                "mfa_verified": bool(sess.mfa_verified),
+                "last_seen_at": sess.last_seen_at.isoformat(),
+                "expires_at": sess.expires_at.isoformat(),
+                "is_current": bool(
+                    (current_token and sess.session_token == current_token)
+                    or (request.session.session_key and sess.django_session_key == request.session.session_key)
+                ),
+            }
+            for sess in peer_admin_qs
+        ]
         remaining_backup_codes = user.mfa_backup_codes.filter(used_at__isnull=True).count()
         admins_without_mfa = User.objects.filter(role_slug="admin", is_active=True, mfa_enabled=False).count()
 
@@ -1363,9 +1385,122 @@ class AdminSecurityPostureView(APIView):
                     ),
                 },
                 "activeAdminSessions": own_sessions,
+                "activePeerAdminSessions": peer_admin_sessions,
+                "securityRecommendationsEs": (
+                    [
+                        *(
+                            [
+                                "Active la doble verificación obligatoria en todas las cuentas con perfil Administrador."
+                            ]
+                            if admins_without_mfa > 0
+                            else []
+                        ),
+                        *(
+                            [
+                                f"Regenere códigos de respaldo MFA (quedan {remaining_backup_codes} disponibles)."
+                            ]
+                            if remaining_backup_codes < 3
+                            else []
+                        ),
+                        *(
+                            ["Revise de inmediato la integridad del registro de actividad administrativa."]
+                            if not chain_ok
+                            else []
+                        ),
+                        *(
+                            [
+                                f"Se han registrado {len(recent_alerts)} intentos denegados recientes; verifique su origen."
+                            ]
+                            if len(recent_alerts) > 0
+                            else []
+                        ),
+                    ]
+                    or ["Todos los controles preventivos recomendados se encuentran activos."]
+                ),
                 "recentAlerts": recent_alerts,
             }
         )
+
+
+class AdminRevokePrivilegeSessionView(APIView):
+    """
+    Revoca de forma individual una sesión administrativa activa de otro puesto u operador,
+    exigiendo confirmación reforzada reciente (step-up MFA) y dejando rastro en la cadena SHA-256.
+    """
+
+    permission_classes = [make_permission_class("security.manage_critical")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request, session_token: str):
+        from django.contrib.sessions.models import Session
+
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="admin_session_revoke_reauth_denied",
+                summary="Intento bloqueado de revocar una sesión administrativa sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de desconectar un puesto administrativo.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        clean_token = str(session_token or "").strip()
+        target = (
+            UserSession.objects.select_related("user")
+            .filter(session_token=clean_token, is_revoked=False)
+            .first()
+        )
+        if not target:
+            return Response(
+                {
+                    "error": {
+                        "code": "session_not_found",
+                        "message": "La sesión indicada ya no se encuentra activa.",
+                    }
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
+        is_current = bool(
+            (current_token and target.session_token == current_token)
+            or (request.session.session_key and target.django_session_key == request.session.session_key)
+        )
+        if is_current:
+            return Response(
+                {
+                    "error": {
+                        "code": "cannot_revoke_current_here",
+                        "message": "Para cerrar su propio puesto actual utilice «Bloquear consola» o «Cerrar sesión».",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target.is_revoked = True
+        target.save(update_fields=["is_revoked"])
+        if target.django_session_key:
+            Session.objects.filter(session_key=target.django_session_key).delete()
+
+        record_audit_event(
+            domain="security",
+            action="admin_session_revoked",
+            summary=f"Sesión administrativa revocada individualmente para {target.user.email}.",
+            actor=request.user,
+            request=request,
+            outcome="success",
+            metadata={"revoked_operator_email": target.user.email},
+        )
+        return Response({"revoked": True})
 
 
 class AdminEmergencyRevokeSessionsView(APIView):

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Download,
@@ -137,6 +137,19 @@ export const AccountPortalPage: React.FC = () => {
       : "requests";
 
   const isAdmin = Boolean(user && user.role_slug === "admin");
+  const tabRailRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const rail = tabRailRef.current;
+    if (!rail || typeof rail.scrollTo !== "function") return;
+    const activeBtn = rail.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement | null;
+    if (!activeBtn) return;
+    const targetLeft = Math.max(
+      0,
+      activeBtn.offsetLeft - rail.clientWidth / 2 + activeBtn.offsetWidth / 2
+    );
+    rail.scrollTo({ left: targetLeft, behavior: "smooth" });
+  }, [activeTab]);
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
@@ -974,8 +987,9 @@ export const AccountPortalPage: React.FC = () => {
         )}
       </div>
 
-      {/* Navegación limpia de cuenta (deslizable horizontalmente en una sola fila en móvil) */}
+      {/* Navegación limpia de cuenta (deslizable horizontalmente en una sola fila en móvil con autocentrado) */}
       <div
+        ref={tabRailRef}
         role="tablist"
         aria-label="Secciones de mi cuenta"
         className="vm-pill-rail"
@@ -1057,32 +1071,85 @@ export const AccountPortalPage: React.FC = () => {
             <div
               className="vm-card"
               style={{
-                padding: "14px 18px",
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
+                padding: "14px 16px",
+                display: "grid",
+                gap: "10px",
               }}
             >
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", fontSize: "0.84rem" }}>
-                <span>
-                  Publicados: <strong>{sellerSummary.published_count}</strong>
-                </span>
-                <span>
-                  En revisión: <strong>{sellerSummary.pending_moderation_count}</strong>
-                </span>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))",
+                  gap: "8px",
+                  fontSize: "0.84rem",
+                }}
+              >
+                <div
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  Publicados: <strong className="vm-mono">{sellerSummary.published_count}</strong>
+                </div>
+                <div
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  En revisión: <strong className="vm-mono">{sellerSummary.pending_moderation_count}</strong>
+                </div>
                 {isAdmin && (
-                  <span>
-                    Borradores: <strong>{sellerSummary.draft_count}</strong>
-                  </span>
+                  <div
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    Borradores: <strong className="vm-mono">{sellerSummary.draft_count}</strong>
+                  </div>
                 )}
-                <span>
-                  Guardado en favoritos: <strong>{sellerSummary.favorites_received_count}</strong>
-                </span>
-                <span>
-                  Consultas nuevas: <strong>{sellerSummary.unanswered_inquiries_count}</strong>
-                </span>
+                <div
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  Guardado en favoritos:{" "}
+                  <strong className="vm-mono">{sellerSummary.favorites_received_count}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab("inquiries")}
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border:
+                      sellerSummary.unanswered_inquiries_count > 0
+                        ? "1px solid var(--vm-brand-accent)"
+                        : "1px solid var(--vm-border-subtle)",
+                    color: "var(--vm-text-primary)",
+                    fontFamily: "inherit",
+                    fontSize: "0.84rem",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  Consultas nuevas:{" "}
+                  <strong className="vm-mono" style={{ color: "var(--vm-brand-accent)" }}>
+                    {sellerSummary.unanswered_inquiries_count}
+                  </strong>
+                </button>
               </div>
               {(sellerSummary.action_tips_es ?? [])[0] && (
                 <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
@@ -1525,7 +1592,7 @@ export const AccountPortalPage: React.FC = () => {
               />
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "12px" }}>
+            <div className="vm-mobile-pair-grid">
               <div>
                 <label htmlFor="pub-price" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
                   Precio (€)
@@ -1603,19 +1670,19 @@ export const AccountPortalPage: React.FC = () => {
                   onChange={(e) => setPowerCv(e.target.value)}
                 />
               </div>
+            </div>
 
-              <div>
-                <label htmlFor="pub-color" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
-                  Color exterior
-                </label>
-                <input
-                  id="pub-color"
-                  required
-                  className="vm-input"
-                  value={color}
-                  onChange={(e) => setColor(e.target.value)}
-                />
-              </div>
+            <div>
+              <label htmlFor="pub-color" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
+                Color exterior
+              </label>
+              <input
+                id="pub-color"
+                required
+                className="vm-input"
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+              />
             </div>
 
             {valuationResult && (
@@ -1657,7 +1724,7 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
+            <div className="vm-mobile-pair-grid">
               <div>
                 <label htmlFor="pub-fuel" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
                   Combustible
@@ -2070,6 +2137,104 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             </section>
           )}
+          {(receivedInquiries.length > 0 || receivedAppointments.length > 0) && (
+            <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas y citas recibidas en mis anuncios</h2>
+
+              {receivedAppointments.map((appt) => (
+                <div
+                  key={appt.public_id}
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700 }}>{appt.listing_title}</div>
+                    <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                      {appt.requester_name} ({appt.requester_email}) ·{" "}
+                      {APPOINTMENT_KIND_LABELS[appt.appointment_kind] ?? appt.appointment_kind} ·{" "}
+                      {formatDateTimeEs(appt.scheduled_for)}
+                    </div>
+                  </div>
+                  {appt.status === "pending" && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary"
+                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "confirmed")}
+                      >
+                        Confirmar cita
+                      </button>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-ghost"
+                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "cancelled")}
+                      >
+                        Rechazar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {receivedInquiries.map((inq) => (
+                <div
+                  key={inq.id}
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                    display: "grid",
+                    gap: "8px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700 }}>
+                      {inq.listing_title} · De: {inq.sender_name} ({inq.sender_email})
+                    </div>
+                    <div style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
+                      {inq.message}
+                    </div>
+                  </div>
+                  {inq.reply_message ? (
+                    <div style={{ fontSize: "0.84rem", color: "var(--vm-brand-accent)" }}>
+                      Respondida: {inq.reply_message}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <input
+                        className="vm-input"
+                        aria-label={`Responder a ${inq.sender_name}`}
+                        placeholder="Escribe tu respuesta..."
+                        value={replyDrafts[inq.id] ?? ""}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                        }
+                        style={{ flex: 1, minWidth: "220px" }}
+                      />
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary"
+                        onClick={() => void handleReplyInquiry(inq.id)}
+                      >
+                        Enviar respuesta
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+
           <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
             <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Mis citas programadas</h2>
             {loadingTab ? (
@@ -2201,104 +2366,6 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             )}
           </section>
-
-          {(receivedInquiries.length > 0 || receivedAppointments.length > 0) && (
-            <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
-              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas y citas recibidas en mis anuncios</h2>
-
-              {receivedAppointments.map((appt) => (
-                <div
-                  key={appt.public_id}
-                  style={{
-                    padding: "14px 16px",
-                    borderRadius: "var(--vm-radius-md)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    border: "1px solid var(--vm-border-subtle)",
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{appt.listing_title}</div>
-                    <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
-                      {appt.requester_name} ({appt.requester_email}) ·{" "}
-                      {APPOINTMENT_KIND_LABELS[appt.appointment_kind] ?? appt.appointment_kind} ·{" "}
-                      {formatDateTimeEs(appt.scheduled_for)}
-                    </div>
-                  </div>
-                  {appt.status === "pending" && (
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-primary"
-                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "confirmed")}
-                      >
-                        Confirmar cita
-                      </button>
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-ghost"
-                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "cancelled")}
-                      >
-                        Rechazar
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-
-              {receivedInquiries.map((inq) => (
-                <div
-                  key={inq.id}
-                  style={{
-                    padding: "14px 16px",
-                    borderRadius: "var(--vm-radius-md)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    border: "1px solid var(--vm-border-subtle)",
-                    display: "grid",
-                    gap: "8px",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 700 }}>
-                      {inq.listing_title} · De: {inq.sender_name} ({inq.sender_email})
-                    </div>
-                    <div style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
-                      {inq.message}
-                    </div>
-                  </div>
-                  {inq.reply_message ? (
-                    <div style={{ fontSize: "0.84rem", color: "var(--vm-brand-accent)" }}>
-                      Respondida: {inq.reply_message}
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                      <input
-                        className="vm-input"
-                        aria-label={`Responder a ${inq.sender_name}`}
-                        placeholder="Escribe tu respuesta..."
-                        value={replyDrafts[inq.id] ?? ""}
-                        onChange={(e) =>
-                          setReplyDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                        }
-                        style={{ flex: 1, minWidth: "220px" }}
-                      />
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-primary"
-                        onClick={() => void handleReplyInquiry(inq.id)}
-                      >
-                        Enviar respuesta
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </section>
-          )}
         </div>
       )}
 

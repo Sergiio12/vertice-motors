@@ -165,7 +165,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
         aria-busy={loading}
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
           gap: "12px",
           marginTop: "18px",
           paddingTop: "14px",

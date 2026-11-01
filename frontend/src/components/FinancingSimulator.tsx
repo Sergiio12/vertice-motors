@@ -140,7 +140,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
         aria-busy={loading}
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
           gap: "12px",
           marginTop: "16px",
           paddingTop: "14px",

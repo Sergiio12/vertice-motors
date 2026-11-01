@@ -383,6 +383,17 @@ export const AdminWorkspacePage: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [user, anyAdminAccess, mfaLocked]);
 
+  useEffect(() => {
+    if (!inspectedListing) {
+      document.body.style.overflow = "";
+      return;
+    }
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [inspectedListing]);
+
   const handleLockConsole = useCallback(async () => {
     setFeedback(null);
     try {
@@ -992,7 +1003,7 @@ export const AdminWorkspacePage: React.FC = () => {
             if (e.target === e.currentTarget) setInspectedListing(null);
           }}
         >
-          <aside
+          <div
             role="dialog"
             aria-modal="true"
             aria-label="Inspección de anuncio"
@@ -1102,6 +1113,31 @@ export const AdminWorkspacePage: React.FC = () => {
               </div>
             )}
 
+            {inspectedListing.status === "pending_moderation" && (
+              <div>
+                <label
+                  htmlFor="vm-drawer-review-note"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Nota para el vendedor (opcional al aprobar, recomendada al solicitar corrección)
+                </label>
+                <input
+                  id="vm-drawer-review-note"
+                  type="text"
+                  aria-label={`Nota de revisión en cajón para ${inspectedListing.title}`}
+                  placeholder="Ej. Añadir fotografías nítidas del interior..."
+                  className="vm-input"
+                  value={rejectNotes[inspectedListing.public_id] ?? ""}
+                  onChange={(e) =>
+                    setRejectNotes({
+                      ...rejectNotes,
+                      [inspectedListing.public_id]: e.target.value,
+                    })
+                  }
+                />
+              </div>
+            )}
+
             <div
               style={{
                 marginTop: "auto",
@@ -1126,11 +1162,26 @@ export const AdminWorkspacePage: React.FC = () => {
                 >
                   {inspectedListing.is_featured ? "Quitar destacado" : "Destacar en portada"}
                 </button>
+                {inspectedListing.status === "published" && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost vm-btn-sm"
+                    onClick={async () => {
+                      await handleModAction(inspectedListing.public_id, "draft");
+                      setInspectedListing(null);
+                    }}
+                  >
+                    Pasar a borrador
+                  </button>
+                )}
                 {inspectedListing.status !== "published" && (
                   <button
                     type="button"
                     className="vm-btn vm-btn-primary vm-btn-sm"
-                    onClick={() => void handleModAction(inspectedListing.public_id, "approve")}
+                    onClick={async () => {
+                      await handleModAction(inspectedListing.public_id, "approve");
+                      setInspectedListing(null);
+                    }}
                   >
                     Aprobar y publicar
                   </button>
@@ -1139,14 +1190,17 @@ export const AdminWorkspacePage: React.FC = () => {
                   <button
                     type="button"
                     className="vm-btn vm-btn-secondary vm-btn-sm"
-                    onClick={() => void handleModAction(inspectedListing.public_id, "reject")}
+                    onClick={async () => {
+                      await handleModAction(inspectedListing.public_id, "reject");
+                      setInspectedListing(null);
+                    }}
                   >
                     Solicitar corrección
                   </button>
                 )}
               </div>
             </div>
-          </aside>
+          </div>
         </div>
       )}
 

@@ -300,7 +300,7 @@ export const HomePage: React.FC = () => {
                     value={brand}
                     onChange={(e) => setBrand(e.target.value)}
                   >
-                    <option value="">Todas las marcas</option>
+                    <option value="">Todas</option>
                     {availableHomeBrands.map((b) => (
                       <option key={b.slug} value={b.slug}>
                         {b.name}

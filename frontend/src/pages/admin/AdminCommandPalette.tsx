@@ -29,17 +29,24 @@ export const AdminCommandPalette: React.FC<AdminCommandPaletteProps> = ({
 
   useEffect(() => {
     if (open) {
+      document.body.style.overflow = "hidden";
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       setQuery("");
       setSelectedIndex(0);
       window.setTimeout(() => {
         inputRef.current?.focus();
       }, 0);
-    } else if (previousFocusRef.current) {
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      prev.focus?.();
+    } else {
+      document.body.style.overflow = "";
+      if (previousFocusRef.current) {
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
+        prev.focus?.();
+      }
     }
+    return () => {
+      document.body.style.overflow = "";
+    };
   }, [open]);
 
   const filtered = useMemo(() => {

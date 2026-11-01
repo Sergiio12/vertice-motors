@@ -36,6 +36,11 @@ urlpatterns = [
     path("admin/security/lock-session/", views.AdminLockSessionView.as_view(), name="admin-security-lock-session"),
     path("admin/security/posture/", views.AdminSecurityPostureView.as_view(), name="admin-security-posture"),
     path(
+        "admin/security/sessions/<str:session_token>/revoke/",
+        views.AdminRevokePrivilegeSessionView.as_view(),
+        name="admin-security-revoke-privilege-session",
+    ),
+    path(
         "admin/security/emergency-revoke-sessions/",
         views.AdminEmergencyRevokeSessionsView.as_view(),
         name="admin-security-emergency-revoke-sessions",

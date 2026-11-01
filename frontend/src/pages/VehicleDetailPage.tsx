@@ -150,6 +150,20 @@ export const VehicleDetailPage: React.FC = () => {
   const [editDesc, setEditDesc] = useState("");
   const [adminFeedback, setAdminFeedback] = useState<string>("");
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const calcRailRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (calcTab === "none") return;
+    const rail = calcRailRef.current;
+    if (!rail || typeof rail.scrollTo !== "function") return;
+    const activeBtn = rail.querySelector('[aria-expanded="true"]') as HTMLElement | null;
+    if (!activeBtn) return;
+    const targetLeft = Math.max(
+      0,
+      activeBtn.offsetLeft - rail.clientWidth / 2 + activeBtn.offsetWidth / 2
+    );
+    rail.scrollTo({ left: targetLeft, behavior: "smooth" });
+  }, [calcTab]);
 
   const isAdmin = Boolean(user && user.role_slug === "admin");
 
@@ -903,7 +917,7 @@ export const VehicleDetailPage: React.FC = () => {
           </section>
 
           {/* Herramientas opcionales bajo demanda según configuración de módulos */}
-          <div className="vm-pill-rail" style={{ paddingBottom: "4px" }}>
+          <div ref={calcRailRef} className="vm-pill-rail" style={{ paddingBottom: "4px" }}>
             {isFeatureEnabled("financing_simulator") && (
               <button
                 type="button"

@@ -14,6 +14,17 @@ interface AdminSessionRow {
   is_current: boolean;
 }
 
+interface PeerAdminSessionRow {
+  session_token: string;
+  operator_name: string;
+  operator_email: string;
+  user_agent: string;
+  mfa_verified: boolean;
+  last_seen_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
 interface SecurityAlertRow {
   id: number;
   summary: string;
@@ -45,6 +56,8 @@ interface SecurityPosturePayload {
     statusLabel: string;
   };
   activeAdminSessions: AdminSessionRow[];
+  activePeerAdminSessions?: PeerAdminSessionRow[];
+  securityRecommendationsEs?: string[];
   recentAlerts: SecurityAlertRow[];
 }
 
@@ -110,6 +123,7 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
   const [busyAction, setBusyAction] = useState(false);
   const [confirmEmergencyRevoke, setConfirmEmergencyRevoke] = useState(false);
   const [confirmReadOnlyToggle, setConfirmReadOnlyToggle] = useState(false);
+  const [confirmPeerSessionToken, setConfirmPeerSessionToken] = useState<string | null>(null);
   const [emergencyScope, setEmergencyScope] = useState<"everyone_except_current" | "other_admins" | "all_users">(
     "everyone_except_current"
   );
@@ -302,6 +316,40 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
     }
   };
 
+  const handleRevokePeerAdminSession = async (sessionToken: string, operatorName: string) => {
+    setStatusMessage(null);
+    setBusyAction(true);
+    try {
+      await apiRequest(`/api/v1/admin/security/sessions/${encodeURIComponent(sessionToken)}/revoke/`, {
+        method: "POST",
+        body: {},
+      });
+      setConfirmPeerSessionToken(null);
+      await loadPosture();
+      setStatusMessage({
+        ok: true,
+        text: `Puesto administrativo de ${operatorName} desconectado inmediatamente.`,
+      });
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setConfirmPeerSessionToken(null);
+        onRequestReauth(() => {
+          void handleRevokePeerAdminSession(sessionToken, operatorName);
+        });
+        return;
+      }
+      setStatusMessage({
+        ok: false,
+        text:
+          err instanceof ApiRequestError
+            ? err.message
+            : "No se pudo desconectar el puesto administrativo.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   if (loading) {
     return <div className="vm-panel">Comprobando blindaje activo y sesiones administrativas...</div>;
   }
@@ -372,6 +420,31 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
             }}
           />
         </div>
+
+        {Array.isArray(posture.securityRecommendationsEs) &&
+          posture.securityRecommendationsEs.length > 0 && (
+            <div style={{ display: "grid", gap: "4px", marginTop: "2px" }}>
+              {posture.securityRecommendationsEs.map((rec) => (
+                <div
+                  key={rec}
+                  style={{
+                    fontSize: "0.82rem",
+                    color: "var(--vm-text-secondary)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                  }}
+                >
+                  <CheckCircle2
+                    size={14}
+                    aria-hidden="true"
+                    style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }}
+                  />
+                  <span>{rec}</span>
+                </div>
+              ))}
+            </div>
+          )}
       </section>
 
       <div className="vm-admin-kpi-grid">
@@ -590,6 +663,100 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
               </div>
             ))}
           </div>
+
+          {Array.isArray(posture.activePeerAdminSessions) &&
+            posture.activePeerAdminSessions.length > 0 && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  paddingTop: "12px",
+                  borderTop: "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "8px",
+                }}
+              >
+                <strong style={{ fontSize: "0.9rem" }}>
+                  Puestos administrativos conectados en la tienda ({posture.activePeerAdminSessions.length})
+                </strong>
+                <div style={{ display: "grid", gap: "8px" }}>
+                  {posture.activePeerAdminSessions.map((peer) => (
+                    <div
+                      key={peer.session_token}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-md)",
+                        background: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "8px",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                          <strong style={{ fontSize: "0.88rem" }}>{peer.operator_name}</strong>
+                          <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                            {peer.operator_email}
+                          </span>
+                          {peer.is_current && <span className="vm-badge vm-badge-accent">Este puesto</span>}
+                        </div>
+                        <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                          {describeDeviceFriendly(peer.user_agent)} · Última actividad:{" "}
+                          {formatDateTimeEs(peer.last_seen_at)}
+                        </div>
+                      </div>
+
+                      {!peer.is_current && hasPerm("security.manage_critical") && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                          {confirmPeerSessionToken !== peer.session_token ? (
+                            <button
+                              type="button"
+                              disabled={busyAction}
+                              aria-label={`Revocar puesto de ${peer.operator_name}`}
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{ color: "var(--vm-status-danger)" }}
+                              onClick={() => setConfirmPeerSessionToken(peer.session_token)}
+                            >
+                              Revocar puesto
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyAction}
+                                className="vm-btn vm-btn-secondary vm-btn-sm"
+                                style={{
+                                  borderColor: "var(--vm-status-danger)",
+                                  color: "var(--vm-status-danger)",
+                                }}
+                                onClick={() =>
+                                  void handleRevokePeerAdminSession(
+                                    peer.session_token,
+                                    peer.operator_name
+                                  )
+                                }
+                              >
+                                Confirmar desconexión
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyAction}
+                                className="vm-btn vm-btn-ghost vm-btn-sm"
+                                onClick={() => setConfirmPeerSessionToken(null)}
+                              >
+                                Cancelar
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
           <div
             style={{
