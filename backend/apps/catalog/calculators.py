@@ -2213,6 +2213,197 @@ def compute_consumption_label_es(listing: VehicleListing) -> str:
     return f"{str(liters).replace('.', ',')} l/100 km"
 
 
+HIGH_RETENTION_BRAND_SLUGS = {
+    "porsche": 0.032,
+    "ferrari": 0.038,
+    "lamborghini": 0.035,
+    "aston-martin": 0.025,
+    "ducati": 0.026,
+    "bmw": 0.016,
+    "mercedes-benz": 0.016,
+    "audi": 0.014,
+    "lexus": 0.022,
+    "toyota": 0.022,
+    "honda": 0.020,
+}
+
+
+def calculate_residual_value_projection(
+    listing: VehicleListing,
+    *,
+    annual_km: int = 15000,
+    horizon_years: int = 5,
+) -> dict[str, Any]:
+    """
+    Proyección 100 % Backend de valor residual, curva anual de depreciación
+    y coste neto mensual de depreciación a 1, 3 y 5 años.
+    """
+    from django.utils import timezone
+
+    safe_km = max(3000, min(60000, int(annual_km or 15000)))
+    safe_horizon = max(1, min(8, int(horizon_years or 5)))
+    current_price = max(500, int(listing.price_eur or 0))
+    current_year = timezone.now().year
+    vehicle_age = max(0, current_year - int(listing.year or current_year))
+
+    cat_slug = getattr(listing.category, "slug", "coches")
+    brand_slug = getattr(listing.brand, "slug", "").lower()
+    fuel_norm = _norm_token(listing.fuel_type)
+
+    # Base annual depreciation rate (shallower for older vehicles already past initial drop)
+    if vehicle_age <= 1:
+        base_rate = 0.115 if cat_slug != "motos" else 0.098
+    elif vehicle_age <= 4:
+        base_rate = 0.088 if cat_slug != "motos" else 0.076
+    else:
+        base_rate = 0.068 if cat_slug != "motos" else 0.058
+
+    brand_bonus = HIGH_RETENTION_BRAND_SLUGS.get(brand_slug, 0.0)
+    fuel_adj = -0.008 if "hibrid" in fuel_norm else (0.006 if "diesel" in fuel_norm else 0.0)
+    km_adj = ((safe_km - 12000) / 100000.0) * 0.14  # +0.0322/yr at 35k km vs -0.0028/yr at 10k km
+
+    max_year = max(5, safe_horizon)
+    values_by_year: dict[int, int] = {}
+    running_val = float(current_price)
+    floor_val = max(400, int(round(current_price * 0.24)))
+
+    for yr in range(1, max_year + 1):
+        # Age progression softens annual percentage decay slightly each subsequent year
+        step_rate = max(0.032, min(0.22, base_rate - brand_bonus + fuel_adj + km_adj - (yr - 1) * 0.005))
+        next_val = int(round(running_val * (1.0 - step_rate), -1))
+        prev_int = int(round(running_val))
+        if next_val >= prev_int:
+            next_val = max(floor_val, prev_int - 100)
+        next_val = max(floor_val, next_val)
+        values_by_year[yr] = next_val
+        running_val = float(next_val)
+
+    yearly_curve: list[dict[str, int]] = []
+    start_km = max(0, int(listing.mileage_km or 0))
+    for yr in range(1, safe_horizon + 1):
+        est_val = values_by_year[yr]
+        yearly_curve.append(
+            {
+                "year_offset": yr,
+                "projected_mileage_km": start_km + safe_km * yr,
+                "estimated_value_eur": est_val,
+                "cumulative_depreciation_eur": max(0, current_price - est_val),
+            }
+        )
+
+    val_1y = values_by_year[1]
+    val_3y = values_by_year[3]
+    val_5y = values_by_year[5]
+    horizon_val = values_by_year[safe_horizon]
+
+    ret_3y_pct = round((val_3y / current_price) * 100.0, 1)
+    ret_5y_pct = round((val_5y / current_price) * 100.0, 1)
+    monthly_dep_eur = max(1, int(round((current_price - horizon_val) / float(safe_horizon * 12))))
+
+    if ret_5y_pct >= 62.0:
+        tier = "high"
+        tier_label = "Alta retención de valor"
+    elif ret_5y_pct >= 50.0:
+        tier = "solid"
+        tier_label = "Retención sólida en mercado"
+    else:
+        tier = "standard"
+        tier_label = "Depreciación estándar del segmento"
+
+    ret_5_fmt = str(ret_5y_pct).replace(".", ",")
+    val_5_fmt = f"{val_5y:,} €".replace(",", ".")
+    summary_es = (
+        f"Recorriendo {safe_km:,} km/año, se estima que este {listing.brand.name} {listing.model_name} "
+        f"conserve alrededor del {ret_5_fmt} % de su valor tras 5 años ({val_5_fmt} estimados)."
+    ).replace(",", ".", 1)
+
+    return {
+        "current_price_eur": current_price,
+        "horizon_years": safe_horizon,
+        "annual_km": safe_km,
+        "value_1y_eur": val_1y,
+        "value_3y_eur": val_3y,
+        "value_5y_eur": val_5y,
+        "retention_3y_pct": ret_3y_pct,
+        "retention_5y_pct": ret_5y_pct,
+        "monthly_net_depreciation_eur": monthly_dep_eur,
+        "retention_tier": tier,
+        "retention_tier_label_es": tier_label,
+        "yearly_curve": yearly_curve,
+        "plain_summary_es": summary_es,
+    }
+
+
+def _ics_escape(raw_value: Any, max_len: int = 240) -> str:
+    """Sanea texto para RFC 5545 eliminando saltos CR/LF e inyección de cabeceras iCalendar."""
+    cleaned = str(raw_value or "").replace("\r\n", " - ").replace("\r", " - ").replace("\n", " - ").strip()
+    cleaned = cleaned[:max_len]
+    return (
+        cleaned.replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+    )
+
+
+def build_appointment_ics_payload(appt: Any) -> dict[str, str]:
+    """Genera un archivo RFC 5545 .ics seguro y listo para importar en calendario móvil o de escritorio."""
+    from datetime import datetime, timedelta, timezone as dt_tz
+    from django.utils import timezone
+
+    start_utc = appt.scheduled_for.astimezone(dt_tz.utc)
+    end_utc = start_utc + timedelta(minutes=60)
+    stamp_utc = timezone.now().astimezone(dt_tz.utc)
+
+    kind_map = {
+        "visita_presencial": "Visita presencial",
+        "prueba_dinamica": "Prueba dinámica",
+        "videollamada": "Videollamada en directo",
+    }
+    kind_label = kind_map.get(appt.appointment_kind, "Cita concertada")
+    listing = appt.listing
+    summary = _ics_escape(f"VÉRTICE Motors · {kind_label} — {listing.title}", 160)
+    location_str = _ics_escape(
+        "Videollamada concertada" if appt.appointment_kind == "videollamada" else f"{listing.city}, {listing.province}".strip(", "),
+        120,
+    )
+    desc_parts = [
+        f"Modalidad: {kind_label}",
+        f"Vehículo: {listing.title} ({listing.year})",
+    ]
+    if getattr(appt, "seller_response", ""):
+        desc_parts.append(f"Confirmación: {appt.seller_response}")
+    if getattr(appt, "notes", ""):
+        desc_parts.append(f"Notas: {appt.notes}")
+    description = _ics_escape(" | ".join(desc_parts), 360)
+
+    fmt = "%Y%m%dT%H%M%SZ"
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//VERTICE Motors//Citas//ES",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        "BEGIN:VEVENT",
+        f"UID:appt-{appt.public_id}@vertice-motors.es",
+        f"DTSTAMP:{stamp_utc.strftime(fmt)}",
+        f"DTSTART:{start_utc.strftime(fmt)}",
+        f"DTEND:{end_utc.strftime(fmt)}",
+        f"SUMMARY:{summary}",
+        f"LOCATION:{location_str}",
+        f"DESCRIPTION:{description}",
+        "STATUS:CONFIRMED" if appt.status == "confirmed" else "STATUS:TENTATIVE",
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+    ]
+    safe_slug = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in str(listing.slug or "vehiculo"))[:36].strip("-")
+    return {
+        "filename": f"cita-vertice-{safe_slug or 'vehiculo'}.ics",
+        "ics_content": "\r\n".join(lines),
+    }
+
+
+
 
 
 

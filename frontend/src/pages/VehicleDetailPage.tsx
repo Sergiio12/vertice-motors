@@ -152,6 +152,12 @@ export const VehicleDetailPage: React.FC = () => {
   const [editDesc, setEditDesc] = useState("");
   const [adminFeedback, setAdminFeedback] = useState<string>("");
   const [linkCopied, setLinkCopied] = useState(false);
+  interface SafeDossierData {
+    quote?: { transfer?: { region?: string; total_acquisition_eur?: number } };
+    buyer_checklist?: { step: number; title: string; detail: string }[];
+  }
+  const [dossierData, setDossierData] = useState<SafeDossierData | null>(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const calcRailRef = useRef<HTMLDivElement | null>(null);
 
@@ -1131,53 +1137,74 @@ export const VehicleDetailPage: React.FC = () => {
           )}
 
           {calcTab === "summary" && (
-            <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
+            <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px", minWidth: 0 }}>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: "1.12rem" }}>Resumen claro del vehículo</h2>
                   <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
-                    Ficha en texto llano lista para copiar o descargar y consultarla con calma.
+                    Ficha en texto llano y hoja de compra segura paso a paso para revisarla o imprimirla con calma.
                   </p>
                 </div>
-                {summarySheet && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                    <button
-                      type="button"
-                      className="vm-btn vm-btn-secondary"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard?.writeText(summarySheet.plain_text_summary_es);
-                        } catch {
-                          // fallback silencioso en entornos sin portapapeles
-                        }
-                        setSummaryCopied(true);
-                      }}
-                    >
-                      <Copy size={14} aria-hidden="true" />
-                      <span>{summaryCopied ? "Resumen copiado" : "Copiar resumen"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="vm-btn vm-btn-primary"
-                      onClick={() => {
-                        const blob = new Blob([summarySheet.plain_text_summary_es], {
-                          type: "text/plain;charset=utf-8",
-                        });
-                        const href = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = href;
-                        a.download = summarySheet.filename || `resumen-${vehicle.slug}.txt`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(href);
-                      }}
-                    >
-                      <Download size={14} aria-hidden="true" />
-                      <span>Descargar (.txt)</span>
-                    </button>
-                  </div>
-                )}
+                <div className="vm-no-print" style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {summarySheet && (
+                    <>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary"
+                        onClick={async () => {
+                          const txt =
+                            summarySheet.plain_text_summary_es ||
+                            (summarySheet as { plain_text_es?: string }).plain_text_es ||
+                            "";
+                          try {
+                            await navigator.clipboard?.writeText(txt);
+                          } catch {
+                            // fallback silencioso en entornos sin portapapeles
+                          }
+                          setSummaryCopied(true);
+                        }}
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                        <span>{summaryCopied ? "Resumen copiado" : "Copiar resumen"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary"
+                        onClick={() => {
+                          const txt =
+                            summarySheet.plain_text_summary_es ||
+                            (summarySheet as { plain_text_es?: string }).plain_text_es ||
+                            "";
+                          const blob = new Blob([txt], {
+                            type: "text/plain;charset=utf-8",
+                          });
+                          const href = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = href;
+                          a.download = summarySheet.filename || `resumen-${vehicle.slug}.txt`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(href);
+                        }}
+                      >
+                        <Download size={14} aria-hidden="true" />
+                        <span>Descargar (.txt)</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost"
+                    onClick={() => {
+                      if (typeof window !== "undefined" && typeof window.print === "function") {
+                        window.print();
+                      }
+                    }}
+                  >
+                    <span>Imprimir ficha</span>
+                  </button>
+                </div>
               </div>
               {summaryLoading ? (
                 <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
@@ -1188,6 +1215,9 @@ export const VehicleDetailPage: React.FC = () => {
                   style={{
                     margin: 0,
                     padding: "14px",
+                    maxWidth: "100%",
+                    minWidth: 0,
+                    overflowX: "auto",
                     borderRadius: "var(--vm-radius-md)",
                     backgroundColor: "var(--vm-bg-elevated)",
                     border: "1px solid var(--vm-border-subtle)",
@@ -1195,16 +1225,99 @@ export const VehicleDetailPage: React.FC = () => {
                     fontFamily: "var(--vm-font-mono)",
                     fontSize: "0.8rem",
                     whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                    wordBreak: "break-word",
                     lineHeight: 1.55,
                   }}
                 >
-                  {summarySheet.plain_text_summary_es}
+                  {summarySheet.plain_text_summary_es ||
+                    (summarySheet as { plain_text_es?: string }).plain_text_es ||
+                    ""}
                 </pre>
               ) : (
                 <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
                   No se pudo generar el resumen en este momento.
                 </p>
               )}
+
+              <div style={{ paddingTop: "8px", borderTop: "1px solid var(--vm-border-subtle)", display: "grid", gap: "12px" }}>
+                <div className="vm-no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                  <span style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                    Guía legal oficial de compra segura y cambio de titularidad en España:
+                  </span>
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    disabled={dossierLoading}
+                    onClick={async () => {
+                      if (dossierData) {
+                        setDossierData(null);
+                        return;
+                      }
+                      setDossierLoading(true);
+                      try {
+                        const res = await apiRequest<SafeDossierData>(
+                          `/api/v1/catalog/listings/${vehicle.slug}/dossier/`,
+                          {
+                            method: "POST",
+                            body: {
+                              region: vehicle.province || "Madrid",
+                              sale_mode:
+                                vehicle.seller?.seller_type === "professional" ? "professional" : "private",
+                              down_payment_pct: 20,
+                              months: 60,
+                            },
+                          }
+                        );
+                        if (res && Array.isArray(res.buyer_checklist)) {
+                          setDossierData(res);
+                        }
+                      } catch {
+                        setDossierData(null);
+                      } finally {
+                        setDossierLoading(false);
+                      }
+                    }}
+                  >
+                    {dossierData
+                      ? "Ocultar hoja de compra segura"
+                      : "Ver hoja de compra segura paso a paso"}
+                  </button>
+                </div>
+
+                {dossierData && Array.isArray(dossierData.buyer_checklist) && (
+                  <div
+                    style={{
+                      padding: "14px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-emerald)",
+                      display: "grid",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <strong style={{ fontSize: "0.94rem" }}>
+                        Pasos verificados para cerrar la operación con total seguridad
+                      </strong>
+                      {typeof dossierData.quote?.transfer?.total_acquisition_eur === "number" && (
+                        <span className="vm-mono" style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                          Total llave en mano ({dossierData.quote.transfer.region || "España"}):{" "}
+                          {formatPrice(dossierData.quote.transfer.total_acquisition_eur)}
+                        </span>
+                      )}
+                    </div>
+                    <ol style={{ margin: 0, paddingLeft: "20px", display: "grid", gap: "8px" }}>
+                      {dossierData.buyer_checklist.map((item) => (
+                        <li key={item.step} style={{ fontSize: "0.86rem", color: "var(--vm-text-primary)" }}>
+                          <strong>{item.title}:</strong>{" "}
+                          <span style={{ color: "var(--vm-text-secondary)" }}>{item.detail}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+              </div>
             </section>
           )}
 

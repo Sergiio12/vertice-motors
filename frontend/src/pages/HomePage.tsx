@@ -1,11 +1,36 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Calculator, Search } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { VehicleCard } from "../components/VehicleCard";
 import type { FaqItem, PaginatedResponse, VehicleListing } from "../types/domain";
+
+interface CuratedBrandHighlight {
+  slug: string;
+  name: string;
+  country_origin?: string;
+  published_count: number;
+  min_price_eur: number;
+}
+
+interface HomeCuratedPayload {
+  summary?: {
+    published_total?: number;
+    dgt_eco_zero_count?: number;
+    min_monthly_from_eur?: number;
+    brands_active_count?: number;
+  };
+  featured_vehicles?: VehicleListing[];
+  latest_arrivals?: VehicleListing[];
+  exclusive_opportunities?: VehicleListing[];
+  most_searched_brands?: CuratedBrandHighlight[];
+  sports_vehicles?: VehicleListing[];
+  hybrid_electric_vehicles?: VehicleListing[];
+}
+
+type CuratedTabKey = "featured" | "arrivals" | "opportunities" | "sports" | "electrified";
 
 function resolveSectionText(configuredValue: string | undefined, fallback: string): string {
   if (configuredValue !== undefined) {
@@ -15,11 +40,13 @@ function resolveSectionText(configuredValue: string | undefined, fallback: strin
 }
 
 export const HomePage: React.FC = () => {
-  const { config, metadata, isFeatureEnabled, uiLabel } = usePlatform();
+  const { config, metadata, formatPrice, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const [vehicles, setVehicles] = useState<VehicleListing[]>([]);
+  const [curated, setCurated] = useState<HomeCuratedPayload | null>(null);
+  const [curatedTab, setCuratedTab] = useState<CuratedTabKey>("featured");
   const [recentVehicles, setRecentVehicles] = useState<VehicleListing[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -40,6 +67,22 @@ export const HomePage: React.FC = () => {
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
+
+  // Tasador interactivo instantáneo 100 % Backend en portada
+  const [valCategory, setValCategory] = useState<"coches" | "motos">("coches");
+  const [valBrand, setValBrand] = useState<string>("porsche");
+  const [valModel, setValModel] = useState<string>("");
+  const [valYear, setValYear] = useState<string>("2023");
+  const [valKm, setValKm] = useState<string>("24000");
+  const [valCv, setValCv] = useState<string>("300");
+  const [valLoading, setValLoading] = useState<boolean>(false);
+  const [valResult, setValResult] = useState<{
+    min_recommended_eur: number;
+    ideal_recommended_eur: number;
+    max_recommended_eur: number;
+    suggested_title?: string;
+    explanation_es: string;
+  } | null>(null);
 
   const home = config.sections.homepage;
   const vis = config.sections.visual_identity;
@@ -63,15 +106,28 @@ export const HomePage: React.FC = () => {
         const listingsPromise = showFeatured
           ? apiRequest<PaginatedResponse<VehicleListing>>("/api/v1/catalog/listings/?page_size=6")
           : Promise.resolve(null);
+        const curatedPromise = showFeatured
+          ? apiRequest<HomeCuratedPayload>("/api/v1/catalog/home-curated/").catch(() => null)
+          : Promise.resolve(null);
         const faqsPromise = showFaq
           ? apiRequest<{ results: FaqItem[] }>("/api/v1/cms/faqs/").catch(() => ({ results: [] }))
           : Promise.resolve({ results: [] });
 
-        const [listRes, faqRes] = await Promise.all([listingsPromise, faqsPromise]);
+        const [listRes, curatedRes, faqRes] = await Promise.all([
+          listingsPromise,
+          curatedPromise,
+          faqsPromise,
+        ]);
         if (!active) return;
         if (listRes && Array.isArray(listRes.results)) {
           setVehicles(listRes.results.slice(0, 6));
           setTotalPublished(typeof listRes.count === "number" ? listRes.count : listRes.results.length);
+        }
+        if (curatedRes && Array.isArray(curatedRes.featured_vehicles)) {
+          setCurated(curatedRes);
+          if (typeof curatedRes.summary?.published_total === "number" && curatedRes.summary.published_total > 0) {
+            setTotalPublished(curatedRes.summary.published_total);
+          }
         }
         setFaqs(faqRes.results || []);
       } catch {
@@ -99,6 +155,19 @@ export const HomePage: React.FC = () => {
       setVehicles((prev) =>
         prev.map((v) => (v.public_id === publicId ? { ...v, is_favorited: resp.favorited } : v))
       );
+      setCurated((prev) => {
+        if (!prev) return prev;
+        const syncList = (arr?: VehicleListing[]) =>
+          arr?.map((v) => (v.public_id === publicId ? { ...v, is_favorited: resp.favorited } : v));
+        return {
+          ...prev,
+          featured_vehicles: syncList(prev.featured_vehicles),
+          latest_arrivals: syncList(prev.latest_arrivals),
+          exclusive_opportunities: syncList(prev.exclusive_opportunities),
+          sports_vehicles: syncList(prev.sports_vehicles),
+          hybrid_electric_vehicles: syncList(prev.hybrid_electric_vehicles),
+        };
+      });
       setRecentVehicles((prev) =>
         prev.map((v) => (v.public_id === publicId ? { ...v, is_favorited: resp.favorited } : v))
       );
@@ -355,6 +424,26 @@ export const HomePage: React.FC = () => {
     }
 
     if (sectionKey === "featured_vehicles" && showFeatured) {
+      const curatedCollections: { key: CuratedTabKey; label: string; items: VehicleListing[] }[] = curated
+        ? (
+            [
+              { key: "featured" as const, label: "Destacados", items: curated.featured_vehicles ?? [] },
+              { key: "arrivals" as const, label: "Recién llegados", items: curated.latest_arrivals ?? [] },
+              { key: "opportunities" as const, label: "Oportunidades", items: curated.exclusive_opportunities ?? [] },
+              { key: "sports" as const, label: "Deportivos", items: curated.sports_vehicles ?? [] },
+              {
+                key: "electrified" as const,
+                label: "Híbridos y eléctricos",
+                items: curated.hybrid_electric_vehicles ?? [],
+              },
+            ] as const
+          ).filter((col) => col.items.length > 0)
+        : [];
+
+      const activeCollection = curatedCollections.find((c) => c.key === curatedTab) ?? curatedCollections[0];
+      const displayedVehicles = activeCollection ? activeCollection.items.slice(0, 6) : vehicles;
+      const topBrands = curated?.most_searched_brands?.filter((b) => b.published_count > 0) ?? [];
+
       return (
         <section
           key="featured_vehicles"
@@ -368,7 +457,7 @@ export const HomePage: React.FC = () => {
               alignItems: "flex-end",
               justifyContent: "space-between",
               gap: "14px",
-              marginBottom: "24px",
+              marginBottom: curatedCollections.length > 1 || topBrands.length > 0 ? "16px" : "24px",
             }}
           >
             <div>
@@ -391,13 +480,37 @@ export const HomePage: React.FC = () => {
             )}
           </div>
 
+          {curatedCollections.length > 1 && (
+            <div
+              role="group"
+              aria-label="Colecciones editoriales del escaparate"
+              className="vm-pill-rail"
+              style={{ marginBottom: "18px" }}
+            >
+              {curatedCollections.map((col) => {
+                const isSelected = (activeCollection?.key ?? "featured") === col.key;
+                return (
+                  <button
+                    key={col.key}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setCuratedTab(col.key)}
+                    className={`vm-segment-pill${isSelected ? " is-active" : ""}`}
+                  >
+                    {col.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {loading ? (
             <div className="vm-catalog-grid">
               {[0, 1, 2].map((idx) => (
                 <div key={idx} className="vm-skeleton" style={{ height: "380px" }} />
               ))}
             </div>
-          ) : vehicles.length === 0 ? (
+          ) : displayedVehicles.length === 0 ? (
             <div className="vm-card" style={{ padding: "28px", textAlign: "center" }}>
               <p style={{ margin: "0 auto", color: "var(--vm-text-secondary)" }}>
                 No hay vehículos publicados en este momento.
@@ -405,13 +518,36 @@ export const HomePage: React.FC = () => {
             </div>
           ) : (
             <div className="vm-catalog-grid">
-              {vehicles.map((vehicle) => (
+              {displayedVehicles.map((vehicle) => (
                 <VehicleCard
                   key={vehicle.public_id}
                   vehicle={vehicle}
                   onToggleFavorite={handleToggleFavorite}
                 />
               ))}
+            </div>
+          )}
+
+          {topBrands.length > 0 && (
+            <div style={{ marginTop: "22px", display: "grid", gap: "8px" }}>
+              <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)" }}>
+                Marcas activas en inventario:
+              </span>
+              <div className="vm-pill-rail" aria-label="Marcas más buscadas">
+                {topBrands.map((b) => (
+                  <Link
+                    key={b.slug}
+                    to={`/catalogo?brand=${encodeURIComponent(b.slug)}`}
+                    className="vm-segment-pill"
+                    style={{ textDecoration: "none", fontSize: "0.78rem" }}
+                  >
+                    <span>{b.name}</span>
+                    <span className="vm-mono" style={{ color: "var(--vm-text-secondary)", marginLeft: "6px" }}>
+                      ({b.published_count}) · desde {formatPrice(b.min_price_eur)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
             </div>
           )}
         </section>
@@ -566,9 +702,273 @@ export const HomePage: React.FC = () => {
     }
   };
 
+  const valuationBrands = metadata.brands.filter(
+    (b) => !b.category_slugs?.length || b.category_slugs.includes(valCategory)
+  );
+  const effectiveValBrand =
+    valuationBrands.some((b) => b.slug === valBrand)
+      ? valBrand
+      : valuationBrands[0]?.slug ?? "porsche";
+
+  const handleRunHomeValuation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setValLoading(true);
+    try {
+      const res = await apiRequest<NonNullable<typeof valResult>>(
+        "/api/v1/catalog/valuation-estimate/",
+        {
+          method: "POST",
+          body: {
+            category_slug: valCategory,
+            brand_slug: effectiveValBrand,
+            model_name: valModel.trim() || "Modelo",
+            year: Number(valYear) || 2023,
+            mileage_km: Number(valKm) || 24000,
+            power_cv: Number(valCv) || 250,
+            fuel_type: "gasolina",
+          },
+        }
+      );
+      if (res && typeof res.ideal_recommended_eur === "number") {
+        setValResult(res);
+      }
+    } catch {
+      setValResult(null);
+    } finally {
+      setValLoading(false);
+    }
+  };
+
+  const handlePrefillPublishFromValuation = () => {
+    const params = new URLSearchParams();
+    params.set("tab", "publish");
+    params.set("category", valCategory);
+    params.set("brand", effectiveValBrand);
+    if (valModel.trim()) params.set("model", valModel.trim());
+    params.set("year", valYear);
+    params.set("km", valKm);
+    params.set("cv", valCv);
+    if (valResult?.ideal_recommended_eur) {
+      params.set("price", String(valResult.ideal_recommended_eur));
+    }
+    if (valResult?.suggested_title) {
+      params.set("title", valResult.suggested_title);
+    }
+    const target = `/mi-cuenta?${params.toString()}`;
+    if (!user) {
+      navigate(`/acceso?next=${encodeURIComponent(target)}`);
+      return;
+    }
+    navigate(target);
+  };
+
   return (
     <div>
       {orderedKeys.map((key) => renderSection(key))}
+
+      {isFeatureEnabled("user_listing_publication") && (
+        <section
+          aria-label="Tasador orientativo para vender tu vehículo"
+          className="vm-container"
+          style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
+        >
+          <div
+            className="vm-card"
+            style={{
+              padding: "clamp(18px, 3vw, 28px)",
+              borderColor: "var(--vm-border-emerald)",
+              display: "grid",
+              gap: "16px",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "clamp(1.3rem, 2.4vw, 1.75rem)" }}>
+                  ¿Piensas vender tu coche o moto? Tásalo en 10 segundos
+                </h2>
+                <p style={{ margin: "6px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.92rem" }}>
+                  Obtén al instante la horquilla real calculada en servidor y pasa directamente a tu solicitud de publicación con los datos precargados.
+                </p>
+              </div>
+              <span className="vm-badge vm-badge-accent" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Calculator size={13} aria-hidden="true" />
+                <span>Cálculo en servidor</span>
+              </span>
+            </div>
+
+            <form
+              onSubmit={handleRunHomeValuation}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 155px), 1fr))",
+                gap: "12px",
+                alignItems: "end",
+              }}
+            >
+              <div>
+                <label htmlFor="vm-val-cat" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Tipo a tasar
+                </label>
+                <select
+                  id="vm-val-cat"
+                  className="vm-select"
+                  value={valCategory}
+                  onChange={(e) => {
+                    setValCategory(e.target.value as "coches" | "motos");
+                    setValResult(null);
+                  }}
+                >
+                  <option value="coches">Coche</option>
+                  <option value="motos">Moto</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="vm-val-brand" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Marca a tasar
+                </label>
+                <select
+                  id="vm-val-brand"
+                  className="vm-select"
+                  value={effectiveValBrand}
+                  onChange={(e) => {
+                    setValBrand(e.target.value);
+                    setValResult(null);
+                  }}
+                >
+                  {valuationBrands.length > 0 ? (
+                    valuationBrands.map((b) => (
+                      <option key={b.slug} value={b.slug}>
+                        {b.name}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="porsche">Porsche</option>
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="vm-val-model" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Modelo a tasar
+                </label>
+                <input
+                  id="vm-val-model"
+                  type="text"
+                  className="vm-input"
+                  placeholder="Ej. Macan S, M3, Panigale..."
+                  value={valModel}
+                  onChange={(e) => setValModel(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vm-val-year" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Año
+                </label>
+                <input
+                  id="vm-val-year"
+                  type="number"
+                  min={1985}
+                  max={2027}
+                  className="vm-input"
+                  value={valYear}
+                  onChange={(e) => setValYear(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vm-val-km" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Kilómetros
+                </label>
+                <input
+                  id="vm-val-km"
+                  type="number"
+                  min={0}
+                  step={1000}
+                  className="vm-input"
+                  value={valKm}
+                  onChange={(e) => setValKm(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vm-val-cv" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  Potencia (CV)
+                </label>
+                <input
+                  id="vm-val-cv"
+                  type="number"
+                  min={25}
+                  max={1800}
+                  className="vm-input"
+                  value={valCv}
+                  onChange={(e) => setValCv(e.target.value)}
+                />
+              </div>
+
+              <button type="submit" className="vm-btn vm-btn-primary" disabled={valLoading} style={{ width: "100%" }}>
+                {valLoading ? "Tasando..." : "Calcular tasación orientativa"}
+              </button>
+            </form>
+
+            {valResult && (
+              <div
+                role="status"
+                style={{
+                  padding: "16px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-emerald)",
+                  display: "grid",
+                  gap: "12px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Venta ágil</div>
+                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                      {formatPrice(valResult.min_recommended_eur)}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Precio recomendado</div>
+                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.2rem", color: "var(--vm-accent-ink)" }}>
+                      {formatPrice(valResult.ideal_recommended_eur)}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Techo de mercado</div>
+                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                      {formatPrice(valResult.max_recommended_eur)}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                  <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                    {valResult.explanation_es}
+                  </p>
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-primary"
+                    onClick={handlePrefillPublishFromValuation}
+                  >
+                    <span>Solicitar publicación con estos datos</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
       {recentVehicles.length > 0 && (
         <section
           aria-label="Vehículos vistos recientemente"

@@ -404,7 +404,7 @@ export const CatalogPage: React.FC = () => {
         role="group"
         aria-label="Segmento rápido"
         className="vm-pill-rail"
-        style={{ marginBottom: "16px" }}
+        style={{ marginBottom: "8px" }}
       >
         <button
           type="button"
@@ -428,6 +428,64 @@ export const CatalogPage: React.FC = () => {
             </button>
           );
         })}
+      </div>
+
+      {/* Atajos táctiles de compra rápida (DGT, cambio, cuota, kilometraje) */}
+      <div
+        role="group"
+        aria-label="Atajos inteligentes de compra"
+        className="vm-pill-rail"
+        style={{ marginBottom: "16px" }}
+      >
+        {[
+          {
+            id: "eco",
+            label: "Etiqueta ECO",
+            active: environmentalBadge === "ECO",
+            toggle: () => updateFilter("environmental_badge", environmentalBadge === "ECO" ? "" : "ECO"),
+          },
+          {
+            id: "zero",
+            label: "Etiqueta 0 Emisiones",
+            active: environmentalBadge === "0",
+            toggle: () => updateFilter("environmental_badge", environmentalBadge === "0" ? "" : "0"),
+          },
+          {
+            id: "auto",
+            label: "Automáticos",
+            active: transmission === "automatico",
+            toggle: () => updateFilter("transmission", transmission === "automatico" ? "" : "automatico"),
+          },
+          {
+            id: "monthly350",
+            label: "Cuota ≤ 350 €/mes",
+            active: maxMonthlyEur === "350",
+            toggle: () => updateFilter("max_monthly_eur", maxMonthlyEur === "350" ? "" : "350"),
+          },
+          {
+            id: "price35k",
+            label: "Hasta 35.000 €",
+            active: maxPrice === "35000",
+            toggle: () => updateFilter("max_price", maxPrice === "35000" ? "" : "35000"),
+          },
+          {
+            id: "km25k",
+            label: "Menos de 25.000 km",
+            active: maxMileage === "25000",
+            toggle: () => updateFilter("max_mileage", maxMileage === "25000" ? "" : "25000"),
+          },
+        ].map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            aria-pressed={preset.active}
+            onClick={preset.toggle}
+            className={`vm-segment-pill${preset.active ? " is-active" : ""}`}
+            style={{ fontSize: "0.78rem", padding: "6px 12px", minHeight: "36px" }}
+          >
+            {preset.label}
+          </button>
+        ))}
       </div>
 
       {filtersExpanded && (

@@ -2051,3 +2051,26 @@ html {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  .vm-sticky-chrome,
+  .vm-mobile-vehicle-cta-bar,
+  .vm-compare-dock,
+  .vm-minimal-footer,
+  .vm-no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111814 !important;
+  }
+
+  .vm-card,
+  .vm-panel {
+    box-shadow: none !important;
+    border-color: #cbd5cf !important;
+    break-inside: avoid;
+  }
+}
+

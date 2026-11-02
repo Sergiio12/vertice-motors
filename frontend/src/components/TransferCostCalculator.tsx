@@ -29,6 +29,27 @@ interface ZbeMobilityResult {
   estimated_annual_urban_saving_eur: number;
 }
 
+interface ResidualValueResult {
+  current_price_eur: number;
+  horizon_years: number;
+  annual_km: number;
+  value_1y_eur: number;
+  value_3y_eur: number;
+  value_5y_eur: number;
+  retention_3y_pct: number;
+  retention_5y_pct: number;
+  monthly_net_depreciation_eur: number;
+  retention_tier: string;
+  retention_tier_label_es: string;
+  yearly_curve: {
+    year_offset: number;
+    projected_mileage_km: number;
+    estimated_value_eur: number;
+    cumulative_depreciation_eur: number;
+  }[];
+  plain_summary_es: string;
+}
+
 const REGION_OPTIONS_FALLBACK = [
   "Madrid",
   "Andalucía",
@@ -68,6 +89,9 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   const [zbeCity, setZbeCity] = useState<string>(defaultCity || defaultRegion || "Madrid");
   const [zbeResult, setZbeResult] = useState<ZbeMobilityResult | null>(null);
   const [loadingZbe, setLoadingZbe] = useState<boolean>(false);
+
+  const [residualResult, setResidualResult] = useState<ResidualValueResult | null>(null);
+  const [loadingResidual, setLoadingResidual] = useState<boolean>(false);
 
   useEffect(() => {
     setSaleMode(sellerType === "professional" ? "professional" : "private");
@@ -270,6 +294,39 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
               ? "Ocultar movilidad ZBE"
               : "Comprobar acceso ZBE y aparcamiento urbano"}
           </button>
+
+          <button
+            type="button"
+            disabled={loadingResidual}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            onClick={async () => {
+              if (residualResult) {
+                setResidualResult(null);
+                return;
+              }
+              setLoadingResidual(true);
+              try {
+                const res = await apiRequest<ResidualValueResult>(
+                  `/api/v1/catalog/listings/${slug}/residual-value/`,
+                  {
+                    method: "POST",
+                    body: { annual_km: annualKm, horizon_years: 5 },
+                  }
+                );
+                if (res && typeof res.value_5y_eur === "number") {
+                  setResidualResult(res);
+                }
+              } catch {
+                setResidualResult(null);
+              } finally {
+                setLoadingResidual(false);
+              }
+            }}
+          >
+            {residualResult
+              ? "Ocultar valor futuro"
+              : "Proyección de valor futuro y depreciación"}
+          </button>
         </div>
 
         {ownershipCost && (
@@ -388,6 +445,100 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
                 <strong className="vm-mono">{formatPrice(zbeResult.estimated_annual_urban_saving_eur)}/año</strong>
               </div>
             )}
+          </div>
+        )}
+
+        {residualResult && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-emerald)",
+              display: "grid",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                <span className="vm-badge vm-badge-accent" style={{ fontWeight: 700 }}>
+                  {residualResult.retention_tier_label_es}
+                </span>
+                <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                  Depreciación neta estimada:{" "}
+                  <strong className="vm-mono" style={{ color: "var(--vm-text-primary)" }}>
+                    {formatPrice(residualResult.monthly_net_depreciation_eur)}/mes
+                  </strong>
+                </span>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <label htmlFor="res-km-sel" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                  Uso:
+                </label>
+                <select
+                  id="res-km-sel"
+                  className="vm-select"
+                  value={residualResult.annual_km}
+                  onChange={async (e) => {
+                    const nextKm = Number(e.target.value);
+                    setAnnualKm(nextKm);
+                    try {
+                      const res = await apiRequest<ResidualValueResult>(
+                        `/api/v1/catalog/listings/${slug}/residual-value/`,
+                        { method: "POST", body: { annual_km: nextKm, horizon_years: 5 } }
+                      );
+                      if (res && typeof res.value_5y_eur === "number") {
+                        setResidualResult(res);
+                      }
+                    } catch {
+                      // silencioso
+                    }
+                  }}
+                  style={{ minHeight: "34px", width: "auto" }}
+                >
+                  <option value={10000}>10.000 km/año</option>
+                  <option value={15000}>15.000 km/año</option>
+                  <option value={25000}>25.000 km/año</option>
+                  <option value={35000}>35.000 km/año</option>
+                </select>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))",
+                gap: "10px",
+              }}
+            >
+              <div style={{ padding: "10px", borderRadius: "var(--vm-radius-sm)", backgroundColor: "var(--vm-bg-surface)", border: "1px solid var(--vm-border-subtle)" }}>
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Valor estimado en 1 año</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem", marginTop: "2px" }}>
+                  {formatPrice(residualResult.value_1y_eur)}
+                </div>
+              </div>
+              <div style={{ padding: "10px", borderRadius: "var(--vm-radius-sm)", backgroundColor: "var(--vm-bg-surface)", border: "1px solid var(--vm-border-subtle)" }}>
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>
+                  En 3 años ({residualResult.retention_3y_pct}%)
+                </div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem", marginTop: "2px" }}>
+                  {formatPrice(residualResult.value_3y_eur)}
+                </div>
+              </div>
+              <div style={{ padding: "10px", borderRadius: "var(--vm-radius-sm)", backgroundColor: "var(--vm-bg-surface)", border: "1px solid var(--vm-border-subtle)" }}>
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>
+                  En 5 años ({residualResult.retention_5y_pct}%)
+                </div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem", color: "var(--vm-accent-ink)", marginTop: "2px" }}>
+                  {formatPrice(residualResult.value_5y_eur)}
+                </div>
+              </div>
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+              {residualResult.plain_summary_es}
+            </p>
           </div>
         )}
       </div>

@@ -45,6 +45,21 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
     summary_es: string;
   } | null>(null);
   const [loadingTradeIn, setLoadingTradeIn] = useState<boolean>(false);
+  const [economyOpen, setEconomyOpen] = useState<boolean>(false);
+  const [monthlyNetIncomeEur, setMonthlyNetIncomeEur] = useState<string>("3200");
+  const [economyAnnualKm, setEconomyAnnualKm] = useState<number>(15000);
+  const [economyLoading, setEconomyLoading] = useState<boolean>(false);
+  const [economyCheck, setEconomyCheck] = useState<{
+    tier: "comfortable" | "reasonable" | "demanding" | string;
+    label_es: string;
+    monthly_installment_eur: number;
+    monthly_running_cost_eur: number;
+    total_monthly_impact_eur: number;
+    income_effort_pct: number;
+    transfer_taxes_eur: number;
+    recommended_down_payment_eur: number;
+    plain_verdict_es: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -260,7 +275,136 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
               ? "Ocultar entrega de vehículo actual"
               : "Entregar mi vehículo actual como parte de pago"}
           </button>
+
+          <button
+            type="button"
+            aria-expanded={economyOpen}
+            onClick={() => setEconomyOpen((v) => !v)}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+          >
+            {economyOpen
+              ? "Ocultar encaje en mis ingresos"
+              : "Comprobar encaje en mis ingresos"}
+          </button>
         </div>
+
+        {economyOpen && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "10px",
+            }}
+          >
+            <strong style={{ fontSize: "0.92rem" }}>
+              Encaje prudente en tu economía mensual (cuota + mantenimiento real)
+            </strong>
+            <div className="vm-mobile-pair-grid">
+              <div>
+                <label
+                  htmlFor="fin-net-income"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Ingresos netos mensuales (€)
+                </label>
+                <input
+                  id="fin-net-income"
+                  type="number"
+                  min={600}
+                  step={100}
+                  className="vm-input"
+                  value={monthlyNetIncomeEur}
+                  onChange={(e) => setMonthlyNetIncomeEur(e.target.value)}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="fin-economy-km"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Uso anual previsto
+                </label>
+                <select
+                  id="fin-economy-km"
+                  className="vm-select"
+                  value={economyAnnualKm}
+                  onChange={(e) => setEconomyAnnualKm(Number(e.target.value))}
+                >
+                  <option value={10000}>10.000 km/año</option>
+                  <option value={15000}>15.000 km/año</option>
+                  <option value={25000}>25.000 km/año</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <button
+                type="button"
+                className="vm-btn vm-btn-primary vm-btn-sm"
+                disabled={economyLoading}
+                onClick={async () => {
+                  setEconomyLoading(true);
+                  const dpEur = fin
+                    ? fin.down_payment_eur
+                    : Math.round((priceEur * downPaymentPct) / 100);
+                  try {
+                    const res = await apiRequest<NonNullable<typeof economyCheck>>(
+                      `/api/v1/catalog/listings/${slug}/economy-check/`,
+                      {
+                        method: "POST",
+                        body: {
+                          monthly_net_income_eur: Math.max(600, Number(monthlyNetIncomeEur) || 2400),
+                          down_payment_eur: dpEur,
+                          months,
+                          annual_km: economyAnnualKm,
+                        },
+                      }
+                    );
+                    if (res && res.label_es) {
+                      setEconomyCheck(res);
+                    }
+                  } catch {
+                    setEconomyCheck(null);
+                  } finally {
+                    setEconomyLoading(false);
+                  }
+                }}
+              >
+                {economyLoading ? "Analizando en servidor..." : "Calcular esfuerzo mensual"}
+              </button>
+            </div>
+            {economyCheck && (
+              <div
+                role="status"
+                style={{
+                  padding: "12px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-emerald)",
+                  display: "grid",
+                  gap: "6px",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                  <span
+                    className="vm-badge vm-badge-accent"
+                    style={{ fontWeight: 700 }}
+                  >
+                    {economyCheck.label_es}
+                  </span>
+                  <span className="vm-mono" style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+                    {formatPrice(economyCheck.total_monthly_impact_eur)}/mes · {economyCheck.income_effort_pct}% de tus ingresos
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--vm-text-primary)" }}>
+                  {economyCheck.plain_verdict_es}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {tradeInOpen && (
           <div

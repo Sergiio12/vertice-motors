@@ -3201,6 +3201,75 @@ class PublicListingZbeMobilityCheckView(APIView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+class PublicListingResidualValueView(APIView):
+    """Proyección 100 % Backend de valor residual y curva anual de depreciación (con aislamiento de borradores)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_residual_value_projection
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+        )
+        if listing.status != "published":
+            is_owner = request.user.is_authenticated and listing.owner_id == request.user.id
+            is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+            if not (is_owner or is_mod):
+                return Response(
+                    {"error": {"code": "listing_unavailable", "message": "Vehículo no disponible."}},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            annual_km = int(body.get("annual_km", 15000))
+            horizon_years = int(body.get("horizon_years", 5))
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "error": {
+                        "code": "validation_error",
+                        "message": "Indica un kilometraje anual y un horizonte numérico válidos.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = calculate_residual_value_projection(
+            listing,
+            annual_km=annual_km,
+            horizon_years=horizon_years,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class MyAppointmentCalendarIcsView(APIView):
+    """Exportación iCalendar (.ics) RFC 5545 saneada para citas concertadas (comprador, propietario o moderador)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, public_id: str):
+        from apps.catalog.calculators import build_appointment_ics_payload
+
+        appt = get_object_or_404(
+            ViewingAppointment.objects.select_related("listing", "listing__owner"),
+            public_id=public_id,
+        )
+        is_requester = appt.requester_user_id == request.user.id
+        is_seller = appt.listing.owner_id == request.user.id
+        is_mod = request.user.has_platform_perm("moderation.review_listings")
+        if not (is_requester or is_seller or is_mod):
+            return Response(
+                {"error": {"code": "not_found", "message": "Cita no encontrada."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(build_appointment_ics_payload(appt), status=status.HTTP_200_OK)
+
+
+
 
 
 

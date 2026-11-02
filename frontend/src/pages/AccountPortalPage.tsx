@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  Calendar,
   Check,
   Copy,
   Download,
@@ -13,6 +14,7 @@ import {
   Scale,
   Shield,
   Trash2,
+  Upload,
   UserCheck,
 } from "lucide-react";
 import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
@@ -213,16 +215,21 @@ export const AccountPortalPage: React.FC = () => {
   const [valuationLoading, setValuationLoading] = useState(false);
 
   // Formulario limpio de solicitud de publicación de coche o motocicleta
-  const [categorySlug, setCategorySlug] = useState<"coches" | "motos">("coches");
-  const [brandSlug, setBrandSlug] = useState("porsche");
-  const [modelName, setModelName] = useState("");
-  const [title, setTitle] = useState("");
-  const [year, setYear] = useState("2024");
-  const [mileageKm, setMileageKm] = useState("12000");
-  const [powerCv, setPowerCv] = useState("300");
+  const [categorySlug, setCategorySlug] = useState<"coches" | "motos">(() =>
+    searchParams.get("category") === "motos" ? "motos" : "coches"
+  );
+  const [brandSlug, setBrandSlug] = useState(() => searchParams.get("brand") || "porsche");
+  const [modelName, setModelName] = useState(() => searchParams.get("model") || "");
+  const [title, setTitle] = useState(() => searchParams.get("title") || "");
+  const [year, setYear] = useState(() => searchParams.get("year") || "2024");
+  const [mileageKm, setMileageKm] = useState(() => searchParams.get("km") || "12000");
+  const [powerCv, setPowerCv] = useState(() => searchParams.get("cv") || "300");
   const [fuelType, setFuelType] = useState("gasolina");
   const [transmission, setTransmission] = useState("automatico");
-  const [priceEur, setPriceEur] = useState("48900");
+  const [priceEur, setPriceEur] = useState(() => searchParams.get("price") || "48900");
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [csvImporting, setCsvImporting] = useState(false);
   const [province, setProvince] = useState("Madrid");
   const [city, setCity] = useState(user?.city || "Madrid");
   const [color, setColor] = useState("Negro Metalizado");
@@ -942,6 +949,76 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
+  const handleDownloadCsvTemplate = () => {
+    const sample =
+      "category_slug,brand_slug,model_name,title,year,mileage_km,power_cv,fuel_type,transmission,price_eur,province,city,color,description\n" +
+      "coches,porsche,911 Carrera S,Porsche 911 Carrera S PDK,2023,14500,450,gasolina,automatico,142900,Madrid,Madrid,Negro Metalizado,Unidad nacional con historial completo.\n";
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "plantilla_vehiculos_vertice.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportCsv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!csvFile) return;
+    setCsvImporting(true);
+    setListingActionMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("file", csvFile);
+      const res = await apiRequest<{ created_count?: number; errors?: { row: number; error: string }[] }>(
+        "/api/v1/seller/listings/import-csv/",
+        {
+          method: "POST",
+          body: fd,
+        }
+      );
+      const count = res?.created_count ?? 0;
+      const errCount = Array.isArray(res?.errors) ? res.errors.length : 0;
+      setListingActionMsg(
+        errCount > 0
+          ? `${count} solicitudes importadas (${errCount} filas con avisos de validación).`
+          : `${count} solicitudes importadas correctamente.`
+      );
+      setCsvFile(null);
+      setCsvImportOpen(false);
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudo procesar el archivo CSV. Revisa las columnas de la plantilla."
+      );
+    } finally {
+      setCsvImporting(false);
+    }
+  };
+
+  const handleDownloadAppointmentIcs = async (publicId: string) => {
+    try {
+      const res = await apiRequest<{ filename?: string; ics_content?: string }>(
+        `/api/v1/appointments/mine/${publicId}/calendar-ics/`
+      );
+      if (res?.ics_content) {
+        const blob = new Blob([res.ics_content], { type: "text/calendar;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = res.filename || "cita-vertice.ics";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      // Silencioso
+    }
+  };
+
   const handleToggleFavorite = async (publicId: string) => {
     try {
       await apiRequest("/api/v1/favorites/", {
@@ -1178,11 +1255,72 @@ export const AccountPortalPage: React.FC = () => {
             ) : (
               <span />
             )}
-            <button type="button" className="vm-btn vm-btn-ghost" onClick={handleExportCsv}>
-              <Download size={15} aria-hidden="true" />
-              <span>Exportar CSV</span>
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              {(isFeatureEnabled("user_listing_publication") || isAdmin) && (
+                <button
+                  type="button"
+                  aria-expanded={csvImportOpen}
+                  className="vm-btn vm-btn-secondary"
+                  onClick={() => setCsvImportOpen((v) => !v)}
+                >
+                  <Upload size={15} aria-hidden="true" />
+                  <span>{csvImportOpen ? "Cerrar importador CSV" : "Importar lote CSV"}</span>
+                </button>
+              )}
+              <button type="button" className="vm-btn vm-btn-ghost" onClick={handleExportCsv}>
+                <Download size={15} aria-hidden="true" />
+                <span>Exportar CSV</span>
+              </button>
+            </div>
           </div>
+
+          {csvImportOpen && (
+            <form
+              onSubmit={handleImportCsv}
+              className="vm-card"
+              style={{
+                padding: "18px",
+                borderColor: "var(--vm-border-emerald)",
+                display: "grid",
+                gap: "12px",
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                <div>
+                  <strong style={{ fontSize: "0.96rem" }}>Importar varios vehículos desde archivo CSV</strong>
+                  <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                    Sube un archivo UTF-8 (máx. 2 MB) siguiendo las columnas estándar para crear varias solicitudes de golpe.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                  onClick={handleDownloadCsvTemplate}
+                >
+                  Descargar plantilla CSV
+                </button>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+                <label htmlFor="vm-seller-csv-file" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
+                  Archivo CSV de vehículos
+                </label>
+                <input
+                  id="vm-seller-csv-file"
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => setCsvFile(e.target.files?.[0] ?? null)}
+                  style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}
+                />
+                <button
+                  type="submit"
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                  disabled={!csvFile || csvImporting}
+                >
+                  {csvImporting ? "Importando..." : "Subir lote CSV"}
+                </button>
+              </div>
+            </form>
+          )}
           {loadingTab ? (
             <div className="vm-skeleton" style={{ height: "160px" }} />
           ) : myListings.length === 0 ? (
@@ -1583,7 +1721,7 @@ export const AccountPortalPage: React.FC = () => {
                 {suggestedModels.length > 0 && (
                   <datalist id="vm-pub-models">
                     {suggestedModels.map((m) => (
-                      <option key={m.slug} value={m.name} />
+                      <option key={m.slug || m.name} value={m.name} />
                     ))}
                   </datalist>
                 )}
@@ -2212,24 +2350,36 @@ export const AccountPortalPage: React.FC = () => {
                       {formatDateTimeEs(appt.scheduled_for)}
                     </div>
                   </div>
-                  {appt.status === "pending" && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                    {appt.status !== "cancelled" && (
                       <button
                         type="button"
-                        className="vm-btn vm-btn-primary"
-                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "confirmed")}
+                        className="vm-btn vm-btn-secondary"
+                        onClick={() => void handleDownloadAppointmentIcs(appt.public_id)}
                       >
-                        Confirmar cita
+                        <Calendar size={14} aria-hidden="true" />
+                        <span>Añadir al calendario (.ics)</span>
                       </button>
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-ghost"
-                        onClick={() => void handleUpdateSellerAppointment(appt.public_id, "cancelled")}
-                      >
-                        Rechazar
-                      </button>
-                    </div>
-                  )}
+                    )}
+                    {appt.status === "pending" && (
+                      <>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-primary"
+                          onClick={() => void handleUpdateSellerAppointment(appt.public_id, "confirmed")}
+                        >
+                          Confirmar cita
+                        </button>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-ghost"
+                          onClick={() => void handleUpdateSellerAppointment(appt.public_id, "cancelled")}
+                        >
+                          Rechazar
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
 
@@ -2337,13 +2487,23 @@ export const AccountPortalPage: React.FC = () => {
                       </div>
 
                       {appt.status !== "cancelled" && appt.status !== "completed" && (
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-secondary"
-                          onClick={() => void handleCancelMyAppointment(appt.public_id)}
-                        >
-                          Cancelar cita
-                        </button>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-secondary"
+                            onClick={() => void handleDownloadAppointmentIcs(appt.public_id)}
+                          >
+                            <Calendar size={14} aria-hidden="true" />
+                            <span>Añadir al calendario (.ics)</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-ghost"
+                            onClick={() => void handleCancelMyAppointment(appt.public_id)}
+                          >
+                            Cancelar cita
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
