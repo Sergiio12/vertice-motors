@@ -9,6 +9,7 @@ import {
   Calendar,
   Car,
   CheckCircle2,
+  ChevronDown,
   HelpCircle,
   Lock,
   Scale,
@@ -17,6 +18,7 @@ import {
   ShieldCheck,
   Tag,
 } from "lucide-react";
+import { SpotlightSurface } from "../components/MotionPrimitives";
 
 interface ManualTopic {
   id: string;
@@ -360,7 +362,7 @@ export const HelpManualPage: React.FC = () => {
           }}
         >
           {filteredTopics.map((topic) => (
-            <article
+            <SpotlightSurface
               key={topic.id}
               className="vm-card"
               style={{
@@ -411,7 +413,7 @@ export const HelpManualPage: React.FC = () => {
                   {topic.ctaLabel}
                 </Link>
               </div>
-            </article>
+            </SpotlightSurface>
           ))}
         </div>
       )}
@@ -428,28 +430,14 @@ export const HelpManualPage: React.FC = () => {
           </div>
           <div style={{ display: "grid", gap: "10px" }}>
             {filteredFaqs.map((faq) => (
-              <details
-                key={faq.id}
-                style={{
-                  padding: "12px 16px",
-                  borderRadius: "var(--vm-radius-md)",
-                  backgroundColor: "var(--vm-bg-elevated)",
-                  border: "1px solid var(--vm-border-subtle)",
-                }}
-              >
-                <summary
-                  style={{
-                    cursor: "pointer",
-                    fontWeight: 600,
-                    fontSize: "0.95rem",
-                    color: "var(--vm-text-primary)",
-                  }}
-                >
-                  {faq.question}
+              <details key={faq.id} className="vm-faq-details">
+                <summary>
+                  <span>{faq.question}</span>
+                  <ChevronDown size={18} aria-hidden="true" className="vm-faq-chevron" />
                 </summary>
                 <p
                   style={{
-                    margin: "8px 0 0",
+                    margin: "10px 0 0",
                     fontSize: "0.9rem",
                     color: "var(--vm-text-secondary)",
                     lineHeight: 1.6,

@@ -2734,10 +2734,76 @@ html {
   transition: transform 280ms var(--vm-ease-out);
 }
 
+@keyframes vmHeroSlideProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.vm-hero-slide-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background-color: rgba(237, 243, 239, 0.14);
+  overflow: hidden;
+  z-index: 3;
+}
+
+.vm-hero-slide-progress-bar {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--vm-brand-forest) 0%, var(--vm-brand-accent) 100%);
+  transform-origin: left center;
+  animation: vmHeroSlideProgress 5400ms linear forwards;
+}
+
+.vm-hero-slide-progress-bar.is-paused {
+  animation-play-state: paused;
+}
+
+.vm-tilt-showcase {
+  transition: transform 280ms var(--vm-ease-out), border-color 220ms var(--vm-ease-out);
+  will-change: transform;
+}
+
+.vm-journey-step-card {
+  position: relative;
+  padding: 18px 20px;
+  border-radius: var(--vm-radius-md);
+  background: linear-gradient(
+    155deg,
+    rgba(16, 61, 43, 0.24) 0%,
+    var(--vm-bg-surface) 60%,
+    var(--vm-bg-primary) 100%
+  );
+  border: 1px solid var(--vm-border-subtle);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  transition: transform 220ms var(--vm-ease-out), border-color 220ms var(--vm-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vm-journey-step-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--vm-border-emerald);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vm-reveal {
     opacity: 1 !important;
     transform: none !important;
+  }
+
+  .vm-hero-slide-progress-bar {
+    animation: none !important;
+    transform: scaleX(1) !important;
   }
 
   *,

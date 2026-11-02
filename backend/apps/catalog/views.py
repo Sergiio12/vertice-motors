@@ -921,6 +921,41 @@ class SellerInquiryDetailView(APIView):
         return Response(SellerContactRequestReadSerializer(inquiry).data)
 
 
+class SellerInquirySmartReplyView(APIView):
+    """Redactor 100 % Backend de respuestas comerciales corteses para consultas recibidas por el anunciante."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk: int):
+        from apps.catalog.calculators import build_seller_smart_reply
+
+        inquiry = get_object_or_404(
+            SellerContactRequest.objects.select_related("listing"),
+            pk=pk,
+            listing__owner=request.user,
+        )
+        data = request.data if isinstance(request.data, dict) else {}
+        intent = str(data.get("intent") or "schedule_visit").strip()
+        raw_counter = data.get("counter_price_eur")
+        counter_price_eur: int | None = None
+        if raw_counter not in (None, ""):
+            try:
+                counter_price_eur = int(raw_counter)
+            except (TypeError, ValueError):
+                return Response(
+                    {"error": {"code": "invalid_counter_price", "message": "Importe de contraoferta no válido."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        payload = build_seller_smart_reply(
+            listing=inquiry.listing,
+            sender_name=inquiry.sender_name,
+            intent=intent,
+            counter_price_eur=counter_price_eur,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 # --- Administración de Moderación y Esquema de Catálogo ---
 
 

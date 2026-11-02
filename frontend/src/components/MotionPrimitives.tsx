@@ -162,3 +162,53 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
     </span>
   );
 };
+
+interface TiltShowcaseCardProps extends React.HTMLAttributes<HTMLDivElement> {
+  children: React.ReactNode;
+  maxTiltDeg?: number;
+  className?: string;
+}
+
+export const TiltShowcaseCard: React.FC<TiltShowcaseCardProps> = ({
+  children,
+  maxTiltDeg = 3,
+  className = "",
+  onPointerMove,
+  onPointerLeave,
+  ...rest
+}) => {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && cardRef.current && !prefersReducedMotion()) {
+      const rect = cardRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = (e.clientX - rect.left) / rect.width - 0.5;
+        const ny = (e.clientY - rect.top) / rect.height - 0.5;
+        const rotY = (nx * maxTiltDeg * 2).toFixed(2);
+        const rotX = (-ny * maxTiltDeg * 2).toFixed(2);
+        cardRef.current.style.transform = `perspective(1100px) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+      }
+    }
+    onPointerMove?.(e);
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (cardRef.current) {
+      cardRef.current.style.transform = "";
+    }
+    onPointerLeave?.(e);
+  };
+
+  return (
+    <div
+      ref={cardRef}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={`vm-tilt-showcase${className ? ` ${className}` : ""}`}
+      {...rest}
+    >
+      {children}
+    </div>
+  );
+};

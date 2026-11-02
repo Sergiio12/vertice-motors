@@ -172,7 +172,32 @@ export const AccountPortalPage: React.FC = () => {
   const [myAppointments, setMyAppointments] = useState<AppointmentItem[]>([]);
   const [receivedAppointments, setReceivedAppointments] = useState<AppointmentItem[]>([]);
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [smartReplyLoadingKey, setSmartReplyLoadingKey] = useState<string | null>(null);
   const [loadingTab, setLoadingTab] = useState(false);
+
+  const handleComposeSmartReply = async (
+    inquiryId: number,
+    intent: "accept" | "counteroffer" | "schedule_visit" | "provide_details"
+  ) => {
+    const key = `${inquiryId}:${intent}`;
+    setSmartReplyLoadingKey(key);
+    try {
+      const res = await apiRequest<{ reply_text_es: string }>(
+        `/api/v1/seller/inquiries/${inquiryId}/smart-reply/`,
+        {
+          method: "POST",
+          body: { intent },
+        }
+      );
+      if (res?.reply_text_es) {
+        setReplyDrafts((prev) => ({ ...prev, [inquiryId]: res.reply_text_es }));
+      }
+    } catch {
+      // Silencioso si falla temporalmente la red
+    } finally {
+      setSmartReplyLoadingKey(null);
+    }
+  };
 
   // Edición rápida en línea de anuncio propio
   const [editingListingId, setEditingListingId] = useState<string | null>(null);
@@ -2623,24 +2648,56 @@ export const AccountPortalPage: React.FC = () => {
                       Respondida: {inq.reply_message}
                     </div>
                   ) : (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                      <input
-                        className="vm-input"
-                        aria-label={`Responder a ${inq.sender_name}`}
-                        placeholder="Escribe tu respuesta..."
-                        value={replyDrafts[inq.id] ?? ""}
-                        onChange={(e) =>
-                          setReplyDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                        }
-                        style={{ flex: 1, minWidth: "220px" }}
-                      />
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-primary"
-                        onClick={() => void handleReplyInquiry(inq.id)}
+                    <div style={{ display: "grid", gap: "8px", minWidth: 0 }}>
+                      <div
+                        role="group"
+                        aria-label={`Respuestas rápidas sugeridas para ${inq.sender_name}`}
+                        className="vm-pill-rail"
+                        style={{ gap: "6px" }}
                       >
-                        Enviar respuesta
-                      </button>
+                        {(
+                          [
+                            { intent: "schedule_visit", label: "Invitar a visita" },
+                            { intent: "counteroffer", label: "Proponer contraoferta" },
+                            { intent: "provide_details", label: "Confirmar estado" },
+                            { intent: "accept", label: "Aceptar condiciones" },
+                          ] as const
+                        ).map((opt) => {
+                          const busy = smartReplyLoadingKey === `${inq.id}:${opt.intent}`;
+                          return (
+                            <button
+                              key={opt.intent}
+                              type="button"
+                              disabled={Boolean(smartReplyLoadingKey)}
+                              onClick={() => void handleComposeSmartReply(inq.id, opt.intent)}
+                              className="vm-segment-pill"
+                              style={{ fontSize: "0.76rem", padding: "5px 10px" }}
+                            >
+                              {busy ? "Redactando..." : opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        <input
+                          className="vm-input"
+                          aria-label={`Responder a ${inq.sender_name}`}
+                          placeholder="Escribe tu respuesta..."
+                          value={replyDrafts[inq.id] ?? ""}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                          }
+                          style={{ flex: 1, minWidth: "220px" }}
+                        />
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-primary"
+                          onClick={() => void handleReplyInquiry(inq.id)}
+                        >
+                          Enviar respuesta
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

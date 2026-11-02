@@ -57,6 +57,11 @@ urlpatterns = [
     path("seller/listings/<uuid:public_id>/images/<int:image_id>/", views.SellerListingImageDeleteView.as_view(), name="seller-listing-image-delete"),
     path("seller/inquiries/", views.SellerInquiryListView.as_view(), name="seller-inquiries"),
     path("seller/inquiries/<int:pk>/", views.SellerInquiryDetailView.as_view(), name="seller-inquiry-detail"),
+    path(
+        "seller/inquiries/<int:pk>/smart-reply/",
+        views.SellerInquirySmartReplyView.as_view(),
+        name="seller-inquiry-smart-reply",
+    ),
     path("seller/appointments/", views.SellerAppointmentListView.as_view(), name="seller-appointments"),
     path("seller/appointments/<uuid:public_id>/", views.SellerAppointmentDetailView.as_view(), name="seller-appointment-detail"),
     path("admin/moderation/listings/", views.AdminModerationQueueView.as_view(), name="admin-moderation-listings"),

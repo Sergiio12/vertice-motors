@@ -2753,6 +2753,76 @@ def build_purchase_offer_preview(
     }
 
 
+SELLER_SMART_REPLY_INTENTS: dict[str, str] = {
+    "accept": "Aceptación cordial",
+    "counteroffer": "Contraoferta cordial",
+    "schedule_visit": "Invitación a visita o prueba",
+    "provide_details": "Confirmación de estado y revisiones",
+}
+
+
+def build_seller_smart_reply(
+    *,
+    listing: VehicleListing,
+    sender_name: str,
+    intent: str = "schedule_visit",
+    counter_price_eur: int | None = None,
+) -> dict[str, Any]:
+    """
+    Redacta 100 % en el servidor una respuesta comercial clara, educada y contextualizada
+    para que el propietario conteste consultas o propuestas en un solo toque desde móvil o escritorio.
+    """
+    clean_intent = intent if intent in SELLER_SMART_REPLY_INTENTS else "schedule_visit"
+    buyer_label = (sender_name or "interesado").strip()[:80]
+    city_label = (listing.city or listing.province or "España").strip()
+    listed_eur = max(250, int(listing.price_eur))
+
+    effective_counter: int | None = None
+    if clean_intent == "counteroffer":
+        if counter_price_eur is not None and int(counter_price_eur) >= 250:
+            effective_counter = int(counter_price_eur)
+        else:
+            # Ajuste orientativo de cortesía (-2,5 % redondeado a centena) calculado en servidor
+            effective_counter = max(250, int(round((listed_eur * 0.975) / 100.0) * 100))
+
+    km_fmt = f"{int(listing.mileage_km):,}".replace(",", ".")
+
+    if clean_intent == "accept":
+        reply_text = (
+            f"Hola {buyer_label}, muchas gracias por tu interés en mi {listing.title}. "
+            f"Me parece bien avanzar con las condiciones planteadas; el vehículo se encuentra en {city_label} "
+            f"con {km_fmt} km y documentación lista para revisión y trámite. ¿Qué día te viene mejor para verlo?"
+        )
+    elif clean_intent == "counteroffer" and effective_counter is not None:
+        reply_text = (
+            f"Hola {buyer_label}, agradezco mucho tu propuesta por el {listing.title} ({listing.year}, {km_fmt} km). "
+            f"Teniendo en cuenta su estado de conservación y mantenimiento al día, podría ajustar el precio a "
+            f"{_fmt_eur_es(effective_counter)} para cerrar la operación con total transparencia en {city_label}. "
+            f"Quedo a tu disposición si deseas concertar una visita."
+        )
+    elif clean_intent == "provide_details":
+        reply_text = (
+            f"Hola {buyer_label}, encantado de saludarte. Te confirmo que el {listing.title} ({listing.year}) "
+            f"cuenta con {km_fmt} km reales, revisiones al día y se entrega libre de cargas en {city_label}. "
+            f"Si necesitas algún dato concreto adicional o prefieres revisarlo en persona, indícamelo sin compromiso."
+        )
+    else:
+        reply_text = (
+            f"Hola {buyer_label}, gracias por escribirme respecto al {listing.title}. "
+            f"El vehículo está disponible en {city_label} para que puedas revisarlo con calma o realizar una "
+            f"videollamada previa. Indícame qué franja horaria te resulta más cómoda y lo cuadramos enseguida."
+        )
+
+    return {
+        "intent": clean_intent,
+        "intent_label_es": SELLER_SMART_REPLY_INTENTS[clean_intent],
+        "counter_price_eur": effective_counter,
+        "listed_price_eur": listed_eur,
+        "reply_text_es": reply_text,
+    }
+
+
+
 
 
 

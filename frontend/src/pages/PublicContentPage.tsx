@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowRight, BookOpen, CheckCircle2, Clock, Phone, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
+import { SpotlightSurface } from "../components/MotionPrimitives";
 import type { CmsContentBlock, PublicPageData } from "../types/domain";
 
 const PUBLIC_DOCS_LINKS = [
@@ -24,7 +25,11 @@ function renderSafeBoldSegments(text: string): React.ReactNode[] {
 function renderContentBlock(block: CmsContentBlock, idx: number): React.ReactNode {
   if (block.type === "heading" && block.text) {
     return (
-      <h2 key={idx} style={{ fontSize: "1.3rem", margin: "8px 0 0" }}>
+      <h2
+        key={idx}
+        id={`cms-sec-${idx}`}
+        style={{ fontSize: "1.3rem", margin: "8px 0 0", scrollMarginTop: "136px" }}
+      >
         {renderSafeBoldSegments(block.text)}
       </h2>
     );
@@ -107,6 +112,15 @@ export const PublicContentPage: React.FC = () => {
   }
 
   const blocks = page.content_blocks;
+  const headingEntries = Array.isArray(blocks)
+    ? blocks
+        .map((blk, idx) =>
+          blk.type === "heading" && blk.text
+            ? { id: `cms-sec-${idx}`, text: blk.text.replace(/\*\*/g, "") }
+            : null
+        )
+        .filter((item): item is { id: string; text: string } => Boolean(item))
+    : [];
   const corp = config.sections?.content_pages?.corporate_info;
   const phone = corp?.contact_phone || "+34 910 608 420";
   const phoneDial = phone.replace(/[^\d+]/g, "");
@@ -174,6 +188,47 @@ export const PublicContentPage: React.FC = () => {
 
           <hr className="vm-divider" />
 
+          {headingEntries.length >= 2 && (
+            <nav
+              data-testid="vm-cms-section-index"
+              aria-label="Índice de apartados de esta página"
+              style={{
+                padding: "12px 14px",
+                marginBottom: "18px",
+                borderRadius: "var(--vm-radius-md)",
+                backgroundColor: "var(--vm-bg-elevated)",
+                border: "1px solid var(--vm-border-subtle)",
+                display: "grid",
+                gap: "8px",
+              }}
+            >
+              <span
+                className="vm-mono"
+                style={{
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                  color: "var(--vm-brand-accent)",
+                }}
+              >
+                En esta página
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {headingEntries.map((entry) => (
+                  <a
+                    key={entry.id}
+                    href={`#${entry.id}`}
+                    className="vm-segment-pill"
+                    style={{ textDecoration: "none", fontSize: "0.8rem" }}
+                  >
+                    {entry.text}
+                  </a>
+                ))}
+              </div>
+            </nav>
+          )}
+
           <div
             style={{
               display: "grid",
@@ -217,7 +272,7 @@ export const PublicContentPage: React.FC = () => {
         </article>
 
         <aside style={{ display: "grid", gap: "var(--vm-space-4)" }}>
-          <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+          <SpotlightSurface className="vm-panel" style={{ display: "grid", gap: "12px" }}>
             <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Compromisos de transparencia</h2>
             <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "10px", fontSize: "0.9rem" }}>
               <li style={{ display: "flex", alignItems: "flex-start", gap: "8px", color: "var(--vm-text-secondary)" }}>
@@ -233,9 +288,9 @@ export const PublicContentPage: React.FC = () => {
                 <span>Comunicaciones y datos personales protegidos de extremo a extremo sin cesión a terceros.</span>
               </li>
             </ul>
-          </section>
+          </SpotlightSurface>
 
-          <section className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+          <SpotlightSurface className="vm-panel" style={{ display: "grid", gap: "10px" }}>
             <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Atención directa sin intermediarios</h2>
             <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
               Si tienes cualquier duda antes de visitar un vehículo o publicar el tuyo, te ayudamos paso a paso.
@@ -259,7 +314,7 @@ export const PublicContentPage: React.FC = () => {
             <Link to="/ayuda" className="vm-btn vm-btn-secondary vm-btn-sm" style={{ marginTop: "4px" }}>
               Abrir guía fácil de uso
             </Link>
-          </section>
+          </SpotlightSurface>
         </aside>
       </div>
     </div>

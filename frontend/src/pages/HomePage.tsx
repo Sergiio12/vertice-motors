@@ -17,6 +17,7 @@ import {
   AnimatedCounter,
   ScrollReveal,
   SpotlightSurface,
+  TiltShowcaseCard,
 } from "../components/MotionPrimitives";
 import type { FaqItem, PaginatedResponse, VehicleListing } from "../types/domain";
 
@@ -101,6 +102,21 @@ export const HomePage: React.FC = () => {
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
+
+  // Selector de modo del panel de mando en portada: Búsqueda clásica vs. Presupuesto mensual 100 % Backend
+  const [quickSearchMode, setQuickSearchMode] = useState<"model" | "budget">("model");
+  const [bpMonthly, setBpMonthly] = useState<string>("380");
+  const [bpDownPayment, setBpDownPayment] = useState<string>("5000");
+  const [bpMonths, setBpMonths] = useState<string>("60");
+  const [bpRegion, setBpRegion] = useState<string>("Madrid");
+  const [bpLoading, setBpLoading] = useState<boolean>(false);
+  const [bpResult, setBpResult] = useState<{
+    max_vehicle_price_eur: number;
+    estimated_transfer_eur: number;
+    matching_vehicles_count: number;
+    summary_es: string;
+  } | null>(null);
+  const [journeyTrack, setJourneyTrack] = useState<"buy" | "sell">("buy");
 
   // Tasador interactivo instantáneo 100 % Backend en portada
   const [valCategory, setValCategory] = useState<"coches" | "motos">("coches");
@@ -454,7 +470,8 @@ export const HomePage: React.FC = () => {
               </div>
 
               {activeSlide && (
-                <div
+                <TiltShowcaseCard
+                  data-testid="vm-hero-tilt-frame"
                   className="vm-hero-frame-wrap"
                   onMouseEnter={() => setHeroPaused(true)}
                   onMouseLeave={() => setHeroPaused(false)}
@@ -472,6 +489,17 @@ export const HomePage: React.FC = () => {
                       objectFit: "cover",
                     }}
                   />
+
+                  <div
+                    data-testid="vm-hero-slide-progress"
+                    aria-hidden="true"
+                    className="vm-hero-slide-progress-track"
+                  >
+                    <div
+                      key={`${heroSlideIdx}-${heroSlides.length}`}
+                      className={`vm-hero-slide-progress-bar${heroPaused || heroSlides.length <= 1 ? " is-paused" : ""}`}
+                    />
+                  </div>
 
                   {(activeSlide.caption || heroSlides.length > 1) && (
                     <div className="vm-hero-floating-tag">
@@ -545,139 +573,361 @@ export const HomePage: React.FC = () => {
                       )}
                     </div>
                   )}
-                </div>
+                </TiltShowcaseCard>
               )}
             </div>
 
             {home.show_quick_search && (
-              <form
-                onSubmit={handleQuickSearch}
-                aria-label="Buscador rápido de vehículos"
-                className="vm-card vm-home-quick-search vm-command-search-dock"
+              <div
                 style={{
                   marginTop: "clamp(1.45rem, 3.2vw, 2.5rem)",
-                  padding: "18px",
+                  display: "grid",
+                  gap: "10px",
+                  minWidth: 0,
                 }}
               >
-                <div className="vm-qs-full">
-                  <label
-                    htmlFor="vm-home-q"
-                    style={{
-                      display: "block",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      color: "var(--vm-text-secondary)",
-                      marginBottom: "6px",
-                    }}
+                {isFeatureEnabled("financing_simulator") && (
+                  <div
+                    role="group"
+                    aria-label="Modo de búsqueda en portada"
+                    className="vm-pill-rail"
+                    style={{ gap: "8px" }}
                   >
-                    Marca, modelo o versión
-                  </label>
-                  <input
-                    id="vm-home-q"
-                    type="search"
-                    className="vm-input"
-                    placeholder="Ej. 911, Taycan, Panigale..."
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                  />
-                </div>
+                    <button
+                      type="button"
+                      aria-pressed={quickSearchMode === "model"}
+                      onClick={() => setQuickSearchMode("model")}
+                      className={`vm-segment-pill${quickSearchMode === "model" ? " is-active" : ""}`}
+                    >
+                      <Search size={14} aria-hidden="true" style={{ marginRight: "6px" }} />
+                      <span>Buscar por modelo</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={quickSearchMode === "budget"}
+                      onClick={() => setQuickSearchMode("budget")}
+                      className={`vm-segment-pill${quickSearchMode === "budget" ? " is-active" : ""}`}
+                    >
+                      <Calculator size={14} aria-hidden="true" style={{ marginRight: "6px" }} />
+                      <span>Por cuota mensual</span>
+                    </button>
+                  </div>
+                )}
 
-                <div>
-                  <label
-                    htmlFor="vm-home-cat"
-                    style={{
-                      display: "block",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      color: "var(--vm-text-secondary)",
-                      marginBottom: "6px",
-                    }}
+                {quickSearchMode === "model" ? (
+                  <form
+                    onSubmit={handleQuickSearch}
+                    aria-label="Buscador rápido de vehículos"
+                    className="vm-card vm-home-quick-search vm-command-search-dock vm-surface-enter"
+                    style={{ padding: "18px" }}
                   >
-                    Categoría
-                  </label>
-                  <select
-                    id="vm-home-cat"
-                    className="vm-select"
-                    value={category}
-                    onChange={(e) => {
-                      const nextCat = e.target.value;
-                      setCategory(nextCat);
-                      if (nextCat && brand) {
-                        const chosen = metadata.brands.find((b) => b.slug === brand);
-                        if (
-                          chosen &&
-                          chosen.category_slugs?.length &&
-                          !chosen.category_slugs.includes(nextCat)
-                        ) {
-                          setBrand("");
+                    <div className="vm-qs-full">
+                      <label
+                        htmlFor="vm-home-q"
+                        style={{
+                          display: "block",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          color: "var(--vm-text-secondary)",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        Marca, modelo o versión
+                      </label>
+                      <input
+                        id="vm-home-q"
+                        type="search"
+                        className="vm-input"
+                        placeholder="Ej. 911, Taycan, Panigale..."
+                        value={q}
+                        onChange={(e) => setQ(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="vm-home-cat"
+                        style={{
+                          display: "block",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          color: "var(--vm-text-secondary)",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        Categoría
+                      </label>
+                      <select
+                        id="vm-home-cat"
+                        className="vm-select"
+                        value={category}
+                        onChange={(e) => {
+                          const nextCat = e.target.value;
+                          setCategory(nextCat);
+                          if (nextCat && brand) {
+                            const chosen = metadata.brands.find((b) => b.slug === brand);
+                            if (
+                              chosen &&
+                              chosen.category_slugs?.length &&
+                              !chosen.category_slugs.includes(nextCat)
+                            ) {
+                              setBrand("");
+                            }
+                          }
+                        }}
+                      >
+                        <option value="">Todas</option>
+                        <option value="coches">Coches</option>
+                        <option value="motos">Motos</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="vm-home-brand"
+                        style={{
+                          display: "block",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          color: "var(--vm-text-secondary)",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        Marca
+                      </label>
+                      <select
+                        id="vm-home-brand"
+                        className="vm-select"
+                        value={brand}
+                        onChange={(e) => setBrand(e.target.value)}
+                      >
+                        <option value="">Todas</option>
+                        {availableHomeBrands.map((b) => (
+                          <option key={b.slug} value={b.slug}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="vm-home-price"
+                        style={{
+                          display: "block",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          color: "var(--vm-text-secondary)",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        Precio máximo (€)
+                      </label>
+                      <input
+                        id="vm-home-price"
+                        type="number"
+                        min="0"
+                        step="1000"
+                        className="vm-input"
+                        placeholder="Sin límite"
+                        value={maxPrice}
+                        onChange={(e) => setMaxPrice(e.target.value)}
+                      />
+                    </div>
+
+                    <button type="submit" className="vm-btn vm-btn-primary" style={{ width: "100%" }}>
+                      <Search size={16} aria-hidden="true" />
+                      <span>{searchButtonLabel || "Buscar"}</span>
+                    </button>
+                  </form>
+                ) : (
+                  <div
+                    data-testid="vm-home-buying-power-studio"
+                    className="vm-card vm-command-search-dock vm-surface-enter"
+                    style={{ padding: "18px", display: "grid", gap: "14px", minWidth: 0 }}
+                  >
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setBpLoading(true);
+                        try {
+                          const res = await apiRequest<{
+                            max_vehicle_price_eur: number;
+                            estimated_transfer_eur: number;
+                            matching_vehicles_count: number;
+                            summary_es: string;
+                          }>("/api/v1/catalog/affordability/", {
+                            method: "POST",
+                            body: {
+                              max_monthly_eur: Number(bpMonthly) || 350,
+                              down_payment_eur: Number(bpDownPayment) || 4000,
+                              months: Number(bpMonths) || 60,
+                              region: bpRegion,
+                              category_slug: category,
+                            },
+                          });
+                          setBpResult(res);
+                        } catch {
+                          setBpResult(null);
+                        } finally {
+                          setBpLoading(false);
                         }
-                      }
-                    }}
-                  >
-                    <option value="">Todas</option>
-                    <option value="coches">Coches</option>
-                    <option value="motos">Motos</option>
-                  </select>
-                </div>
+                      }}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 155px), 1fr))",
+                        gap: "12px",
+                        alignItems: "end",
+                      }}
+                    >
+                      <div>
+                        <label
+                          htmlFor="vm-bp-monthly"
+                          style={{ display: "block", fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                        >
+                          Cuota mensual cómoda (€/mes)
+                        </label>
+                        <input
+                          id="vm-bp-monthly"
+                          type="number"
+                          min={80}
+                          max={9000}
+                          step={10}
+                          className="vm-input"
+                          value={bpMonthly}
+                          onChange={(e) => setBpMonthly(e.target.value)}
+                        />
+                      </div>
 
-                <div>
-                  <label
-                    htmlFor="vm-home-brand"
-                    style={{
-                      display: "block",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      color: "var(--vm-text-secondary)",
-                      marginBottom: "6px",
-                    }}
-                  >
-                    Marca
-                  </label>
-                  <select
-                    id="vm-home-brand"
-                    className="vm-select"
-                    value={brand}
-                    onChange={(e) => setBrand(e.target.value)}
-                  >
-                    <option value="">Todas</option>
-                    {availableHomeBrands.map((b) => (
-                      <option key={b.slug} value={b.slug}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                      <div>
+                        <label
+                          htmlFor="vm-bp-down"
+                          style={{ display: "block", fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                        >
+                          Entrada inicial (€)
+                        </label>
+                        <input
+                          id="vm-bp-down"
+                          type="number"
+                          min={0}
+                          step={500}
+                          className="vm-input"
+                          value={bpDownPayment}
+                          onChange={(e) => setBpDownPayment(e.target.value)}
+                        />
+                      </div>
 
-                <div>
-                  <label
-                    htmlFor="vm-home-price"
-                    style={{
-                      display: "block",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      color: "var(--vm-text-secondary)",
-                      marginBottom: "6px",
-                    }}
-                  >
-                    Precio máximo (€)
-                  </label>
-                  <input
-                    id="vm-home-price"
-                    type="number"
-                    min="0"
-                    step="1000"
-                    className="vm-input"
-                    placeholder="Sin límite"
-                    value={maxPrice}
-                    onChange={(e) => setMaxPrice(e.target.value)}
-                  />
-                </div>
+                      <div>
+                        <label
+                          htmlFor="vm-bp-months"
+                          style={{ display: "block", fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                        >
+                          Plazo (meses)
+                        </label>
+                        <select
+                          id="vm-bp-months"
+                          className="vm-select"
+                          value={bpMonths}
+                          onChange={(e) => setBpMonths(e.target.value)}
+                        >
+                          <option value="36">36 meses</option>
+                          <option value="60">60 meses</option>
+                          <option value="84">84 meses</option>
+                        </select>
+                      </div>
 
-                <button type="submit" className="vm-btn vm-btn-primary" style={{ width: "100%" }}>
-                  <Search size={16} aria-hidden="true" />
-                  <span>{searchButtonLabel || "Buscar"}</span>
-                </button>
-              </form>
+                      <div>
+                        <label
+                          htmlFor="vm-bp-region"
+                          style={{ display: "block", fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                        >
+                          Comunidad Autónoma
+                        </label>
+                        <select
+                          id="vm-bp-region"
+                          className="vm-select"
+                          value={bpRegion}
+                          onChange={(e) => setBpRegion(e.target.value)}
+                        >
+                          {[
+                            "Madrid",
+                            "Andalucía",
+                            "Cataluña",
+                            "Comunidad Valenciana",
+                            "Extremadura",
+                            "Galicia",
+                            "País Vasco",
+                            "Castilla y León",
+                            "Canarias",
+                            "Otras comunidades",
+                          ].map((reg) => (
+                            <option key={reg} value={reg}>
+                              {reg}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="vm-btn vm-btn-primary"
+                        disabled={bpLoading}
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          whiteSpace: "normal",
+                          textAlign: "center",
+                        }}
+                      >
+                        <Calculator size={16} aria-hidden="true" />
+                        <span>{bpLoading ? "Calculando..." : "Calcular qué vehículo puedo comprar"}</span>
+                      </button>
+                    </form>
+
+                    {bpResult && (
+                      <div
+                        role="status"
+                        className="vm-surface-enter"
+                        style={{
+                          padding: "14px 16px",
+                          borderRadius: "var(--vm-radius-md)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-emerald)",
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                        }}
+                      >
+                        <div style={{ display: "grid", gap: "4px" }}>
+                          <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                            Precio máximo recomendado del vehículo (impuestos ya descontados):
+                          </div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "var(--vm-brand-accent)" }}>
+                            <AnimatedCounter
+                              value={bpResult.max_vehicle_price_eur}
+                              formatter={(n) => formatPrice(n)}
+                            />
+                          </div>
+                          <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                            {bpResult.summary_es}
+                          </div>
+                        </div>
+
+                        <Link
+                          to={`/catalogo?max_price=${bpResult.max_vehicle_price_eur}`}
+                          className="vm-btn vm-btn-primary vm-btn-sm"
+                          style={{ maxWidth: "100%", whiteSpace: "normal", textAlign: "center" }}
+                        >
+                          <span>Ver catálogo hasta este precio</span>
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </section>
@@ -1037,6 +1287,131 @@ export const HomePage: React.FC = () => {
               </ScrollReveal>
             ))}
           </div>
+
+          <ScrollReveal delayMs={140} style={{ marginTop: "22px" }}>
+            <div
+              className="vm-card"
+              style={{
+                padding: "clamp(18px, 3vw, 24px)",
+                display: "grid",
+                gap: "16px",
+                minWidth: 0,
+                borderColor: "var(--vm-border-subtle)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  <span
+                    className="vm-mono"
+                    style={{
+                      fontSize: "0.75rem",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.08em",
+                      color: "var(--vm-brand-accent)",
+                    }}
+                  >
+                    Recorrido guiado
+                  </span>
+                  <h2 style={{ margin: "2px 0 0", fontSize: "1.15rem" }}>
+                    Cómo funciona la operación paso a paso
+                  </h2>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Seleccionar recorrido de compra o venta"
+                  style={{ display: "flex", flexWrap: "wrap", gap: "6px", maxWidth: "100%" }}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={journeyTrack === "buy"}
+                    onClick={() => setJourneyTrack("buy")}
+                    className={`vm-segment-pill${journeyTrack === "buy" ? " is-active" : ""}`}
+                    style={{ maxWidth: "100%", whiteSpace: "normal", textAlign: "left" }}
+                  >
+                    Quiero comprar con seguridad
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={journeyTrack === "sell"}
+                    onClick={() => setJourneyTrack("sell")}
+                    className={`vm-segment-pill${journeyTrack === "sell" ? " is-active" : ""}`}
+                    style={{ maxWidth: "100%", whiteSpace: "normal", textAlign: "left" }}
+                  >
+                    Quiero vender mi vehículo
+                  </button>
+                </div>
+              </div>
+
+              <div
+                key={journeyTrack}
+                className="vm-surface-enter"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))",
+                  gap: "12px",
+                }}
+              >
+                {(journeyTrack === "buy"
+                  ? [
+                      {
+                        num: "Paso 1",
+                        title: "Compara con cifras reales",
+                        desc: "Explora coches y motocicletas con cuota mensual, ITP autonómico y etiqueta DGT calculados en servidor.",
+                      },
+                      {
+                        num: "Paso 2",
+                        title: "Agenda visita o traslada propuesta",
+                        desc: "Reserva horario disponible, revisa la guía mecánica por motorización o prepara una propuesta formal en 1 clic.",
+                      },
+                      {
+                        num: "Paso 3",
+                        title: "Cierra con borrador bilateral",
+                        desc: "Descarga la hoja de compra segura y el contrato privado o acuerdo de señal adaptado a tu operación.",
+                      },
+                    ]
+                  : [
+                      {
+                        num: "Paso 1",
+                        title: "Tasación orientativa al instante",
+                        desc: "Consulta la horquilla de venta ágil, recomendada y óptima antes de fijar el precio de tu anuncio.",
+                      },
+                      {
+                        num: "Paso 2",
+                        title: "Revisión editorial y publicación segura",
+                        desc: "Completa la ficha viendo la tarjeta en tiempo real; nuestras subidas limpian metadatos EXIF de ubicación automáticamente.",
+                      },
+                      {
+                        num: "Paso 3",
+                        title: "Gestión ágil de visitas y ofertas",
+                        desc: "Confirma citas con archivo de calendario (.ics) y responde consultas en un toque desde tu área privada.",
+                      },
+                    ]
+                ).map((item) => (
+                  <div key={item.num} className="vm-journey-step-card">
+                    <span
+                      className="vm-mono"
+                      style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--vm-brand-accent)" }}
+                    >
+                      {item.num}
+                    </span>
+                    <strong style={{ fontSize: "0.96rem" }}>{item.title}</strong>
+                    <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                      {item.desc}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </ScrollReveal>
         </section>
       );
     }

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Car, Compass, HelpCircle, Search } from "lucide-react";
+import { SpotlightSurface } from "../components/MotionPrimitives";
 
 export const NotFoundPage: React.FC = () => {
   const navigate = useNavigate();
@@ -18,7 +19,7 @@ export const NotFoundPage: React.FC = () => {
 
   return (
     <div className="vm-container" style={{ paddingTop: "var(--vm-space-7)", paddingBottom: "var(--vm-space-6)" }}>
-      <section
+      <SpotlightSurface
         className="vm-panel vm-surface-enter"
         style={{
           maxWidth: "780px",
@@ -74,6 +75,29 @@ export const NotFoundPage: React.FC = () => {
           </button>
         </form>
 
+        <div
+          data-testid="vm-404-quick-searches"
+          aria-label="Búsquedas frecuentes recomendadas"
+          className="vm-pill-rail"
+          style={{ gap: "8px" }}
+        >
+          {[
+            { label: "Etiqueta ECO y 0 Emisiones", to: "/catalogo?dgt_badge=ECO" },
+            { label: "Cambio automático", to: "/catalogo?transmission=automatico" },
+            { label: "Hasta 35.000 €", to: "/catalogo?max_price=35000" },
+            { label: "Menos de 20.000 km", to: "/catalogo?max_km=20000" },
+          ].map((pill) => (
+            <Link
+              key={pill.to}
+              to={pill.to}
+              className="vm-segment-pill"
+              style={{ textDecoration: "none", fontSize: "0.8rem" }}
+            >
+              {pill.label}
+            </Link>
+          ))}
+        </div>
+
         <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", paddingTop: "4px" }}>
           <Link to="/catalogo" className="vm-btn vm-btn-primary">
             <Compass size={17} aria-hidden="true" />
@@ -95,7 +119,7 @@ export const NotFoundPage: React.FC = () => {
             <span>Abrir guía práctica paso a paso</span>
           </Link>
         </div>
-      </section>
+      </SpotlightSurface>
     </div>
   );
 };
