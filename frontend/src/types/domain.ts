@@ -421,7 +421,28 @@ export interface ServerVehicleQuoteResponse {
     monthly_installment_eur: number;
     total_interest_eur: number;
     total_owed_eur: number;
+    composition_shares_pct?: {
+      down_payment_share_pct: number;
+      principal_share_pct: number;
+      interest_and_fees_share_pct: number;
+    };
   };
+}
+
+export interface RegionalTransferMatrixResponse {
+  sale_mode: "private" | "professional";
+  lowest_region: string;
+  highest_region: string;
+  max_regional_saving_eur: number;
+  regions: {
+    region: string;
+    itp_rate_pct: number;
+    itp_tax_eur: number;
+    dgt_fee_eur: number;
+    total_acquisition_eur: number;
+    saving_vs_highest_eur: number;
+    is_lowest_tax: boolean;
+  }[];
 }
 
 export interface ServerComparisonResponse {

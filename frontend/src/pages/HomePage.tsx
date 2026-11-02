@@ -125,6 +125,7 @@ export const HomePage: React.FC = () => {
   const [valYear, setValYear] = useState<string>("2023");
   const [valKm, setValKm] = useState<string>("24000");
   const [valCv, setValCv] = useState<string>("300");
+  const [valFuel, setValFuel] = useState<string>("gasolina");
   const [valLoading, setValLoading] = useState<boolean>(false);
   const [valResult, setValResult] = useState<{
     min_recommended_eur: number;
@@ -927,6 +928,74 @@ export const HomePage: React.FC = () => {
                     )}
                   </div>
                 )}
+
+                <div
+                  data-testid="vm-home-trust-strip"
+                  className="vm-hero-stagger-4"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 215px), 1fr))",
+                    gap: "10px",
+                    marginTop: "4px",
+                  }}
+                >
+                  {[
+                    {
+                      icon: <Calculator size={15} aria-hidden="true" />,
+                      title: "ITP, TAE y TCO en servidor",
+                      sub: "Cifras exactas según tu comunidad autónoma",
+                    },
+                    {
+                      icon: <ShieldCheck size={15} aria-hidden="true" />,
+                      title: "Canal cifrado extremo a extremo",
+                      sub: "Protección criptográfica AES-256-GCM activa",
+                    },
+                    {
+                      icon: <FileCheck2 size={15} aria-hidden="true" />,
+                      title: "Operación guiada bilateral",
+                      sub: "Hoja de ruta y borrador de contrato privado",
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.title}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px",
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "rgba(9, 13, 10, 0.72)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: "30px",
+                          height: "30px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "rgba(16, 61, 43, 0.48)",
+                          border: "1px solid var(--vm-border-emerald)",
+                          color: "var(--vm-brand-accent)",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.icon}
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--vm-text-primary)" }}>
+                          {item.title}
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          {item.sub}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1111,67 +1180,71 @@ export const HomePage: React.FC = () => {
             }}
           >
             {carsCardTitle && (
-              <Link to="/catalogo?category=coches" className="vm-segment-portal">
-                <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
-                  <img
-                    src="/media/vehicles/taycan-performance.jpg"
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    style={{
-                      width: "76px",
-                      height: "58px",
-                      objectFit: "cover",
-                      borderRadius: "var(--vm-radius-md)",
-                      border: "1px solid var(--vm-border-emerald)",
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <h3 style={{ margin: "0 0 5px", fontSize: "1.22rem" }}>{carsCardTitle}</h3>
-                    {carsCardDesc && (
-                      <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-                        {carsCardDesc}
-                      </p>
-                    )}
+              <TiltShowcaseCard maxTiltDeg={3.5} style={{ minWidth: 0 }}>
+                <Link to="/catalogo?category=coches" className="vm-segment-portal">
+                  <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
+                    <img
+                      src="/media/vehicles/taycan-performance.jpg"
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      style={{
+                        width: "76px",
+                        height: "58px",
+                        objectFit: "cover",
+                        borderRadius: "var(--vm-radius-md)",
+                        border: "1px solid var(--vm-border-emerald)",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <h3 style={{ margin: "0 0 5px", fontSize: "1.22rem" }}>{carsCardTitle}</h3>
+                      {carsCardDesc && (
+                        <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                          {carsCardDesc}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <span className="vm-segment-portal-arrow" aria-hidden="true">
-                  <ArrowRight size={19} />
-                </span>
-              </Link>
+                  <span className="vm-segment-portal-arrow" aria-hidden="true">
+                    <ArrowRight size={19} />
+                  </span>
+                </Link>
+              </TiltShowcaseCard>
             )}
 
             {motosCardTitle && (
-              <Link to="/catalogo?category=motos" className="vm-segment-portal">
-                <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
-                  <img
-                    src="/media/vehicles/ducati-panigale.jpg"
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    style={{
-                      width: "76px",
-                      height: "58px",
-                      objectFit: "cover",
-                      borderRadius: "var(--vm-radius-md)",
-                      border: "1px solid var(--vm-border-emerald)",
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <h3 style={{ margin: "0 0 5px", fontSize: "1.22rem" }}>{motosCardTitle}</h3>
-                    {motosCardDesc && (
-                      <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-                        {motosCardDesc}
-                      </p>
-                    )}
+              <TiltShowcaseCard maxTiltDeg={3.5} style={{ minWidth: 0 }}>
+                <Link to="/catalogo?category=motos" className="vm-segment-portal">
+                  <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
+                    <img
+                      src="/media/vehicles/ducati-panigale.jpg"
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      style={{
+                        width: "76px",
+                        height: "58px",
+                        objectFit: "cover",
+                        borderRadius: "var(--vm-radius-md)",
+                        border: "1px solid var(--vm-border-emerald)",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <h3 style={{ margin: "0 0 5px", fontSize: "1.22rem" }}>{motosCardTitle}</h3>
+                      {motosCardDesc && (
+                        <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                          {motosCardDesc}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <span className="vm-segment-portal-arrow" aria-hidden="true">
-                  <ArrowRight size={19} />
-                </span>
-              </Link>
+                  <span className="vm-segment-portal-arrow" aria-hidden="true">
+                    <ArrowRight size={19} />
+                  </span>
+                </Link>
+              </TiltShowcaseCard>
             )}
           </div>
 
@@ -1552,7 +1625,7 @@ export const HomePage: React.FC = () => {
             year: Number(valYear) || 2023,
             mileage_km: Number(valKm) || 24000,
             power_cv: Number(valCv) || 250,
-            fuel_type: "gasolina",
+            fuel_type: valFuel || "gasolina",
           },
         }
       );
@@ -1575,6 +1648,7 @@ export const HomePage: React.FC = () => {
     params.set("year", valYear);
     params.set("km", valKm);
     params.set("cv", valCv);
+    params.set("fuel", valFuel || "gasolina");
     if (valResult?.ideal_recommended_eur) {
       params.set("price", String(valResult.ideal_recommended_eur));
     }
@@ -1764,6 +1838,38 @@ export const HomePage: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label
+                  htmlFor="vm-val-fuel"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Combustible a tasar
+                </label>
+                <select
+                  id="vm-val-fuel"
+                  className="vm-select"
+                  value={valFuel}
+                  onChange={(e) => {
+                    setValFuel(e.target.value);
+                    setValResult(null);
+                  }}
+                >
+                  {(config.sections.catalog_schema.allowed_fuel_types?.length
+                    ? config.sections.catalog_schema.allowed_fuel_types
+                    : [
+                        { value: "gasolina", label: "Gasolina" },
+                        { value: "diesel", label: "Diésel" },
+                        { value: "hibrido", label: "Híbrido" },
+                        { value: "electrico", label: "Eléctrico" },
+                      ]
+                  ).map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <button
                 type="submit"
                 className="vm-btn vm-btn-primary"
@@ -1844,8 +1950,25 @@ export const HomePage: React.FC = () => {
                   </div>
                 </div>
 
-                <div data-testid="vm-valuation-range-gauge" className="vm-valuation-gauge" aria-hidden="true">
-                  <div className="vm-valuation-gauge-fill" />
+                <div
+                  data-testid="vm-home-valuation-gauge"
+                  style={{ display: "grid", gap: "6px" }}
+                >
+                  <div data-testid="vm-valuation-range-gauge" className="vm-valuation-gauge" aria-hidden="true">
+                    <div className="vm-valuation-gauge-fill" />
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: "0.75rem",
+                      color: "var(--vm-text-secondary)",
+                    }}
+                  >
+                    <span>Liquidez rápida</span>
+                    <span style={{ color: "var(--vm-brand-accent)", fontWeight: 700 }}>Punto óptimo</span>
+                    <span>Máximo mercado</span>
+                  </div>
                 </div>
 
                 <div

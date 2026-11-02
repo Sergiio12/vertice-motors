@@ -201,6 +201,103 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
         </p>
       )}
 
+      {fin?.composition_shares_pct && (
+        <div
+          data-testid="vm-financing-composition-bar"
+          className="vm-surface-enter"
+          style={{
+            marginTop: "14px",
+            padding: "12px 14px",
+            borderRadius: "var(--vm-radius-md)",
+            backgroundColor: "var(--vm-bg-elevated)",
+            border: "1px solid var(--vm-border-subtle)",
+            display: "grid",
+            gap: "8px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: "6px",
+              fontSize: "0.78rem",
+              color: "var(--vm-text-secondary)",
+            }}
+          >
+            <span>Reparto real de la operación (calculado en servidor)</span>
+            <span className="vm-mono" style={{ color: "var(--vm-text-primary)", fontWeight: 600 }}>
+              Cuota: {formatPrice(fin.monthly_installment_eur)}/mes
+            </span>
+          </div>
+
+          <div
+            aria-hidden="true"
+            style={{
+              display: "flex",
+              width: "100%",
+              height: "10px",
+              borderRadius: "999px",
+              overflow: "hidden",
+              backgroundColor: "var(--vm-bg-surface)",
+              border: "1px solid var(--vm-border-subtle)",
+              gap: "2px",
+            }}
+          >
+            <span
+              style={{
+                width: `${fin.composition_shares_pct.down_payment_share_pct}%`,
+                backgroundColor: "var(--vm-brand-accent)",
+              }}
+            />
+            <span
+              style={{
+                width: `${fin.composition_shares_pct.principal_share_pct}%`,
+                backgroundColor: "#2563EB",
+              }}
+            />
+            <span
+              style={{
+                width: `${fin.composition_shares_pct.interest_and_fees_share_pct}%`,
+                backgroundColor: "#E5B24A",
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px 14px",
+              fontSize: "0.78rem",
+              color: "var(--vm-text-secondary)",
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span
+                aria-hidden="true"
+                style={{ width: "8px", height: "8px", borderRadius: "999px", backgroundColor: "var(--vm-brand-accent)" }}
+              />
+              <span>Entrada ({fin.composition_shares_pct.down_payment_share_pct} %)</span>
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span
+                aria-hidden="true"
+                style={{ width: "8px", height: "8px", borderRadius: "999px", backgroundColor: "#2563EB" }}
+              />
+              <span>Capital ({fin.composition_shares_pct.principal_share_pct} %)</span>
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span
+                aria-hidden="true"
+                style={{ width: "8px", height: "8px", borderRadius: "999px", backgroundColor: "#E5B24A" }}
+              />
+              <span>Intereses y comisión ({fin.composition_shares_pct.interest_and_fees_share_pct} %)</span>
+            </span>
+          </div>
+        </div>
+      )}
+
       <div style={{ marginTop: "14px", display: "grid", gap: "12px" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           <button

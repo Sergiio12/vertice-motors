@@ -249,7 +249,7 @@ export const AccountPortalPage: React.FC = () => {
   const [year, setYear] = useState(() => searchParams.get("year") || "2024");
   const [mileageKm, setMileageKm] = useState(() => searchParams.get("km") || "12000");
   const [powerCv, setPowerCv] = useState(() => searchParams.get("cv") || "300");
-  const [fuelType, setFuelType] = useState("gasolina");
+  const [fuelType, setFuelType] = useState(() => searchParams.get("fuel") || "gasolina");
   const [transmission, setTransmission] = useState("automatico");
   const [priceEur, setPriceEur] = useState(() => searchParams.get("price") || "48900");
   const [csvImportOpen, setCsvImportOpen] = useState(false);

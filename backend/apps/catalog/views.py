@@ -2253,6 +2253,35 @@ class PublicListingQuoteView(APIView):
         return Response(quote, status=status.HTTP_200_OK)
 
 
+class PublicListingRegionalTransferMatrixView(APIView):
+    """Compara en servidor ITP, tasa DGT y precio llave en mano en todas las CC.AA. configuradas."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug: str):
+        from apps.catalog.calculators import build_regional_transfer_matrix
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        default_sale_mode = "professional" if listing.owner.seller_type == "professional" else "private"
+        sale_mode = str(request.query_params.get("sale_mode") or default_sale_mode).strip()
+        payload = build_regional_transfer_matrix(
+            price_eur=listing.price_eur,
+            sale_mode=sale_mode,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 class PublicVehicleCompareView(APIView):
     """Genera matriz comparativa en servidor con destacados objetivos (mejor precio, menor km, mayor potencia)."""
 

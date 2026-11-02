@@ -15,6 +15,11 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/", views.PublicListingDetailView.as_view(), name="catalog-listing-detail"),
     path("catalog/listings/<slug:slug>/similar/", views.PublicListingSimilarView.as_view(), name="catalog-listing-similar"),
     path("catalog/listings/<slug:slug>/quote/", views.PublicListingQuoteView.as_view(), name="catalog-listing-quote"),
+    path(
+        "catalog/listings/<slug:slug>/regional-transfer-matrix/",
+        views.PublicListingRegionalTransferMatrixView.as_view(),
+        name="catalog-listing-regional-transfer-matrix",
+    ),
     path("catalog/listings/<slug:slug>/financing-scenarios/", views.PublicListingFinancingScenariosView.as_view(), name="catalog-listing-financing-scenarios"),
     path("catalog/listings/<slug:slug>/cash-vs-financing/", views.PublicListingCashVsFinancingView.as_view(), name="catalog-listing-cash-vs-financing"),
     path("catalog/listings/<slug:slug>/economy-check/", views.PublicListingEconomyCheckView.as_view(), name="catalog-listing-economy-check"),

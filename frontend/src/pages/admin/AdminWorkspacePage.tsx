@@ -1013,7 +1013,7 @@ export const AdminWorkspacePage: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="Inspección de anuncio"
-            className="vm-admin-drawer"
+            className="vm-admin-drawer vm-drawer-slide-in"
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
               <div>

@@ -114,6 +114,19 @@ def calculate_vehicle_quote(
     net_effective = max(1.0, float(principal_eur - opening_fee_eur))
     tae_pct = _solve_exact_annual_tae(net_effective, float(monthly_installment_eur), clean_months) if principal_eur > 0 else 0.0
 
+    total_outlay_eur = dp_eur + principal_eur + total_interest_eur + opening_fee_eur
+    if total_outlay_eur > 0:
+        down_payment_share_pct = round((dp_eur / total_outlay_eur) * 100.0, 1)
+        principal_share_pct = round((principal_eur / total_outlay_eur) * 100.0, 1)
+        interest_and_fees_share_pct = round(
+            max(0.0, 100.0 - down_payment_share_pct - principal_share_pct),
+            1,
+        )
+    else:
+        down_payment_share_pct = 0.0
+        principal_share_pct = 0.0
+        interest_and_fees_share_pct = 0.0
+
     terms_months = [m for m in (24, 36, 48, 60, 72, 84, 96, 108, 120) if m <= max_months]
     terms_labeled = [
         {
@@ -150,6 +163,11 @@ def calculate_vehicle_quote(
             "monthly_installment_eur": monthly_installment_eur,
             "total_interest_eur": total_interest_eur,
             "total_owed_eur": total_owed_eur,
+            "composition_shares_pct": {
+                "down_payment_share_pct": down_payment_share_pct,
+                "principal_share_pct": principal_share_pct,
+                "interest_and_fees_share_pct": interest_and_fees_share_pct,
+            },
         },
     }
 
@@ -2820,6 +2838,69 @@ def build_seller_smart_reply(
         "listed_price_eur": listed_eur,
         "reply_text_es": reply_text,
     }
+
+
+def build_regional_transfer_matrix(
+    *,
+    price_eur: int,
+    sale_mode: str = "private",
+) -> dict[str, Any]:
+    """Calcula en servidor la comparativa autonómica completa de transferencia e ITP."""
+    regional_cfg = get_published_section("regional")
+    rates_map: dict[str, float] = regional_cfg.get("transfer_tax_rates_by_region") or {
+        "Madrid": 4.0,
+        "Andalucía": 4.0,
+        "Cataluña": 5.0,
+        "Comunidad Valenciana": 6.0,
+        "Extremadura": 6.0,
+        "Galicia": 8.0,
+        "País Vasco": 4.0,
+        "Castilla y León": 5.0,
+        "Canarias": 5.5,
+        "Otras comunidades": 5.0,
+    }
+    clean_mode = sale_mode if sale_mode in ("private", "professional") else "private"
+
+    raw_rows: list[dict[str, Any]] = []
+    for reg_name in rates_map.keys():
+        quote = calculate_vehicle_quote(
+            price_eur=int(price_eur),
+            region=str(reg_name),
+            sale_mode=clean_mode,
+            down_payment_pct=20,
+            months=60,
+        )["transfer"]
+        raw_rows.append(
+            {
+                "region": str(reg_name),
+                "itp_rate_pct": quote["itp_rate_pct"],
+                "itp_tax_eur": quote["itp_tax_eur"],
+                "dgt_fee_eur": quote["dgt_fee_eur"],
+                "total_acquisition_eur": quote["total_acquisition_eur"],
+            }
+        )
+
+    raw_rows.sort(key=lambda r: (r["total_acquisition_eur"], r["region"]))
+    min_total = raw_rows[0]["total_acquisition_eur"] if raw_rows else int(price_eur)
+    max_total = raw_rows[-1]["total_acquisition_eur"] if raw_rows else int(price_eur)
+
+    enriched_rows = [
+        {
+            **row,
+            "saving_vs_highest_eur": max(0, max_total - row["total_acquisition_eur"]),
+            "is_lowest_tax": row["total_acquisition_eur"] == min_total,
+        }
+        for row in raw_rows
+    ]
+
+    return {
+        "sale_mode": clean_mode,
+        "lowest_region": enriched_rows[0]["region"] if enriched_rows else "Madrid",
+        "highest_region": enriched_rows[-1]["region"] if enriched_rows else "Madrid",
+        "max_regional_saving_eur": max(0, max_total - min_total),
+        "regions": enriched_rows,
+    }
+
 
 
 

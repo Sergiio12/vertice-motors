@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
-import type { ServerVehicleQuoteResponse } from "../types/domain";
+import type { RegionalTransferMatrixResponse, ServerVehicleQuoteResponse } from "../types/domain";
 
 interface TransferCostCalculatorProps {
   slug: string;
@@ -110,6 +110,9 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   const [deliveryCity, setDeliveryCity] = useState<string>("Cáceres");
   const [deliveryResult, setDeliveryResult] = useState<DeliveryEstimateResult | null>(null);
   const [loadingDelivery, setLoadingDelivery] = useState<boolean>(false);
+
+  const [regionalMatrix, setRegionalMatrix] = useState<RegionalTransferMatrixResponse | null>(null);
+  const [loadingRegionalMatrix, setLoadingRegionalMatrix] = useState<boolean>(false);
 
   useEffect(() => {
     setSaleMode(sellerType === "professional" ? "professional" : "private");
@@ -378,7 +381,156 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
               ? "Ocultar cálculo de entrega"
               : "Calcular recogida o envío a mi ciudad"}
           </button>
+
+          <button
+            type="button"
+            disabled={loadingRegionalMatrix}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            onClick={async () => {
+              if (regionalMatrix) {
+                setRegionalMatrix(null);
+                return;
+              }
+              setLoadingRegionalMatrix(true);
+              try {
+                const res = await apiRequest<RegionalTransferMatrixResponse>(
+                  `/api/v1/catalog/listings/${slug}/regional-transfer-matrix/?sale_mode=${saleMode}`
+                );
+                if (res && Array.isArray(res.regions)) {
+                  setRegionalMatrix(res);
+                }
+              } catch {
+                setRegionalMatrix(null);
+              } finally {
+                setLoadingRegionalMatrix(false);
+              }
+            }}
+          >
+            {regionalMatrix
+              ? "Ocultar comparativa autonómica"
+              : "Comparar impuesto por Comunidad Autónoma"}
+          </button>
         </div>
+
+        {regionalMatrix && (
+          <div
+            data-testid="vm-regional-matrix-panel"
+            className="vm-surface-enter"
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-emerald)",
+              display: "grid",
+              gap: "10px",
+              minWidth: 0,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: "0.95rem" }}>
+                  Comparativa oficial de transferencia por Comunidad Autónoma
+                </h3>
+                <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                  Calculada al 100 % en servidor según tu modalidad fiscal actual. Pulsa cualquier comunidad para aplicarla al instante.
+                </p>
+              </div>
+              {regionalMatrix.max_regional_saving_eur > 0 && (
+                <span className="vm-badge vm-badge-accent">
+                  Diferencia máxima: {formatPrice(regionalMatrix.max_regional_saving_eur)}
+                </span>
+              )}
+            </div>
+
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla comparativa autonómica de impuestos"
+              style={{ overflowX: "auto", maxWidth: "100%" }}
+            >
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "0.8125rem",
+                  minWidth: "460px",
+                }}
+              >
+                <thead>
+                  <tr style={{ borderBottom: "1px solid var(--vm-border-subtle)", textAlign: "left" }}>
+                    <th style={{ padding: "8px 6px", color: "var(--vm-text-secondary)", fontWeight: 600 }}>Comunidad</th>
+                    <th style={{ padding: "8px 6px", color: "var(--vm-text-secondary)", fontWeight: 600 }}>Tipo ITP</th>
+                    <th style={{ padding: "8px 6px", color: "var(--vm-text-secondary)", fontWeight: 600 }}>Impuesto</th>
+                    <th style={{ padding: "8px 6px", color: "var(--vm-text-secondary)", fontWeight: 600 }}>Llave en mano</th>
+                    <th style={{ padding: "8px 6px", color: "var(--vm-text-secondary)", fontWeight: 600 }}>Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {regionalMatrix.regions.map((row) => {
+                    const isCurrent = row.region === selectedRegion;
+                    return (
+                      <tr
+                        key={row.region}
+                        style={{
+                          borderBottom: "1px solid var(--vm-border-subtle)",
+                          backgroundColor: isCurrent ? "rgba(16, 61, 43, 0.34)" : "transparent",
+                        }}
+                      >
+                        <td style={{ padding: "8px 6px", fontWeight: isCurrent ? 700 : 500 }}>
+                          <span>{row.region}</span>
+                          {row.is_lowest_tax && regionalMatrix.max_regional_saving_eur > 0 && (
+                            <span
+                              className="vm-badge vm-badge-accent"
+                              style={{ marginLeft: "6px", fontSize: "0.75rem", padding: "1px 6px" }}
+                            >
+                              Menor carga
+                            </span>
+                          )}
+                        </td>
+                        <td className="vm-mono" style={{ padding: "8px 6px" }}>
+                          {row.itp_rate_pct} %
+                        </td>
+                        <td className="vm-mono" style={{ padding: "8px 6px" }}>
+                          {formatPrice(row.itp_tax_eur)}
+                        </td>
+                        <td
+                          className="vm-mono"
+                          style={{
+                            padding: "8px 6px",
+                            fontWeight: 700,
+                            color: row.is_lowest_tax ? "var(--vm-accent-ink)" : "var(--vm-text-primary)",
+                          }}
+                        >
+                          {formatPrice(row.total_acquisition_eur)}
+                        </td>
+                        <td style={{ padding: "8px 6px" }}>
+                          <button
+                            type="button"
+                            aria-label={isCurrent ? `Seleccionada: ${row.region}` : `Aplicar ${row.region}`}
+                            disabled={isCurrent}
+                            onClick={() => setSelectedRegion(row.region)}
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            style={{ minHeight: "30px", padding: "4px 10px", fontSize: "0.78rem" }}
+                          >
+                            {isCurrent ? "Seleccionada" : "Aplicar"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {ownershipCost && (
           <div
