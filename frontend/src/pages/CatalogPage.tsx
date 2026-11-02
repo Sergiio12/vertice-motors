@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { BellPlus, RotateCcw, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { BellPlus, Calculator, RotateCcw, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
@@ -38,6 +38,25 @@ export const CatalogPage: React.FC = () => {
   const [advisorResult, setAdvisorResult] = useState<{
     advisor_summary_es: string;
     results: VehicleListing[];
+  } | null>(null);
+  const [affordabilityOpen, setAffordabilityOpen] = useState(false);
+  const [affordabilityMonthly, setAffordabilityMonthly] = useState("480");
+  const [affordabilitySavings, setAffordabilitySavings] = useState("8500");
+  const [affordabilityTermMonths, setAffordabilityTermMonths] = useState("60");
+  const [affordabilityRegion, setAffordabilityRegion] = useState("Madrid");
+  const [affordabilityLoading, setAffordabilityLoading] = useState(false);
+  const [affordabilityResult, setAffordabilityResult] = useState<{
+    max_monthly_eur: number;
+    down_payment_eur: number;
+    months: number;
+    region: string;
+    max_vehicle_price_eur: number;
+    max_total_budget_eur: number;
+    max_financed_principal_eur?: number;
+    estimated_transfer_eur: number;
+    matching_vehicles_count?: number;
+    summary_es: string;
+    recommended_listings?: VehicleListing[];
   } | null>(null);
 
   const category = searchParams.get("category") ?? "";
@@ -320,10 +339,28 @@ export const CatalogPage: React.FC = () => {
               type="button"
               className={`vm-btn vm-toolbar-full ${advisorOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
               aria-expanded={advisorOpen}
-              onClick={() => setAdvisorOpen((v) => !v)}
+              onClick={() => {
+                setAdvisorOpen((v) => !v);
+                setAffordabilityOpen(false);
+              }}
             >
               <Sparkles size={16} aria-hidden="true" />
               <span>Asistente de recomendación</span>
+            </button>
+          )}
+
+          {isFeatureEnabled("financing_simulator") && (
+            <button
+              type="button"
+              className={`vm-btn ${affordabilityOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              aria-expanded={affordabilityOpen}
+              onClick={() => {
+                setAffordabilityOpen((v) => !v);
+                setAdvisorOpen(false);
+              }}
+            >
+              <Calculator size={16} aria-hidden="true" />
+              <span>Calcular mi presupuesto mensual</span>
             </button>
           )}
 
@@ -796,7 +833,7 @@ export const CatalogPage: React.FC = () => {
                 {advisorResult.advisor_summary_es}
               </p>
               {advisorResult.results.length > 0 && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "12px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))", gap: "12px" }}>
                   {advisorResult.results.slice(0, 3).map((rec) => (
                     <div
                       key={rec.public_id}
@@ -836,6 +873,241 @@ export const CatalogPage: React.FC = () => {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {affordabilityOpen && (
+        <section
+          aria-label="Calculadora inversa de presupuesto mensual"
+          className="vm-card"
+          style={{
+            padding: "18px",
+            marginBottom: "18px",
+            display: "grid",
+            gap: "14px",
+            borderColor: "var(--vm-border-emerald)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: "1.08rem" }}>Calculadora de presupuesto real</h2>
+              <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                Calcula el precio máximo orientativo del vehículo descontando mantenimiento, seguro e impuestos autonómicos.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={() => setAffordabilityOpen(false)}
+            >
+              Cerrar
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
+              gap: "12px",
+              alignItems: "end",
+            }}
+          >
+            <div>
+              <label htmlFor="aff-monthly" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Presupuesto total (€/mes)
+              </label>
+              <input
+                id="aff-monthly"
+                type="number"
+                min="120"
+                step="20"
+                className="vm-input"
+                value={affordabilityMonthly}
+                onChange={(e) => setAffordabilityMonthly(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="aff-savings" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Entrada disponible (€)
+              </label>
+              <input
+                id="aff-savings"
+                type="number"
+                min="0"
+                step="500"
+                className="vm-input"
+                value={affordabilitySavings}
+                onChange={(e) => setAffordabilitySavings(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="aff-term" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Plazo de financiación
+              </label>
+              <select
+                id="aff-term"
+                className="vm-select"
+                value={affordabilityTermMonths}
+                onChange={(e) => setAffordabilityTermMonths(e.target.value)}
+              >
+                {[36, 48, 60, 72, 84].map((m) => (
+                  <option key={m} value={m}>
+                    {m} meses
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="aff-region" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Comunidad autónoma
+              </label>
+              <select
+                id="aff-region"
+                className="vm-select"
+                value={affordabilityRegion}
+                onChange={(e) => setAffordabilityRegion(e.target.value)}
+              >
+                {Object.keys(config.sections.regional.transfer_tax_rates_by_region ?? { Madrid: 4.0 }).map((reg) => (
+                  <option key={reg} value={reg}>
+                    {reg}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                className="vm-btn vm-btn-primary"
+                disabled={affordabilityLoading}
+                style={{ width: "100%" }}
+                onClick={async () => {
+                  setAffordabilityLoading(true);
+                  try {
+                    const res = await apiRequest<NonNullable<typeof affordabilityResult>>(
+                      "/api/v1/catalog/affordability/",
+                      {
+                        method: "POST",
+                        body: {
+                          max_monthly_eur: Number(affordabilityMonthly) || 480,
+                          down_payment_eur: Number(affordabilitySavings) || 0,
+                          months: Number(affordabilityTermMonths) || 60,
+                          region: affordabilityRegion,
+                          category_slug: category,
+                        },
+                      }
+                    );
+                    setAffordabilityResult(res);
+                  } catch {
+                    setAffordabilityResult(null);
+                  } finally {
+                    setAffordabilityLoading(false);
+                  }
+                }}
+              >
+                {affordabilityLoading ? "Calculando..." : "Calcular presupuesto real"}
+              </button>
+            </div>
+          </div>
+
+          {affordabilityResult && (
+            <div style={{ display: "grid", gap: "12px", paddingTop: "12px", borderTop: "1px solid var(--vm-border-subtle)" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>Precio máx. vehículo</div>
+                  <div className="vm-mono" style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--vm-brand-accent)", marginTop: "2px" }}>
+                    {formatPrice(affordabilityResult.max_vehicle_price_eur)}
+                  </div>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>Presupuesto total llave en mano</div>
+                  <div className="vm-mono" style={{ fontSize: "1.02rem", fontWeight: 700, marginTop: "2px" }}>
+                    {formatPrice(affordabilityResult.max_total_budget_eur)}
+                  </div>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>Impuestos y cambio nombre</div>
+                  <div className="vm-mono" style={{ fontSize: "1.02rem", fontWeight: 700, marginTop: "2px" }}>
+                    {formatPrice(affordabilityResult.estimated_transfer_eur)}
+                  </div>
+                </div>
+                <div style={{ padding: "10px 12px", borderRadius: "var(--vm-radius-md)", backgroundColor: "var(--vm-bg-elevated)", border: "1px solid var(--vm-border-subtle)" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>Vehículos en rango</div>
+                  <div className="vm-mono" style={{ fontSize: "1.02rem", fontWeight: 700, marginTop: "2px" }}>
+                    {affordabilityResult.matching_vehicles_count ?? 0} disponibles
+                  </div>
+                </div>
+              </div>
+
+              <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-primary)" }}>
+                {affordabilityResult.summary_es}
+              </p>
+
+              {(affordabilityResult.recommended_listings ?? []).length > 0 && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  {(affordabilityResult.recommended_listings ?? []).slice(0, 3).map((rec) => (
+                    <div
+                      key={rec.public_id}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: "0.86rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {rec.title}
+                        </strong>
+                        <span className="vm-mono" style={{ fontSize: "0.82rem", color: "var(--vm-brand-accent)" }}>
+                          {formatPrice(rec.price_eur)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                        onClick={() => navigate(`/vehiculo/${rec.slug}`)}
+                      >
+                        Ver ficha
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                  onClick={() => {
+                    updateFilter("max_price", String(Math.round(affordabilityResult.max_vehicle_price_eur)));
+                    setAffordabilityOpen(false);
+                  }}
+                >
+                  Filtrar catálogo hasta este importe
+                </button>
+              </div>
             </div>
           )}
         </section>

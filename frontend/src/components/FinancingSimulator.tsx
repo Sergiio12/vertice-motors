@@ -273,7 +273,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
               gap: "10px",
             }}
           >
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "10px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: "10px" }}>
               <div>
                 <label htmlFor="trd-model" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
                   Modelo actual

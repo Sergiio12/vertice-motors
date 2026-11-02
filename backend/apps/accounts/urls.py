@@ -20,6 +20,7 @@ urlpatterns = [
     path("auth/sessions/", views.UserSessionListView.as_view(), name="auth-sessions"),
     path("auth/sessions/revoke-others/", views.UserSessionRevokeOthersView.as_view(), name="auth-sessions-revoke-others"),
     path("auth/sessions/<str:session_token>/revoke/", views.UserSessionRevokeView.as_view(), name="auth-session-revoke"),
+    path("auth/password/change/", views.PasswordChangeView.as_view(), name="auth-pw-change"),
     path("auth/password-reset/request/", views.PasswordResetRequestView.as_view(), name="auth-pw-reset-request"),
     path("auth/password-reset/confirm/", views.PasswordResetConfirmView.as_view(), name="auth-pw-reset-confirm"),
     path("auth/account/delete/", views.AccountDeleteView.as_view(), name="auth-account-delete"),

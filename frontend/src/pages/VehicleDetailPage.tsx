@@ -14,9 +14,11 @@ import {
   Heart,
   MapPin,
   Scale,
+  Share2,
   Trash2,
   TrendingDown,
   X,
+  Check,
 } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
@@ -149,6 +151,7 @@ export const VehicleDetailPage: React.FC = () => {
   const [editStatus, setEditStatus] = useState("published");
   const [editDesc, setEditDesc] = useState("");
   const [adminFeedback, setAdminFeedback] = useState<string>("");
+  const [linkCopied, setLinkCopied] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const calcRailRef = useRef<HTMLDivElement | null>(null);
 
@@ -185,7 +188,11 @@ export const VehicleDetailPage: React.FC = () => {
   }, [vehicle, config.sections.visual_identity.brand_name]);
 
   useEffect(() => {
-    if (!lightboxOpen && !adminEditOpen) return;
+    if (!lightboxOpen && !adminEditOpen) {
+      document.body.style.overflow = "";
+      return;
+    }
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setLightboxOpen(false);
@@ -202,7 +209,10 @@ export const VehicleDetailPage: React.FC = () => {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [lightboxOpen, adminEditOpen, galleryUrls, activeImage]);
 
   useEffect(() => {
@@ -237,6 +247,29 @@ export const VehicleDetailPage: React.FC = () => {
         setEditMileage(String(res.mileage_km));
         setEditStatus(res.status);
         setEditDesc(res.description || "");
+        if (res.status === "published" && typeof window !== "undefined") {
+          try {
+            const raw = window.sessionStorage.getItem("vm_recent_vehicles_v1");
+            const parsed: VehicleListing[] = raw ? JSON.parse(raw) : [];
+            const snapshot: VehicleListing = {
+              ...res,
+              status: "published",
+              primary_image: firstImg,
+              images: undefined,
+              gallery_preview_urls: undefined,
+              price_history: undefined,
+            };
+            const nextRecent = [
+              snapshot,
+              ...(Array.isArray(parsed) ? parsed : []).filter(
+                (item) => item && item.public_id !== res.public_id && item.status === "published"
+              ),
+            ].slice(0, 4);
+            window.sessionStorage.setItem("vm_recent_vehicles_v1", JSON.stringify(nextRecent));
+          } catch {
+            // Silencioso en modos privados sin sessionStorage
+          }
+        }
       })
       .catch(() => {
         if (active) setNotFound(true);
@@ -1402,6 +1435,36 @@ export const VehicleDetailPage: React.FC = () => {
                   <span>{compared ? "Ver en comparador" : "Comparar"}</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary"
+                style={{ flex: "1 1 140px" }}
+                onClick={async () => {
+                  const shareUrl =
+                    typeof window !== "undefined"
+                      ? `${window.location.origin}/vehiculo/${vehicle.slug}`
+                      : `/vehiculo/${vehicle.slug}`;
+                  try {
+                    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+                      await navigator.share({ title: vehicle.title, url: shareUrl });
+                      return;
+                    }
+                  } catch {
+                    // Continuar con copia al portapapeles si el usuario cancela el diálogo nativo
+                  }
+                  try {
+                    await navigator.clipboard?.writeText(shareUrl);
+                    setLinkCopied(true);
+                    window.setTimeout(() => setLinkCopied(false), 2400);
+                  } catch {
+                    setLinkCopied(true);
+                  }
+                }}
+              >
+                {linkCopied ? <Check size={16} aria-hidden="true" /> : <Share2 size={16} aria-hidden="true" />}
+                <span>{linkCopied ? "Enlace copiado" : "Compartir enlace"}</span>
+              </button>
             </div>
           </section>
 

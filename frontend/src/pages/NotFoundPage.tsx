@@ -1,10 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Compass, HelpCircle, Search } from "lucide-react";
+import { ArrowLeft, Car, Compass, HelpCircle, Search } from "lucide-react";
 
 export const NotFoundPage: React.FC = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    document.title = "Página no encontrada — VÉRTICE Motors";
+  }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +77,13 @@ export const NotFoundPage: React.FC = () => {
           <Link to="/catalogo" className="vm-btn vm-btn-primary">
             <Compass size={17} aria-hidden="true" />
             <span>Ver catálogo de vehículos</span>
+          </Link>
+          <Link to="/catalogo?category=coches" className="vm-btn vm-btn-secondary">
+            <Car size={17} aria-hidden="true" />
+            <span>Explorar coches</span>
+          </Link>
+          <Link to="/catalogo?category=motos" className="vm-btn vm-btn-secondary">
+            <span>Explorar motos</span>
           </Link>
           <Link to="/" className="vm-btn vm-btn-secondary">
             <ArrowLeft size={17} aria-hidden="true" />

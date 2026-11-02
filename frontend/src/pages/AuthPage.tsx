@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Bell, CalendarCheck2, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
+import { Bell, CalendarCheck2, Check, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
@@ -48,6 +48,18 @@ export const AuthPage: React.FC = () => {
   const [acceptTerms, setAcceptTerms] = useState(false);
 
   const formsCfg = config.sections.forms_workflows;
+
+  useEffect(() => {
+    const modeTitle =
+      mode === "register"
+        ? "Crear cuenta"
+        : mode === "mfa"
+          ? "Verificación MFA"
+          : mode === "recover" || mode === "reset_confirm"
+            ? "Recuperar contraseña"
+            : "Acceso";
+    document.title = `${modeTitle} — ${config.sections.visual_identity.brand_name || "VÉRTICE Motors"}`;
+  }, [mode, config.sections.visual_identity.brand_name]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,19 +377,66 @@ export const AuthPage: React.FC = () => {
                 <label htmlFor="reg-password" className="vm-label">
                   Contraseña (mínimo 10 caracteres)
                 </label>
-                <input
-                  id="reg-password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={10}
-                  autoComplete="new-password"
-                  className="vm-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    id="reg-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={10}
+                    autoComplete="new-password"
+                    className="vm-input"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  >
+                    {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                  </button>
+                </div>
+                <div
+                  aria-live="polite"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                    marginTop: "6px",
+                    fontSize: "0.78rem",
+                    color: "var(--vm-text-secondary)",
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      color: password.length >= 10 ? "var(--vm-brand-accent)" : "var(--vm-text-secondary)",
+                    }}
+                  >
+                    <Check size={13} aria-hidden="true" />
+                    Mínimo 10 caracteres
+                  </span>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      color:
+                        /[A-Za-z]/.test(password) && /\d/.test(password)
+                          ? "var(--vm-brand-accent)"
+                          : "var(--vm-text-secondary)",
+                    }}
+                  >
+                    <Check size={13} aria-hidden="true" />
+                    Combina letras y números
+                  </span>
+                </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: "12px" }}>
                 <div className="vm-field">
                   <label htmlFor="reg-phone" className="vm-label">
                     Teléfono {formsCfg.registration_require_phone ? "*" : ""}
@@ -385,6 +444,7 @@ export const AuthPage: React.FC = () => {
                   <input
                     id="reg-phone"
                     type="tel"
+                    autoComplete="tel"
                     required={formsCfg.registration_require_phone}
                     className="vm-input"
                     value={phone}
@@ -398,6 +458,7 @@ export const AuthPage: React.FC = () => {
                   <input
                     id="reg-city"
                     type="text"
+                    autoComplete="address-level2"
                     className="vm-input"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
@@ -414,7 +475,21 @@ export const AuthPage: React.FC = () => {
                   style={{ marginTop: "4px" }}
                 />
                 <span>
-                  He leído y acepto las condiciones generales del operador y la política de privacidad.
+                  He leído y acepto las{" "}
+                  <Link
+                    to="/p/aviso-legal-operador"
+                    style={{ color: "var(--vm-accent-ink)", textDecoration: "underline" }}
+                  >
+                    condiciones generales del operador
+                  </Link>{" "}
+                  y la{" "}
+                  <Link
+                    to="/p/privacidad"
+                    style={{ color: "var(--vm-accent-ink)", textDecoration: "underline" }}
+                  >
+                    política de privacidad
+                  </Link>
+                  .
                 </span>
               </label>
 
@@ -488,16 +563,26 @@ export const AuthPage: React.FC = () => {
                 <label htmlFor="reset-new-password" className="vm-label">
                   Nueva contraseña (mínimo 10 caracteres)
                 </label>
-                <input
-                  id="reset-new-password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={10}
-                  autoComplete="new-password"
-                  className="vm-input"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    id="reset-new-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={10}
+                    autoComplete="new-password"
+                    className="vm-input"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  >
+                    {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
               <button type="submit" disabled={submitting} className="vm-btn vm-btn-primary">
                 {submitting ? "Actualizando..." : "Guardar nueva contraseña"}

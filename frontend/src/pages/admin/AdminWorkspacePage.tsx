@@ -224,6 +224,10 @@ export const AdminWorkspacePage: React.FC = () => {
     [setSearchParams]
   );
 
+  useEffect(() => {
+    document.title = "Administración ejecutiva — VÉRTICE Motors";
+  }, [activeTab]);
+
   // En vista móvil horizontal, centra automáticamente la píldora activa del módulo seleccionado
   useEffect(() => {
     const rail = document.querySelector(".vm-admin-sidebar") as HTMLElement | null;
@@ -272,6 +276,8 @@ export const AdminWorkspacePage: React.FC = () => {
   const [confirmAttrDeleteId, setConfirmAttrDeleteId] = useState<number | null>(null);
   const [confirmBrandDeleteId, setConfirmBrandDeleteId] = useState<number | null>(null);
   const [confirmFaqDeleteId, setConfirmFaqDeleteId] = useState<number | null>(null);
+  const [cmsSearch, setCmsSearch] = useState<string>("");
+  const [confirmCmsPageDeleteSlug, setConfirmCmsPageDeleteSlug] = useState<string | null>(null);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
   const [cmsPreviewSlugs, setCmsPreviewSlugs] = useState<Record<string, boolean>>({});
   const [newPageTitle, setNewPageTitle] = useState<string>("");
@@ -2547,7 +2553,33 @@ export const AdminWorkspacePage: React.FC = () => {
                   </div>
                 </form>
 
-                {cmsPages.map((pg) => {
+                {cmsPages.length > 0 && (
+                  <div className="vm-field">
+                    <label htmlFor="cms-search-pages" className="vm-label">
+                      Filtrar páginas informativas
+                    </label>
+                    <input
+                      id="cms-search-pages"
+                      type="search"
+                      className="vm-input"
+                      placeholder="Buscar página por título o contenido..."
+                      value={cmsSearch}
+                      onChange={(e) => setCmsSearch(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {cmsPages
+                  .filter((pg) => {
+                    const q = cmsSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      pg.title.toLowerCase().includes(q) ||
+                      (pg.summary || "").toLowerCase().includes(q) ||
+                      pg.body_markdown.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((pg) => {
                   const previewActive = Boolean(cmsPreviewSlugs[pg.slug]);
                   const isProtectedPage = PROTECTED_CMS_PAGE_SLUGS.has(pg.slug);
                   const appendSnippet = (snippet: string) => {
@@ -2621,36 +2653,60 @@ export const AdminWorkspacePage: React.FC = () => {
                           <Link to={`/p/${pg.slug}`} className="vm-btn vm-btn-ghost vm-btn-sm">
                             Ver en la tienda
                           </Link>
-                          {!isProtectedPage && (
-                            <button
-                              type="button"
-                              aria-label={`Eliminar página ${pg.title}`}
-                              className="vm-btn vm-btn-ghost vm-btn-sm"
-                              style={{ color: "var(--vm-status-danger)" }}
-                              onClick={async () => {
-                                try {
-                                  await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
-                                    method: "DELETE",
-                                  });
-                                  setCmsPages((prev) => prev.filter((item) => item.slug !== pg.slug));
-                                  setFeedback({
-                                    ok: true,
-                                    text: `Página «${pg.title}» eliminada.`,
-                                  });
-                                } catch (err) {
-                                  setFeedback({
-                                    ok: false,
-                                    text:
-                                      err instanceof ApiRequestError
-                                        ? err.message
-                                        : "No se pudo eliminar la página.",
-                                  });
-                                }
-                              }}
-                            >
-                              Eliminar
-                            </button>
-                          )}
+                          {!isProtectedPage &&
+                            (confirmCmsPageDeleteSlug === pg.slug ? (
+                              <span style={{ display: "inline-flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                                <button
+                                  type="button"
+                                  aria-label={`Confirmar eliminación de ${pg.title}`}
+                                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                                  style={{
+                                    borderColor: "var(--vm-status-danger)",
+                                    color: "var(--vm-status-danger)",
+                                  }}
+                                  onClick={async () => {
+                                    try {
+                                      await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
+                                        method: "DELETE",
+                                      });
+                                      setConfirmCmsPageDeleteSlug(null);
+                                      setCmsPages((prev) => prev.filter((item) => item.slug !== pg.slug));
+                                      setFeedback({
+                                        ok: true,
+                                        text: `Página «${pg.title}» eliminada.`,
+                                      });
+                                    } catch (err) {
+                                      setFeedback({
+                                        ok: false,
+                                        text:
+                                          err instanceof ApiRequestError
+                                            ? err.message
+                                            : "No se pudo eliminar la página.",
+                                      });
+                                    }
+                                  }}
+                                >
+                                  Confirmar eliminación
+                                </button>
+                                <button
+                                  type="button"
+                                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                                  onClick={() => setConfirmCmsPageDeleteSlug(null)}
+                                >
+                                  Cancelar
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label={`Eliminar página ${pg.title}`}
+                                className="vm-btn vm-btn-ghost vm-btn-sm"
+                                style={{ color: "var(--vm-status-danger)" }}
+                                onClick={() => setConfirmCmsPageDeleteSlug(pg.slug)}
+                              >
+                                Eliminar
+                              </button>
+                            ))}
                           <button
                             type="button"
                             className="vm-btn vm-btn-primary vm-btn-sm"

@@ -20,6 +20,18 @@ export const HomePage: React.FC = () => {
   const navigate = useNavigate();
 
   const [vehicles, setVehicles] = useState<VehicleListing[]>([]);
+  const [recentVehicles, setRecentVehicles] = useState<VehicleListing[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.sessionStorage.getItem("vm_recent_vehicles_v1");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((item) => item && item.public_id && item.status === "published").slice(0, 4)
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const [totalPublished, setTotalPublished] = useState<number>(0);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +97,9 @@ export const HomePage: React.FC = () => {
         body: { listing_public_id: publicId },
       });
       setVehicles((prev) =>
+        prev.map((v) => (v.public_id === publicId ? { ...v, is_favorited: resp.favorited } : v))
+      );
+      setRecentVehicles((prev) =>
         prev.map((v) => (v.public_id === publicId ? { ...v, is_favorited: resp.favorited } : v))
       );
     } catch {
@@ -542,5 +557,61 @@ export const HomePage: React.FC = () => {
       ? home.sections_order
       : ["hero", "featured_vehicles", "categories", "promo_banner", "faq"];
 
-  return <div>{orderedKeys.map((key) => renderSection(key))}</div>;
+  const handleClearRecentVehicles = () => {
+    setRecentVehicles([]);
+    try {
+      window.sessionStorage.removeItem("vm_recent_vehicles_v1");
+    } catch {
+      // Silencioso
+    }
+  };
+
+  return (
+    <div>
+      {orderedKeys.map((key) => renderSection(key))}
+      {recentVehicles.length > 0 && (
+        <section
+          aria-label="Vehículos vistos recientemente"
+          className="vm-container"
+          style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              marginBottom: "18px",
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: "clamp(1.3rem, 2.3vw, 1.7rem)" }}>
+                Vistos recientemente
+              </h2>
+              <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                Retoma en un toque las últimas fichas que has consultado en esta sesión.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="vm-btn vm-btn-ghost vm-btn-sm"
+              onClick={handleClearRecentVehicles}
+            >
+              Borrar historial reciente
+            </button>
+          </div>
+          <div className="vm-catalog-grid">
+            {recentVehicles.map((vehicle) => (
+              <VehicleCard
+                key={`recent-${vehicle.public_id}`}
+                vehicle={vehicle}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
 };

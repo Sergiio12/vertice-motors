@@ -203,6 +203,7 @@ export const HelpManualPage: React.FC = () => {
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
 
   useEffect(() => {
+    document.title = "Guía práctica de uso — VÉRTICE Motors";
     let active = true;
     void apiRequest<{ results?: FaqItem[] }>("/api/v1/cms/faqs/")
       .then((res) => {
@@ -274,7 +275,7 @@ export const HelpManualPage: React.FC = () => {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
             gap: "16px",
             marginTop: "24px",
             alignItems: "end",
@@ -284,7 +285,7 @@ export const HelpManualPage: React.FC = () => {
             <label htmlFor="manual-search" className="vm-label">
               Buscar una duda o función
             </label>
-            <div style={{ position: "relative" }}>
+            <div style={{ display: "flex", gap: "8px" }}>
               <input
                 id="manual-search"
                 type="search"
@@ -293,6 +294,15 @@ export const HelpManualPage: React.FC = () => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
+              {query.trim().length > 0 && (
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                  onClick={() => setQuery("")}
+                >
+                  Limpiar
+                </button>
+              )}
             </div>
           </div>
 
@@ -343,7 +353,7 @@ export const HelpManualPage: React.FC = () => {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))",
             gap: "20px",
           }}
         >

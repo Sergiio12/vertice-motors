@@ -6,8 +6,10 @@ import secrets
 from datetime import timedelta
 
 import pyotp
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.sessions.models import Session
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -549,6 +551,8 @@ class UserSessionRevokeView(APIView):
         if request.session.get("vm_tracked_session_id") == session_token:
             logout(request)
             return Response({"revoked": True, "loggedOutCurrent": True})
+        if session_obj.django_session_key:
+            Session.objects.filter(session_key=session_obj.django_session_key).delete()
         return Response({"revoked": True, "loggedOutCurrent": False})
 
 
@@ -557,11 +561,13 @@ class UserSessionRevokeOthersView(APIView):
 
     def post(self, request):
         current_token = request.session.get("vm_tracked_session_id", "")
-        revoked_count = (
-            UserSession.objects.filter(user=request.user, is_revoked=False)
-            .exclude(session_token=current_token)
-            .update(is_revoked=True)
+        other_qs = UserSession.objects.filter(user=request.user, is_revoked=False).exclude(
+            session_token=current_token
         )
+        peer_keys = [k for k in other_qs.values_list("django_session_key", flat=True) if k]
+        revoked_count = other_qs.update(is_revoked=True)
+        if peer_keys:
+            Session.objects.filter(session_key__in=peer_keys).delete()
         record_audit_event(
             domain="auth",
             action="other_sessions_revoked",
@@ -570,6 +576,117 @@ class UserSessionRevokeOthersView(APIView):
             request=request,
         )
         return Response({"revokedCount": revoked_count})
+
+
+class PasswordChangeView(APIView):
+    """Rotación autenticada de contraseña con renovación de sesión actual y revocación inmediata de otros puestos."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        user: User = request.user
+        data = request.data if isinstance(request.data, dict) else {}
+        current_password = str(data.get("current_password") or "")
+        new_password = str(data.get("new_password") or "")
+
+        if not current_password or not user.check_password(current_password):
+            record_audit_event(
+                domain="auth",
+                action="password_change_denied",
+                outcome="denied",
+                summary="Intento fallido de cambio de contraseña por contraseña actual incorrecta.",
+                actor=user,
+                request=request,
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_current_password",
+                        "message": "La contraseña actual indicada no es correcta.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(new_password) < 10:
+            return Response(
+                {
+                    "error": {
+                        "code": "weak_password",
+                        "message": "La nueva contraseña debe tener al menos 10 caracteres.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if user.check_password(new_password):
+            return Response(
+                {
+                    "error": {
+                        "code": "password_unchanged",
+                        "message": "La nueva contraseña debe ser distinta de la contraseña actual.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response(
+                {
+                    "error": {
+                        "code": "weak_password",
+                        "message": " ".join(exc.messages) or "La nueva contraseña no supera los requisitos de seguridad.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        current_token = str(request.session.get("vm_tracked_session_id") or "")
+        with transaction.atomic():
+            user.set_password(new_password)
+            user.save(update_fields=["password", "updated_at"])
+            update_session_auth_hash(request, user)
+            request.session.cycle_key()
+            new_django_key = request.session.session_key or ""
+
+            if current_token and new_django_key:
+                UserSession.objects.filter(user=user, session_token=current_token).update(
+                    django_session_key=new_django_key,
+                    last_seen_at=timezone.now(),
+                )
+
+            other_qs = UserSession.objects.filter(user=user, is_revoked=False)
+            if current_token:
+                other_qs = other_qs.exclude(session_token=current_token)
+            peer_django_keys = [
+                k for k in other_qs.values_list("django_session_key", flat=True) if k and k != new_django_key
+            ]
+            revoked_count = other_qs.update(is_revoked=True)
+            if peer_django_keys:
+                Session.objects.filter(session_key__in=peer_django_keys).delete()
+
+            record_audit_event(
+                domain="auth",
+                action="password_changed",
+                outcome="success",
+                summary=f"Contraseña actualizada por el titular ({revoked_count} sesiones adicionales revocadas).",
+                actor=user,
+                request=request,
+                target_type="User",
+                target_id=str(user.public_id),
+            )
+
+        return Response(
+            {
+                "updated": True,
+                "revoked_other_sessions": revoked_count,
+                "csrfToken": get_token(request),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class PasswordResetRequestView(APIView):

@@ -75,6 +75,11 @@ export const PublicContentPage: React.FC = () => {
     })();
   }, [slug]);
 
+  useEffect(() => {
+    const label = page?.title || "Información oficial";
+    document.title = `${label} — ${config.sections.visual_identity.brand_name || "VÉRTICE Motors"}`;
+  }, [page?.title, config.sections.visual_identity.brand_name]);
+
   if (loading) {
     return (
       <div className="vm-container" style={{ paddingTop: "var(--vm-space-6)" }}>
@@ -104,13 +109,15 @@ export const PublicContentPage: React.FC = () => {
   const blocks = page.content_blocks;
   const corp = config.sections?.content_pages?.corporate_info;
   const phone = corp?.contact_phone || "+34 910 608 420";
+  const phoneDial = phone.replace(/[^\d+]/g, "");
   const hours = corp?.business_hours || "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00";
 
   return (
     <div className="vm-container" style={{ paddingBlock: "var(--vm-space-6)" }}>
       <nav
         aria-label="Secciones informativas de la tienda"
-        style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "var(--vm-space-5)" }}
+        className="vm-pill-rail"
+        style={{ gap: "8px", marginBottom: "var(--vm-space-5)" }}
       >
         {PUBLIC_DOCS_LINKS.map((item) => {
           const active = slug === item.slug;
@@ -118,13 +125,19 @@ export const PublicContentPage: React.FC = () => {
             <Link
               key={item.slug}
               to={`/p/${item.slug}`}
+              aria-current={active ? "page" : undefined}
+              style={{ flexShrink: 0, whiteSpace: "nowrap" }}
               className={`vm-btn vm-btn-sm ${active ? "vm-btn-primary" : "vm-btn-secondary"}`}
             >
               {item.label}
             </Link>
           );
         })}
-        <Link to="/ayuda" className="vm-btn vm-btn-ghost vm-btn-sm">
+        <Link
+          to="/ayuda"
+          className="vm-btn vm-btn-ghost vm-btn-sm"
+          style={{ flexShrink: 0, whiteSpace: "nowrap" }}
+        >
           <BookOpen size={15} aria-hidden="true" />
           <span>Guía práctica paso a paso</span>
         </Link>
@@ -226,10 +239,21 @@ export const PublicContentPage: React.FC = () => {
             <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
               Si tienes cualquier duda antes de visitar un vehículo o publicar el tuyo, te ayudamos paso a paso.
             </p>
-            <div className="vm-mono" style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 700, color: "var(--vm-accent-ink)" }}>
+            <a
+              href={`tel:${phoneDial}`}
+              className="vm-mono"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                fontWeight: 700,
+                color: "var(--vm-accent-ink)",
+                textDecoration: "none",
+              }}
+            >
               <Phone size={15} aria-hidden="true" />
               <span>{phone}</span>
-            </div>
+            </a>
             <div style={{ fontSize: "0.8125rem", color: "var(--vm-text-muted)" }}>{hours}</div>
             <Link to="/ayuda" className="vm-btn vm-btn-secondary vm-btn-sm" style={{ marginTop: "4px" }}>
               Abrir guía fácil de uso

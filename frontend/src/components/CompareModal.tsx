@@ -11,6 +11,10 @@ interface ComparedVehicleItem extends VehicleListing {
   transfer_tax_eur?: number;
   estimated_monthly_60m_20down_eur?: number;
   estimated_annual_running_eur?: number;
+  horizon_total_outlay_eur?: number;
+  horizon_years?: number;
+  annual_km?: number;
+  price_per_cv_eur?: number;
 }
 
 interface CompareHighlights {
@@ -19,8 +23,10 @@ interface CompareHighlights {
   lowest_mileage_public_id?: string | null;
   highest_power_public_id?: string | null;
   lowest_tco_public_id?: string | null;
+  best_horizon_outlay_public_id?: string | null;
   turnkey_price_eur?: Record<string, number>;
   annual_tco_eur?: Record<string, number>;
+  horizon_total_outlay_eur?: Record<string, number>;
   verdict_es?: string;
 }
 
@@ -179,6 +185,8 @@ export const CompareComparisonSurface: React.FC<{
 
   const regions = Object.keys(config.sections.regional.transfer_tax_rates_by_region ?? { Madrid: 4.0 });
   const [region, setRegion] = useState<string>(regions[0] ?? "Madrid");
+  const [annualKm, setAnnualKm] = useState<number>(15000);
+  const [horizonYears, setHorizonYears] = useState<number>(5);
   const [onlyDifferences, setOnlyDifferences] = useState(false);
   const [serverCompare, setServerCompare] = useState<CompareApiPayload | null>(null);
   const [loadingCompare, setLoadingCompare] = useState(false);
@@ -205,6 +213,8 @@ export const CompareComparisonSurface: React.FC<{
         public_ids: compared.map((v) => v.public_id),
         slugs: compared.map((v) => v.slug),
         region,
+        annual_km: annualKm,
+        horizon_years: horizonYears,
       },
     })
       .then((res) => {
@@ -223,7 +233,7 @@ export const CompareComparisonSurface: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [idsKey, region, compared]);
+  }, [idsKey, region, annualKm, horizonYears, compared]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -364,6 +374,54 @@ export const CompareComparisonSurface: React.FC<{
           },
         ]
       : []),
+    ...(items.some(
+      (v) =>
+        typeof hl?.horizon_total_outlay_eur?.[v.public_id] === "number" ||
+        typeof v.horizon_total_outlay_eur === "number"
+    )
+      ? [
+          {
+            key: "horizon_outlay",
+            label: `Desembolso total (${horizonYears} años)`,
+            rawValue: (v: ComparedVehicleItem) =>
+              hl?.horizon_total_outlay_eur?.[v.public_id] ?? v.horizon_total_outlay_eur ?? 0,
+            render: (v: ComparedVehicleItem) => {
+              const total =
+                hl?.horizon_total_outlay_eur?.[v.public_id] ?? v.horizon_total_outlay_eur;
+              return (
+                <span
+                  className="vm-mono"
+                  style={{
+                    fontWeight:
+                      items.length > 1 && hl?.best_horizon_outlay_public_id === v.public_id ? 700 : 500,
+                    color:
+                      items.length > 1 && hl?.best_horizon_outlay_public_id === v.public_id
+                        ? "var(--vm-brand-accent)"
+                        : "var(--vm-text-primary)",
+                  }}
+                >
+                  {total ? formatPrice(total) : "—"}
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
+    ...(items.some((v) => typeof v.price_per_cv_eur === "number" || v.power_cv > 0)
+      ? [
+          {
+            key: "price_per_cv",
+            label: "Relación €/CV",
+            rawValue: (v: ComparedVehicleItem) =>
+              v.price_per_cv_eur ?? (v.power_cv > 0 ? Math.round(v.price_eur / v.power_cv) : 0),
+            render: (v: ComparedVehicleItem) => {
+              const ratio =
+                v.price_per_cv_eur ?? (v.power_cv > 0 ? Math.round(v.price_eur / v.power_cv) : 0);
+              return <span className="vm-mono">{ratio ? `${formatPrice(ratio)}/CV` : "—"}</span>;
+            },
+          },
+        ]
+      : []),
     {
       key: "year",
       label: "Año",
@@ -455,14 +513,22 @@ export const CompareComparisonSurface: React.FC<{
           }}
         >
           <div>
-            {titleText && (
-              <h2
-                id="vm-compare-dialog-title"
-                style={{ margin: 0, fontSize: embeddedInPage ? "1.65rem" : "1.35rem" }}
-              >
-                {titleText}
-              </h2>
-            )}
+            {titleText &&
+              (embeddedInPage ? (
+                <h1
+                  id="vm-compare-dialog-title"
+                  style={{ margin: 0, fontSize: "clamp(1.45rem, 2.8vw, 1.85rem)" }}
+                >
+                  {titleText}
+                </h1>
+              ) : (
+                <h2
+                  id="vm-compare-dialog-title"
+                  style={{ margin: 0, fontSize: "1.35rem" }}
+                >
+                  {titleText}
+                </h2>
+              ))}
             {subtitleText && (
               <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
                 {subtitleText}
@@ -498,6 +564,44 @@ export const CompareComparisonSurface: React.FC<{
               {regions.map((r) => (
                 <option key={r} value={r}>
                   {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <label htmlFor="vm-compare-km" style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+              Km/año:
+            </label>
+            <select
+              id="vm-compare-km"
+              className="vm-select"
+              value={annualKm}
+              onChange={(e) => setAnnualKm(Number(e.target.value) || 15000)}
+              style={{ minHeight: "44px", width: "auto", padding: "6px 12px" }}
+            >
+              {[10000, 15000, 25000, 35000].map((km) => (
+                <option key={km} value={km}>
+                  {km.toLocaleString("es-ES")} km
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <label htmlFor="vm-compare-horizon" style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+              Horizonte:
+            </label>
+            <select
+              id="vm-compare-horizon"
+              className="vm-select"
+              value={horizonYears}
+              onChange={(e) => setHorizonYears(Number(e.target.value) || 5)}
+              style={{ minHeight: "44px", width: "auto", padding: "6px 12px" }}
+            >
+              {[3, 5, 8].map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr} años
                 </option>
               ))}
             </select>
@@ -840,12 +944,19 @@ export const CompareModal: React.FC = () => {
   const { isModalOpen, closeCompareModal } = useCompare();
 
   useEffect(() => {
-    if (!isModalOpen) return;
+    if (!isModalOpen) {
+      document.body.style.overflow = "";
+      return;
+    }
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeCompareModal();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isModalOpen, closeCompareModal]);
 
   if (!isModalOpen) return null;

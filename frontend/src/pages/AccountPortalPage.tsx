@@ -1,19 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  Check,
+  Copy,
   Download,
   Edit3,
   Heart,
+  Lock,
   LogOut,
   MessageSquare,
   PlusCircle,
+  Scale,
   Shield,
   Trash2,
   UserCheck,
 } from "lucide-react";
-import { apiRequest, ApiRequestError } from "../api/client";
+import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
+import { useCompare } from "../context/CompareContext";
 import { VehicleCard } from "../components/VehicleCard";
 import { ReauthModal } from "../components/ReauthModal";
 import type { VehicleListing } from "../types/domain";
@@ -117,6 +122,7 @@ function formatDateTimeEs(iso: string): string {
 export const AccountPortalPage: React.FC = () => {
   const { user, loading, refreshSession, logout } = useAuth();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled } = usePlatform();
+  const { compared, addToCompare, clearCompare, openCompareModal } = useCompare();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -243,6 +249,11 @@ export const AccountPortalPage: React.FC = () => {
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteError, setDeleteError] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupCopied, setBackupCopied] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -1971,14 +1982,46 @@ export const AccountPortalPage: React.FC = () => {
                 </Link>
               </div>
             ) : (
-              <div className="vm-catalog-grid">
-                {favorites.map((veh) => (
-                  <VehicleCard
-                    key={veh.public_id}
-                    vehicle={veh}
-                    onToggleFavorite={handleToggleFavorite}
-                  />
-                ))}
+              <div style={{ display: "grid", gap: "14px" }}>
+                {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.88rem", color: "var(--vm-text-secondary)" }}>
+                      Tienes {favorites.length} vehículos guardados listos para analizar frente a frente.
+                    </span>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() => {
+                        clearCompare();
+                        favorites.slice(0, 3).forEach((item) => addToCompare(item));
+                        openCompareModal();
+                      }}
+                    >
+                      <Scale size={15} aria-hidden="true" />
+                      <span>
+                        Comparar guardados ({Math.min(favorites.length, 3)})
+                        {compared.length > 0 ? "" : ""}
+                      </span>
+                    </button>
+                  </div>
+                )}
+                <div className="vm-catalog-grid">
+                  {favorites.map((veh) => (
+                    <VehicleCard
+                      key={veh.public_id}
+                      vehicle={veh}
+                      onToggleFavorite={handleToggleFavorite}
+                    />
+                  ))}
+                </div>
               </div>
             )}
           </section>
@@ -2115,6 +2158,11 @@ export const AccountPortalPage: React.FC = () => {
                       {notif.action_url && (
                         <Link
                           to={notif.action_url}
+                          onClick={() => {
+                            if (!notif.is_read) {
+                              void handleMarkNotificationRead(notif.public_id);
+                            }
+                          }}
                           className="vm-btn vm-btn-secondary"
                           style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
                         >
@@ -2493,6 +2541,117 @@ export const AccountPortalPage: React.FC = () => {
           </section>
 
           <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <Lock size={18} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Cambiar contraseña</h2>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+              Al actualizar tu contraseña se mantiene activa esta sesión y se cierran de inmediato el resto de dispositivos abiertos por seguridad.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPwdSaving(true);
+                setPwdFeedback(null);
+                try {
+                  const res = await apiRequest<{
+                    updated: boolean;
+                    revoked_other_sessions: number;
+                    csrfToken?: string;
+                  }>("/api/v1/auth/password/change/", {
+                    method: "POST",
+                    body: {
+                      current_password: currentPassword,
+                      new_password: newPassword,
+                    },
+                  });
+                  if (res.csrfToken) {
+                    setCsrfToken(res.csrfToken);
+                  }
+                  setCurrentPassword("");
+                  setNewPassword("");
+                  const extra = res.revoked_other_sessions || 0;
+                  setPwdFeedback({
+                    ok: true,
+                    text:
+                      extra > 0
+                        ? `Contraseña actualizada correctamente (${extra} sesiones adicionales cerradas).`
+                        : "Contraseña actualizada correctamente.",
+                  });
+                  await refreshSession();
+                } catch (err) {
+                  setPwdFeedback({
+                    ok: false,
+                    text:
+                      err instanceof ApiRequestError
+                        ? err.message
+                        : "No se pudo actualizar la contraseña.",
+                  });
+                } finally {
+                  setPwdSaving(false);
+                }
+              }}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                gap: "12px",
+                alignItems: "end",
+              }}
+            >
+              <div>
+                <label htmlFor="pwd-current" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                  Contraseña actual
+                </label>
+                <input
+                  id="pwd-current"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  className="vm-input"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pwd-new" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                  Nueva contraseña (mínimo 10 caracteres)
+                </label>
+                <input
+                  id="pwd-new"
+                  type="password"
+                  required
+                  minLength={10}
+                  autoComplete="new-password"
+                  className="vm-input"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <button
+                  type="submit"
+                  className="vm-btn vm-btn-primary"
+                  disabled={pwdSaving}
+                  style={{ width: "100%" }}
+                >
+                  {pwdSaving ? "Actualizando..." : "Actualizar contraseña"}
+                </button>
+              </div>
+            </form>
+
+            {pwdFeedback && (
+              <div
+                role={pwdFeedback.ok ? "status" : "alert"}
+                className={`vm-alert ${pwdFeedback.ok ? "vm-alert-success" : "vm-alert-error"}`}
+              >
+                {pwdFeedback.text}
+              </div>
+            )}
+          </section>
+
+          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
               <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Sesiones activas</h2>
               {otherActiveSessionsCount > 0 && (
@@ -2602,34 +2761,54 @@ export const AccountPortalPage: React.FC = () => {
                 </div>
 
                 {generatedBackupCodes.length > 0 && (
-                  <div
-                    style={{
-                      padding: "12px",
-                      borderRadius: "var(--vm-radius-md)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-emerald)",
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))",
-                      gap: "8px",
-                    }}
-                  >
-                    {generatedBackupCodes.map((code) => (
-                      <code
-                        key={code}
-                        className="vm-mono"
-                        style={{
-                          fontSize: "0.84rem",
-                          fontWeight: 700,
-                          color: "var(--vm-accent-ink)",
-                          textAlign: "center",
-                          padding: "4px 6px",
-                          backgroundColor: "var(--vm-bg-surface)",
-                          borderRadius: "var(--vm-radius-sm)",
+                  <div style={{ display: "grid", gap: "8px" }}>
+                    <div
+                      style={{
+                        padding: "12px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-emerald)",
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))",
+                        gap: "8px",
+                      }}
+                    >
+                      {generatedBackupCodes.map((code) => (
+                        <code
+                          key={code}
+                          className="vm-mono"
+                          style={{
+                            fontSize: "0.84rem",
+                            fontWeight: 700,
+                            color: "var(--vm-accent-ink)",
+                            textAlign: "center",
+                            padding: "4px 6px",
+                            backgroundColor: "var(--vm-bg-surface)",
+                            borderRadius: "var(--vm-radius-sm)",
+                          }}
+                        >
+                          {code}
+                        </code>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard?.writeText(generatedBackupCodes.join("\n"));
+                            setBackupCopied(true);
+                            window.setTimeout(() => setBackupCopied(false), 2200);
+                          } catch {
+                            setBackupCopied(true);
+                          }
                         }}
                       >
-                        {code}
-                      </code>
-                    ))}
+                        {backupCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                        <span>{backupCopied ? "Códigos copiados" : "Copiar códigos"}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

@@ -849,6 +849,26 @@ export const AdminAnalyticsTab: React.FC = () => {
                             </button>
                           </>
                         )}
+                        {appt.status === "confirmed" && (
+                          <>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-primary vm-btn-sm"
+                              style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                              onClick={() => void handleUpdateAppointment(appt.public_id, "completed")}
+                            >
+                              Marcar realizada
+                            </button>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{ minHeight: "26px", padding: "2px 8px", fontSize: "0.76rem" }}
+                              onClick={() => void handleUpdateAppointment(appt.public_id, "cancelled")}
+                            >
+                              Cancelar cita
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))
