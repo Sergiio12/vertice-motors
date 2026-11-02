@@ -3349,6 +3349,44 @@ class PublicListingDeliveryEstimateView(APIView):
         )
 
 
+class PublicListingOfferPreviewView(APIView):
+    """Estudio 100 % Backend de propuesta económica formal del comprador."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import build_purchase_offer_preview
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+        )
+        if not _ensure_listing_public_or_authorized(request, listing):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "Vehículo no disponible."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            offered_price = int(body.get("offered_price_eur") or listing.price_eur)
+            timeline_days = int(body.get("timeline_days", 7))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "validation_error", "message": "Indica un importe numérico válido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = build_purchase_offer_preview(
+            listing,
+            offered_price_eur=offered_price,
+            payment_method=str(body.get("payment_method") or "cash"),
+            region=str(body.get("region") or listing.province or "Madrid"),
+            timeline_days=timeline_days,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 
 
 

@@ -2653,6 +2653,106 @@ def calculate_vehicle_delivery_estimate(
     }
 
 
+PAYMENT_METHOD_LABELS_ES: dict[str, str] = {
+    "cash": "pago al contado mediante transferencia inmediata",
+    "financing": "operación sujeta a financiación",
+    "trade_in": "operación aportando vehículo como parte de pago",
+}
+
+
+def build_purchase_offer_preview(
+    listing: VehicleListing,
+    *,
+    offered_price_eur: int,
+    payment_method: str = "cash",
+    region: str = "Madrid",
+    timeline_days: int = 7,
+) -> dict[str, Any]:
+    """
+    Evalúa en servidor una propuesta económica formal del comprador:
+    - Calcula desviación exacta respecto al precio publicado.
+    - Estima probabilidades de aceptación según prácticas reales del mercado español.
+    - Devuelve el coste total llave en mano (propuesta + ITP/IVA + tasa DGT) y cuota mensual.
+    - Redacta un mensaje cortés y estructurado listo para enviar al vendedor.
+    """
+    listed = max(250, int(listing.price_eur))
+    offered = max(250, min(5_000_000, int(offered_price_eur or listed)))
+    safe_days = max(1, min(60, int(timeline_days or 7)))
+    method_key = str(payment_method or "cash").strip().lower()
+    if method_key not in PAYMENT_METHOD_LABELS_ES:
+        method_key = "cash"
+    method_label = PAYMENT_METHOD_LABELS_ES[method_key]
+
+    delta_eur = offered - listed
+    discount_pct = round(max(0.0, ((listed - offered) / listed) * 100.0), 1)
+    pct_str = str(discount_pct).replace(".", ",")
+
+    if offered >= listed:
+        tier = "firm_price"
+        tier_label = "Precio íntegro solicitado"
+        explanation = (
+            "Tu propuesta iguala o supera el precio publicado: es la vía más directa para asegurar prioridad en la reserva."
+        )
+    elif discount_pct <= 6.0:
+        tier = "strong_offer"
+        tier_label = f"Propuesta razonable (-{pct_str} %)"
+        explanation = (
+            "Se sitúa dentro del margen habitual de negociación respetuosa en compraventa verificada (entre el 2 % y el 6 %)."
+        )
+    elif discount_pct <= 12.5:
+        tier = "negotiable_margin"
+        tier_label = f"Propuesta ajustada (-{pct_str} %)"
+        explanation = (
+            "Exige cierta flexibilidad por parte del anunciante; ofrecer cierre rápido y pago ágil mejora sus opciones."
+        )
+    else:
+        tier = "low_probability"
+        tier_label = f"Propuesta alejada del precio publicado (-{pct_str} %)"
+        explanation = (
+            "Supera el margen habitual de ajuste (> 12,5 %). Te recomendamos acercar el importe para facilitar respuesta."
+        )
+
+    owner = getattr(listing, "owner", None)
+    seller_mode = "professional" if getattr(owner, "seller_type", "private") == "professional" else "private"
+    clean_region = _clean_doc_line(region or listing.province, "Madrid", 64)
+
+    quote = calculate_vehicle_quote(
+        price_eur=offered,
+        region=clean_region,
+        sale_mode=seller_mode,
+        down_payment_pct=20,
+        months=60,
+    )
+    transfer = quote["transfer"]
+    financing = quote["financing"]
+    taxes_and_fees = int(transfer["itp_tax_eur"]) + int(transfer["dgt_fee_eur"])
+
+    courteous_message = (
+        f"Hola, estoy muy interesado en el {listing.title} ({listing.year}, {listing.mileage_km:,} km). ".replace(",", ".", 1)
+        + f"Tras revisar la ficha, me gustaría trasladar respetuosamente una propuesta formal de {_fmt_eur_es(offered)} "
+        f"con {method_label} y disponibilidad para cerrar la operación en un plazo aproximado de {safe_days} "
+        f"{'día' if safe_days == 1 else 'días'}, previa comprobación documental y estado del vehículo. Quedo atento a su respuesta."
+    )
+
+    return {
+        "listed_price_eur": listed,
+        "offered_price_eur": offered,
+        "delta_eur": delta_eur,
+        "discount_pct": discount_pct,
+        "acceptability_tier": tier,
+        "acceptability_label_es": tier_label,
+        "explanation_es": explanation,
+        "payment_method": method_key,
+        "timeline_days": safe_days,
+        "region": transfer["region"],
+        "transfer_taxes_and_fees_eur": taxes_and_fees,
+        "turnkey_total_eur": int(transfer["total_acquisition_eur"]),
+        "estimated_monthly_60m_eur": int(financing["monthly_installment_eur"]),
+        "suggested_topic_es": "Propuesta económica de compra",
+        "courteous_message_es": courteous_message,
+    }
+
+
 
 
 

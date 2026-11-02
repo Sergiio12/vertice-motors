@@ -2655,6 +2655,85 @@ html {
   margin-bottom: 20px;
 }
 
+@keyframes vmBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vmModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vmDockEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.vm-modal-backdrop {
+  animation: vmBackdropIn 180ms var(--vm-ease-out) both;
+}
+
+.vm-modal-dialog {
+  animation: vmModalEnter 240ms var(--vm-ease-out) both;
+}
+
+.vm-compare-dock {
+  animation: vmDockEnter 240ms var(--vm-ease-out) both;
+}
+
+.vm-catalog-compact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (min-width: 780px) {
+  .vm-vehicle-card--compact {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .vm-vehicle-card--compact .vm-vehicle-card-media {
+    width: 280px;
+    aspect-ratio: auto;
+    min-height: 192px;
+    flex-shrink: 0;
+  }
+}
+
+.vm-readiness-track {
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--vm-bg-primary);
+  border: 1px solid var(--vm-border-subtle);
+  overflow: hidden;
+}
+
+.vm-readiness-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--vm-brand-forest) 0%, var(--vm-brand-accent) 100%);
+  transform-origin: left center;
+  transition: transform 280ms var(--vm-ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vm-reveal {
     opacity: 1 !important;

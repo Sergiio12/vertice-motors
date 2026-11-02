@@ -924,6 +924,30 @@ export const HomePage: React.FC = () => {
               </Link>
             )}
           </div>
+
+          <div
+            className="vm-pill-rail"
+            aria-label="Accesos directos de exploración rápida"
+            style={{ marginTop: "16px" }}
+          >
+            {[
+              { label: "Hasta 35.000 €", to: "/catalogo?max_price=35000" },
+              { label: "Menos de 15.000 km", to: "/catalogo?max_km=15000" },
+              { label: "Híbridos y Eléctricos", to: "/catalogo?fuel_type=electrico" },
+              { label: "Cambio automático", to: "/catalogo?transmission=automatico" },
+              { label: "Mayor potencia", to: "/catalogo?ordering=-power_cv" },
+            ].map((shortcut) => (
+              <Link
+                key={shortcut.to}
+                to={shortcut.to}
+                className="vm-segment-pill"
+                style={{ textDecoration: "none", fontSize: "0.8rem" }}
+              >
+                <span>{shortcut.label}</span>
+                <ArrowRight size={13} aria-hidden="true" style={{ marginLeft: "6px", color: "var(--vm-brand-accent)" }} />
+              </Link>
+            ))}
+          </div>
         </ScrollReveal>
       );
     }
@@ -931,16 +955,19 @@ export const HomePage: React.FC = () => {
     if (canonicalKey === "value_pillars" && showValuePillars) {
       const pillars = [
         {
+          step: "01",
           icon: <Calculator size={20} aria-hidden="true" />,
           title: "Precio llave en mano sin sorpresas",
           desc: "Impuesto autonómico ITP o IVA, tasa oficial DGT, cuota financiera y coste anual calculados al instante en servidor.",
         },
         {
+          step: "02",
           icon: <Compass size={20} aria-hidden="true" />,
           title: "Cercanía real y entrega en toda España",
           desc: "Filtra por distancia desde tu ciudad y consulta estimación inmediata de recogida personal o envío en portavehículos.",
         },
         {
+          step: "03",
           icon: <FileCheck2 size={20} aria-hidden="true" />,
           title: "Operación guiada y borrador de contrato",
           desc: "Guía de revisión por motorización, hoja de compra segura paso a paso y borrador bilateral de compraventa o reserva.",
@@ -973,21 +1000,35 @@ export const HomePage: React.FC = () => {
                     gap: "10px",
                   }}
                 >
-                  <span
-                    style={{
-                      width: "40px",
-                      height: "40px",
-                      borderRadius: "var(--vm-radius-md)",
-                      backgroundColor: "rgba(16, 61, 43, 0.48)",
-                      border: "1px solid var(--vm-border-emerald)",
-                      color: "var(--vm-brand-accent)",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    {pillar.icon}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <span
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "rgba(16, 61, 43, 0.48)",
+                        border: "1px solid var(--vm-border-emerald)",
+                        color: "var(--vm-brand-accent)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {pillar.icon}
+                    </span>
+                    <span
+                      className="vm-mono"
+                      aria-hidden="true"
+                      style={{
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                        letterSpacing: "0.08em",
+                        color: "var(--vm-text-muted)",
+                      }}
+                    >
+                      {pillar.step}
+                    </span>
+                  </div>
                   <h2 style={{ margin: 0, fontSize: "1.08rem" }}>{pillar.title}</h2>
                   <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--vm-text-secondary)" }}>
                     {pillar.desc}

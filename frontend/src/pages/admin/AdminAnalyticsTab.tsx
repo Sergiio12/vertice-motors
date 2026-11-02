@@ -290,7 +290,7 @@ export const AdminAnalyticsTab: React.FC = () => {
 
   return (
     <div style={{ display: "grid", gap: "var(--vm-space-5)" }}>
-      <div className="vm-admin-kpi-grid">
+      <div className="vm-admin-kpi-grid vm-stagger-grid">
         <div className="vm-admin-kpi-card">
           <span className="vm-admin-kpi-label">Vehículos en escaparate</span>
           <div className="vm-admin-kpi-value vm-mono">
@@ -447,20 +447,11 @@ export const AdminAnalyticsTab: React.FC = () => {
                       <strong>{cat.published_count}</strong> vehículos ({pct} %)
                     </span>
                   </div>
-                  <div
-                    style={{
-                      height: "8px",
-                      borderRadius: "999px",
-                      background: "var(--vm-bg-elevated)",
-                      overflow: "hidden",
-                    }}
-                  >
+                  <div className="vm-readiness-track">
                     <div
+                      className="vm-readiness-fill"
                       style={{
-                        width: `${cat.bar_width_pct ?? (pct > 0 ? pct : 4)}%`,
-                        height: "100%",
-                        background: "var(--vm-brand-accent)",
-                        borderRadius: "999px",
+                        transform: `scaleX(${Math.min(1, Math.max(0.04, (cat.bar_width_pct ?? (pct > 0 ? pct : 4)) / 100))})`,
                       }}
                     />
                   </div>

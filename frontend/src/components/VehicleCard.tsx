@@ -8,6 +8,7 @@ import { useCompare } from "../context/CompareContext";
 interface Props {
   vehicle: VehicleListing;
   onToggleFavorite?: (publicId: string) => void;
+  compact?: boolean;
 }
 
 const FUEL_LABELS: Record<string, string> = {
@@ -33,7 +34,7 @@ function formatDgtShortCode(code?: string): string | null {
   return `DGT ${normalized}`;
 }
 
-export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
+export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compact = false }) => {
   const { formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { isCompared, toggleCompare } = useCompare();
 
@@ -64,7 +65,7 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
   const comparedBtnLabel = uiLabel("card_compared_cta", "En comparador");
 
   return (
-    <article className="vm-card vm-vehicle-card">
+    <article className={`vm-card vm-vehicle-card${compact ? " vm-vehicle-card--compact" : ""}`}>
       <div className="vm-vehicle-card-media">
         <Link
           to={`/vehiculo/${vehicle.slug}`}

@@ -22,6 +22,7 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/dossier/", views.PublicListingSafeDossierView.as_view(), name="catalog-listing-dossier"),
     path("catalog/listings/<slug:slug>/contract-template/", views.PublicListingContractDraftView.as_view(), name="catalog-listing-contract-template"),
     path("catalog/listings/<slug:slug>/delivery-estimate/", views.PublicListingDeliveryEstimateView.as_view(), name="catalog-listing-delivery-estimate"),
+    path("catalog/listings/<slug:slug>/offer-preview/", views.PublicListingOfferPreviewView.as_view(), name="catalog-listing-offer-preview"),
     path("catalog/listings/<slug:slug>/summary-sheet/", views.PublicListingSummarySheetView.as_view(), name="catalog-listing-summary-sheet"),
     path("catalog/listings/<slug:slug>/inspection-guide/", views.PublicListingInspectionGuideView.as_view(), name="catalog-listing-inspection-guide"),
     path("catalog/listings/<slug:slug>/available-slots/", views.PublicListingAvailableSlotsView.as_view(), name="catalog-listing-available-slots"),

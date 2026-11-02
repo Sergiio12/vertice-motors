@@ -243,8 +243,24 @@ export const AccountPortalPage: React.FC = () => {
     carnet_requerido: "A",
   });
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [submitFeedback, setSubmitFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const firstFile = photoFiles[0];
+    if (!firstFile || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    const objUrl = URL.createObjectURL(firstFile);
+    setPhotoPreviewUrl(objUrl);
+    return () => {
+      if (typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(objUrl);
+      }
+    };
+  }, [photoFiles]);
 
   // Edición de perfil, sesiones, reautenticación RGPD y borrado de cuenta
   const [fullName, setFullName] = useState(user?.full_name ?? "");
@@ -1679,19 +1695,51 @@ export const AccountPortalPage: React.FC = () => {
         </section>
       )}
 
-      {/* Pestaña 2: Solicitar publicación de coche o motocicleta */}
-      {activeTab === "publish" && (
-        <section className="vm-card" style={{ padding: "24px", maxWidth: "780px" }}>
-          <h2 style={{ margin: "0 0 6px", fontSize: "1.28rem" }}>
-            {isAdmin ? "Registrar vehículo en el catálogo" : "Solicitar publicación de vehículo"}
-          </h2>
-          <p style={{ margin: "0 0 18px", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-            {isAdmin
-              ? "Como administrador puedes publicar directamente o guardar en borrador interno."
-              : "Completa los datos de tu coche o motocicleta. Un administrador revisará y aprobará la solicitud antes de que sea visible en el catálogo."}
-          </p>
+      {/* Pestaña 2: Solicitar publicación de coche o motocicleta + Vista previa en tiempo real */}
+      {activeTab === "publish" && (() => {
+        const minDescChars = config.sections.forms_workflows.listing_min_description_chars ?? 40;
+        const selectedBrandLabel =
+          categoryBrands.find((b) => b.slug === brandSlug)?.name || brandSlug.toUpperCase();
+        const liveTitle =
+          title.trim() ||
+          `${selectedBrandLabel} ${modelName.trim() || "Modelo por indicar"}`.trim();
+        const numericPrice = Number(priceEur);
+        const numericYear = Number(year);
+        const numericKm = Number(mileageKm);
+        const numericCv = Number(powerCv);
+        const readinessSteps = [
+          { ok: Boolean(brandSlug), label: "Marca seleccionada" },
+          { ok: modelName.trim().length >= 2, label: "Modelo especificado" },
+          { ok: Number.isFinite(numericPrice) && numericPrice >= 500, label: "Precio definido" },
+          { ok: Number.isFinite(numericYear) && numericYear >= 1980, label: "Año válido" },
+          { ok: mileageKm.trim() !== "" && numericKm >= 0, label: "Kilometraje indicado" },
+          { ok: Number.isFinite(numericCv) && numericCv >= 5, label: "Potencia (CV)" },
+          { ok: province.trim().length >= 2 && city.trim().length >= 2, label: "Ubicación completa" },
+          { ok: description.trim().length >= minDescChars, label: `Descripción (${minDescChars}+ car.)` },
+        ];
+        const completedCount = readinessSteps.filter((s) => s.ok).length;
+        const readinessPct = Math.round((completedCount / readinessSteps.length) * 100);
 
-          <form onSubmit={handlePublishRequest} style={{ display: "grid", gap: "14px" }}>
+        return (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
+              gap: "24px",
+              alignItems: "start",
+            }}
+          >
+            <section className="vm-card" style={{ padding: "24px" }}>
+              <h2 style={{ margin: "0 0 6px", fontSize: "1.28rem" }}>
+                {isAdmin ? "Registrar vehículo en el catálogo" : "Solicitar publicación de vehículo"}
+              </h2>
+              <p style={{ margin: "0 0 18px", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                {isAdmin
+                  ? "Como administrador puedes publicar directamente o guardar en borrador interno."
+                  : "Completa los datos de tu coche o motocicleta. Un administrador revisará y aprobará la solicitud antes de que sea visible en el catálogo."}
+              </p>
+
+              <form onSubmit={handlePublishRequest} style={{ display: "grid", gap: "14px" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
               <div>
                 <label htmlFor="pub-cat" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
@@ -2112,18 +2160,164 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <button type="submit" className="vm-btn vm-btn-primary" disabled={submitting}>
-                {submitting
-                  ? "Enviando..."
-                  : isAdmin
-                  ? "Guardar vehículo"
-                  : "Enviar solicitud al administrador"}
-              </button>
+              <div>
+                <button type="submit" className="vm-btn vm-btn-primary" disabled={submitting}>
+                  {submitting
+                    ? "Enviando..."
+                    : isAdmin
+                    ? "Guardar vehículo"
+                    : "Enviar solicitud al administrador"}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <aside
+            data-testid="vm-publish-live-preview"
+            aria-label="Vista previa en vivo de la tarjeta del anuncio"
+            className="vm-card vm-surface-enter"
+            style={{
+              padding: "20px",
+              position: "sticky",
+              top: "128px",
+              display: "grid",
+              gap: "14px",
+              borderColor: "var(--vm-border-emerald)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <div>
+                <span
+                  className="vm-mono"
+                  style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--vm-brand-accent)" }}
+                >
+                  Vista previa en vivo
+                </span>
+                <h3 style={{ margin: "2px 0 0", fontSize: "1.02rem" }}>Así lucirá en el escaparate</h3>
+              </div>
+              <span className="vm-badge vm-mono">{readinessPct} % listo</span>
             </div>
-          </form>
-        </section>
-      )}
+
+            <div
+              data-testid="vm-publish-readiness-bar"
+              role="progressbar"
+              aria-label="Grado de completitud del anuncio"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={readinessPct}
+              className="vm-readiness-track"
+            >
+              <div
+                className="vm-readiness-fill"
+                style={{ transform: `scaleX(${readinessPct / 100})` }}
+              />
+            </div>
+
+            <div
+              className="vm-card"
+              style={{
+                overflow: "hidden",
+                backgroundColor: "var(--vm-bg-elevated)",
+                border: "1px solid var(--vm-border-subtle)",
+              }}
+            >
+              <div
+                style={{
+                  position: "relative",
+                  aspectRatio: "16 / 10",
+                  background: photoPreviewUrl
+                    ? "#050907"
+                    : "radial-gradient(circle at 30% 25%, rgba(16, 185, 129, 0.22), rgba(7, 13, 10, 0.96) 72%)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                }}
+              >
+                {photoPreviewUrl ? (
+                  <img
+                    src={photoPreviewUrl}
+                    alt={`Vista previa de ${liveTitle}`}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <div style={{ textAlign: "center", padding: "16px", color: "var(--vm-text-secondary)", fontSize: "0.82rem" }}>
+                    {photoFiles.length > 0
+                      ? `${photoFiles.length} fotografía(s) lista(s)`
+                      : "Añade fotografías reales para multiplicar el interés"}
+                  </div>
+                )}
+                <span
+                  className="vm-badge"
+                  style={{
+                    position: "absolute",
+                    top: "10px",
+                    left: "10px",
+                    backgroundColor: "rgba(6, 11, 8, 0.86)",
+                  }}
+                >
+                  {categorySlug === "motos" ? "Motocicleta" : "Coche"} · {year || "—"}
+                </span>
+              </div>
+
+              <div style={{ padding: "14px 16px", display: "grid", gap: "8px" }}>
+                <div style={{ fontWeight: 700, fontSize: "1.02rem", lineHeight: 1.3 }}>
+                  {liveTitle}
+                </div>
+                <div
+                  className="vm-mono"
+                  style={{ fontSize: "1.22rem", fontWeight: 800, color: "var(--vm-brand-accent)" }}
+                >
+                  {Number.isFinite(numericPrice) && numericPrice > 0
+                    ? formatPrice(numericPrice)
+                    : "Precio pendiente"}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "6px",
+                    fontSize: "0.78rem",
+                    color: "var(--vm-text-secondary)",
+                  }}
+                >
+                  <span className="vm-badge">
+                    {mileageKm.trim() !== "" && Number.isFinite(numericKm)
+                      ? `${numericKm.toLocaleString("es-ES")} km`
+                      : "— km"}
+                  </span>
+                  <span className="vm-badge">
+                    {Number.isFinite(numericCv) && numericCv > 0 ? `${numericCv} CV` : "— CV"}
+                  </span>
+                  <span className="vm-badge">
+                    {city.trim() || province.trim()
+                      ? `${city.trim() || province.trim()}`
+                      : "Ubicación pendiente"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "6px", fontSize: "0.78rem" }}>
+              {readinessSteps.map((step) => (
+                <div
+                  key={step.label}
+                  style={{
+                    color: step.ok ? "var(--vm-brand-accent)" : "var(--vm-text-muted)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "5px",
+                  }}
+                >
+                  <span aria-hidden="true">{step.ok ? "✓" : "○"}</span>
+                  <span>{step.label}</span>
+                </div>
+              ))}
+            </div>
+          </aside>
+        </div>
+        );
+      })()}
 
       {/* Pestaña 3: Vehículos guardados y alertas de búsqueda */}
       {activeTab === "favorites" && (

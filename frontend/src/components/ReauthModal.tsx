@@ -101,6 +101,7 @@ export const ReauthModal: React.FC<ReauthModalProps> = ({ open, onClose, onVerif
       role="dialog"
       aria-modal="true"
       aria-labelledby="reauth-dialog-title"
+      className="vm-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
@@ -118,7 +119,7 @@ export const ReauthModal: React.FC<ReauthModalProps> = ({ open, onClose, onVerif
     >
       <div
         ref={dialogRef}
-        className="vm-panel"
+        className="vm-panel vm-modal-dialog"
         style={{
           width: "100%",
           maxWidth: "460px",

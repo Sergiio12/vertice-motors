@@ -177,6 +177,28 @@ export const VehicleDetailPage: React.FC = () => {
   const [contractLoading, setContractLoading] = useState(false);
   const [contractCopied, setContractCopied] = useState(false);
   const [contractDraft, setContractDraft] = useState<ContractDraftData | null>(null);
+
+  interface OfferPreviewData {
+    listed_price_eur: number;
+    offered_price_eur: number;
+    delta_eur: number;
+    discount_pct: number;
+    acceptability_tier: "firm_price" | "strong_offer" | "negotiable_margin" | "low_probability" | string;
+    acceptability_label_es: string;
+    explanation_es: string;
+    region: string;
+    transfer_taxes_and_fees_eur: number;
+    turnkey_total_eur: number;
+    estimated_monthly_60m_eur: number;
+    suggested_topic_es: string;
+    courteous_message_es: string;
+  }
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [offerAmount, setOfferAmount] = useState<string>("");
+  const [offerPaymentMethod, setOfferPaymentMethod] = useState<"cash" | "financing" | "trade_in">("cash");
+  const [offerTimelineDays, setOfferTimelineDays] = useState<string>("5");
+  const [offerLoading, setOfferLoading] = useState(false);
+  const [offerPreview, setOfferPreview] = useState<OfferPreviewData | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const calcRailRef = useRef<HTMLDivElement | null>(null);
 
@@ -1845,12 +1867,214 @@ export const VehicleDetailPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Formulario limpio de contacto */}
+          {/* Formulario limpio de contacto + Estudio 100 % Backend de Propuesta Económica */}
           {isFeatureEnabled("seller_contact") && (
             <section id="vm-seller-contact-section" className="vm-card" style={{ padding: "clamp(18px, 3vw, 24px)" }}>
-              {contactTitle && (
-                <h2 style={{ margin: "0 0 14px", fontSize: "1.18rem" }}>{contactTitle}</h2>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  marginBottom: "14px",
+                }}
+              >
+                {contactTitle && (
+                  <h2 style={{ margin: 0, fontSize: "1.18rem" }}>{contactTitle}</h2>
+                )}
+                {vehicle.status === "published" && (
+                  <button
+                    type="button"
+                    aria-expanded={offerOpen}
+                    className={`vm-btn vm-btn-sm ${offerOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                    onClick={() => {
+                      setOfferOpen((prev) => !prev);
+                      if (!offerAmount) {
+                        setOfferAmount(String(vehicle.price_eur));
+                      }
+                    }}
+                  >
+                    {offerOpen ? "Ocultar propuesta económica" : "Preparar propuesta económica"}
+                  </button>
+                )}
+              </div>
+
+              {offerOpen && (
+                <div
+                  className="vm-surface-enter"
+                  style={{
+                    padding: "14px",
+                    marginBottom: "16px",
+                    borderRadius: "var(--vm-radius-md)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-emerald)",
+                    display: "grid",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: "0.92rem", display: "block" }}>
+                      Simulador de propuesta formal (100 % en servidor)
+                    </strong>
+                    <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                      Comprueba el encaje de tu oferta, su total llave en mano con impuestos y genera un mensaje cortés en 1 clic.
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 145px), 1fr))",
+                      gap: "10px",
+                      alignItems: "end",
+                    }}
+                  >
+                    <div>
+                      <label
+                        htmlFor="vm-offer-amount"
+                        style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                      >
+                        Importe propuesto (€)
+                      </label>
+                      <input
+                        id="vm-offer-amount"
+                        type="number"
+                        min={250}
+                        step={100}
+                        className="vm-input"
+                        value={offerAmount}
+                        onChange={(e) => setOfferAmount(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="vm-offer-method"
+                        style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                      >
+                        Modalidad de pago
+                      </label>
+                      <select
+                        id="vm-offer-method"
+                        className="vm-select"
+                        value={offerPaymentMethod}
+                        onChange={(e) =>
+                          setOfferPaymentMethod(e.target.value as "cash" | "financing" | "trade_in")
+                        }
+                      >
+                        <option value="cash">Contado inmediato</option>
+                        <option value="financing">Financiación</option>
+                        <option value="trade_in">Vehículo a cambio</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="vm-offer-days"
+                        style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                      >
+                        Cierre estimado (días)
+                      </label>
+                      <input
+                        id="vm-offer-days"
+                        type="number"
+                        min={1}
+                        max={60}
+                        className="vm-input"
+                        value={offerTimelineDays}
+                        onChange={(e) => setOfferTimelineDays(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    disabled={offerLoading}
+                    onClick={async () => {
+                      setOfferLoading(true);
+                      try {
+                        const res = await apiRequest<OfferPreviewData>(
+                          `/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/offer-preview/`,
+                          {
+                            method: "POST",
+                            body: {
+                              offered_price_eur: Number(offerAmount) || vehicle.price_eur,
+                              payment_method: offerPaymentMethod,
+                              region: vehicle.province || "Madrid",
+                              timeline_days: Number(offerTimelineDays) || 7,
+                            },
+                          }
+                        );
+                        setOfferPreview(res);
+                      } catch {
+                        setOfferPreview(null);
+                      } finally {
+                        setOfferLoading(false);
+                      }
+                    }}
+                  >
+                    {offerLoading ? "Calculando propuesta..." : "Evaluar propuesta en servidor"}
+                  </button>
+
+                  {offerPreview && (
+                    <div
+                      role="status"
+                      className="vm-surface-enter"
+                      style={{
+                        padding: "12px",
+                        borderRadius: "var(--vm-radius-sm)",
+                        backgroundColor: "var(--vm-bg-surface)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "8px",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                        <span
+                          className="vm-badge"
+                          style={{
+                            borderColor:
+                              offerPreview.acceptability_tier === "low_probability"
+                                ? "var(--vm-border-strong)"
+                                : "var(--vm-border-emerald)",
+                            color:
+                              offerPreview.acceptability_tier === "low_probability"
+                                ? "var(--vm-text-secondary)"
+                                : "var(--vm-brand-accent)",
+                          }}
+                        >
+                          {offerPreview.acceptability_label_es}
+                        </span>
+                        <span className="vm-mono" style={{ fontSize: "0.82rem", fontWeight: 700 }}>
+                          Total llave en mano ({offerPreview.region}): {formatPrice(offerPreview.turnkey_total_eur)}
+                        </span>
+                      </div>
+
+                      <p style={{ margin: 0, fontSize: "0.81rem", color: "var(--vm-text-secondary)" }}>
+                        {offerPreview.explanation_es}
+                      </p>
+
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                        onClick={() => {
+                          const topicsList = config.sections.forms_workflows.contact_topics ?? [];
+                          if (topicsList.includes(offerPreview.suggested_topic_es)) {
+                            setTopic(offerPreview.suggested_topic_es);
+                          }
+                          setMessage(offerPreview.courteous_message_es);
+                          document.getElementById("cnt-msg")?.focus();
+                        }}
+                      >
+                        Rellenar consulta con esta propuesta
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
+
               <form onSubmit={handleContactSubmit} style={{ display: "grid", gap: "12px" }}>
                 <div>
                   <label htmlFor="cnt-name" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
@@ -2031,7 +2255,7 @@ export const VehicleDetailPage: React.FC = () => {
           style={{ marginTop: "clamp(2.5rem, 5vw, 3.75rem)" }}
         >
           <h2 style={{ margin: "0 0 18px", fontSize: "1.35rem" }}>Vehículos similares disponibles</h2>
-          <div className="vm-catalog-grid">
+          <div className="vm-catalog-grid vm-stagger-grid">
             {similarVehicles.slice(0, 3).map((sim) => (
               <VehicleCard
                 key={sim.public_id}
@@ -2046,6 +2270,7 @@ export const VehicleDetailPage: React.FC = () => {
       {/* Visor modal de fotografía ampliada con navegación por teclado */}
       {lightboxOpen && activeImage && (
         <div
+          className="vm-modal-backdrop"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLightboxOpen(false);
           }}

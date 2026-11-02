@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { BellPlus, Calculator, RotateCcw, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
+import { BellPlus, Calculator, LayoutGrid, RotateCcw, Rows3, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
@@ -117,6 +117,7 @@ export const CatalogPage: React.FC = () => {
   );
 
   const queryString = searchParams.toString();
+  const [viewMode, setViewMode] = useState<"grid" | "compact">("grid");
 
   useEffect(() => {
     let active = true;
@@ -1517,16 +1518,63 @@ export const CatalogPage: React.FC = () => {
       )}
 
       <div
-        aria-live="polite"
         style={{
           marginBottom: "16px",
-          fontSize: "0.86rem",
-          color: "var(--vm-text-secondary)",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "10px",
         }}
       >
-        {isInitialLoading
-          ? "Cargando inventario..."
-          : `${data?.count ?? data?.results?.length ?? 0} vehículos disponibles${loading ? " · actualizando..." : ""}`}
+        <div
+          aria-live="polite"
+          style={{
+            fontSize: "0.86rem",
+            color: "var(--vm-text-secondary)",
+          }}
+        >
+          {isInitialLoading
+            ? "Cargando inventario..."
+            : `${data?.count ?? data?.results?.length ?? 0} vehículos disponibles${loading ? " · actualizando..." : ""}`}
+        </div>
+
+        <div
+          data-testid="vm-catalog-view-toggle"
+          role="group"
+          aria-label="Modo de visualización del catálogo"
+          style={{
+            display: "inline-flex",
+            gap: "4px",
+            padding: "4px",
+            borderRadius: "var(--vm-radius-md)",
+            backgroundColor: "var(--vm-bg-surface)",
+            border: "1px solid var(--vm-border-subtle)",
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Vista galería"
+            aria-pressed={viewMode === "grid"}
+            onClick={() => setViewMode("grid")}
+            className={`vm-btn vm-btn-sm ${viewMode === "grid" ? "vm-btn-primary" : "vm-btn-ghost"}`}
+            style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+          >
+            <LayoutGrid size={14} aria-hidden="true" />
+            <span>Galería</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Vista compacta"
+            aria-pressed={viewMode === "compact"}
+            onClick={() => setViewMode("compact")}
+            className={`vm-btn vm-btn-sm ${viewMode === "compact" ? "vm-btn-primary" : "vm-btn-ghost"}`}
+            style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+          >
+            <Rows3 size={14} aria-hidden="true" />
+            <span>Compacta</span>
+          </button>
+        </div>
       </div>
 
       {isInitialLoading ? (
@@ -1552,7 +1600,8 @@ export const CatalogPage: React.FC = () => {
       ) : (
         <>
           <div
-            className="vm-catalog-grid vm-stagger-grid"
+            key={viewMode}
+            className={`${viewMode === "compact" ? "vm-catalog-compact-grid" : "vm-catalog-grid"} vm-stagger-grid`}
             style={{
               opacity: loading ? 0.65 : 1,
               transition: "opacity 160ms var(--vm-ease-out)",
@@ -1562,6 +1611,7 @@ export const CatalogPage: React.FC = () => {
               <VehicleCard
                 key={vehicle.public_id}
                 vehicle={vehicle}
+                compact={viewMode === "compact"}
                 onToggleFavorite={handleToggleFavorite}
               />
             ))}

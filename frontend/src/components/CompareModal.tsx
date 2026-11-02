@@ -637,7 +637,7 @@ export const CompareComparisonSurface: React.FC<{
                 <div
                   role="region"
                   aria-label="Buscador rápido para añadir vehículo al comparador"
-                  className="vm-compare-picker-popover"
+                  className="vm-compare-picker-popover vm-surface-enter"
                   style={{
                     position: "absolute",
                     right: 0,
@@ -963,6 +963,7 @@ export const CompareModal: React.FC = () => {
 
   return (
     <div
+      className="vm-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeCompareModal();
       }}
@@ -982,6 +983,7 @@ export const CompareModal: React.FC = () => {
         role="dialog"
         aria-modal="true"
         aria-labelledby="vm-compare-dialog-title"
+        className="vm-modal-dialog"
         style={{
           width: "min(1060px, 100%)",
           maxHeight: "92dvh",
