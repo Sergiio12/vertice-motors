@@ -186,9 +186,23 @@ export const AuthPage: React.FC = () => {
         {/* Tarjeta interactiva de acceso, registro y MFA (primera en DOM y foco para ergonomía móvil inmediata) */}
         <div className="vm-panel" style={{ padding: "clamp(18px, 3vw, 32px)", border: "1px solid var(--vm-border-strong)" }}>
           {mode !== "mfa" && (
-            <div style={{ display: "flex", gap: "8px", marginBottom: "var(--vm-space-5)" }}>
+            <div
+              data-testid="vm-auth-mode-tabs"
+              role="group"
+              aria-label="Modo de acceso"
+              style={{
+                display: "flex",
+                gap: "6px",
+                padding: "5px",
+                borderRadius: "var(--vm-radius-md)",
+                backgroundColor: "var(--vm-bg-primary)",
+                border: "1px solid var(--vm-border-subtle)",
+                marginBottom: "var(--vm-space-5)",
+              }}
+            >
               <button
                 type="button"
+                aria-pressed={mode === "login"}
                 className={`vm-btn vm-btn-sm ${mode === "login" ? "vm-btn-primary" : "vm-btn-ghost"}`}
                 onClick={() => {
                   setMode("login");
@@ -202,6 +216,7 @@ export const AuthPage: React.FC = () => {
               {isFeatureEnabled("user_registration") && (
                 <button
                   type="button"
+                  aria-pressed={mode === "register"}
                   className={`vm-btn vm-btn-sm ${mode === "register" ? "vm-btn-primary" : "vm-btn-ghost"}`}
                   onClick={() => {
                     setMode("register");
@@ -228,7 +243,7 @@ export const AuthPage: React.FC = () => {
           )}
 
           {mode === "login" && (
-            <form onSubmit={handleLogin} style={{ display: "grid", gap: "16px" }}>
+            <form onSubmit={handleLogin} className="vm-surface-enter" style={{ display: "grid", gap: "16px" }}>
               <h1 style={{ fontSize: "1.6rem", marginBottom: "2px" }}>Acceso a su cuenta</h1>
               <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", marginBottom: "2px" }}>
                 Gestiona tus favoritos, citas, anuncios publicados o administración autorizada.
@@ -291,7 +306,7 @@ export const AuthPage: React.FC = () => {
           )}
 
           {mode === "mfa" && (
-            <form onSubmit={handleVerifyMfa} style={{ display: "grid", gap: "16px" }}>
+            <form onSubmit={handleVerifyMfa} className="vm-surface-enter" style={{ display: "grid", gap: "16px" }}>
               <h1 style={{ fontSize: "1.5rem", marginBottom: "4px" }}>Verificación MFA administrativa</h1>
               <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
                 Las cuentas administrativas exigen un segundo factor temporal TOTP de 6 dígitos.
@@ -341,7 +356,7 @@ export const AuthPage: React.FC = () => {
           )}
 
           {mode === "register" && (
-            <form onSubmit={handleRegister} style={{ display: "grid", gap: "14px" }}>
+            <form onSubmit={handleRegister} className="vm-surface-enter" style={{ display: "grid", gap: "14px" }}>
               <h1 style={{ fontSize: "1.6rem", marginBottom: "4px" }}>Crear cuenta en VÉRTICE Motors</h1>
 
               <div className="vm-field">
@@ -609,6 +624,24 @@ export const AuthPage: React.FC = () => {
             gap: "20px",
           }}
         >
+          <div
+            style={{
+              borderRadius: "var(--vm-radius-md)",
+              overflow: "hidden",
+              border: "1px solid var(--vm-border-emerald)",
+              aspectRatio: "21 / 8",
+              backgroundColor: "var(--vm-bg-primary)",
+            }}
+          >
+            <img
+              src="/media/vehicles/porsche-911-gt.jpg"
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          </div>
+
           <div>
             <span className="vm-badge vm-badge-accent" style={{ marginBottom: "12px" }}>
               <Lock size={13} aria-hidden="true" />

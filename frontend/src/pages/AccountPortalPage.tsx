@@ -1049,13 +1049,13 @@ export const AccountPortalPage: React.FC = () => {
       />
 
       <div
+        className="vm-page-hero-band"
         style={{
           display: "flex",
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
           gap: "14px",
-          marginBottom: "22px",
         }}
       >
         <div>
@@ -1152,6 +1152,7 @@ export const AccountPortalPage: React.FC = () => {
         </button>
       </div>
 
+      <div key={activeTab} className="vm-surface-enter">
       {/* Pestaña 1: Solicitudes enviadas */}
       {activeTab === "requests" && (
         <section style={{ display: "grid", gap: "14px" }}>
@@ -2996,6 +2997,7 @@ export const AccountPortalPage: React.FC = () => {
           </section>
         </div>
       )}
+      </div>
     </div>
   );
 };

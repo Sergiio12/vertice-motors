@@ -173,13 +173,16 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "sections_order": [
             "hero",
             "featured_vehicles",
+            "categories_showcase",
+            "value_pillars",
             "promo_banner",
+            "faq_section",
         ],
         "sections_visibility": {
             "hero": True,
             "featured_vehicles": True,
-            "categories_showcase": False,
-            "value_pillars": False,
+            "categories_showcase": True,
+            "value_pillars": True,
             "promo_banner": True,
             "faq_section": False,
         },

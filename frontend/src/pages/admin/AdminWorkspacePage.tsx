@@ -1384,7 +1384,7 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
         </nav>
 
-        <div style={{ minWidth: 0 }}>
+        <div key={activeTab} className="vm-surface-enter" style={{ minWidth: 0 }}>
           {activeTab === "config" && canConfig && <AdminConfigCenterTab />}
           {activeTab === "analytics" && canConfig && <AdminAnalyticsTab />}
           {activeTab === "security" && canConfig && (

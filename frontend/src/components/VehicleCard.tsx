@@ -64,16 +64,8 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
   const comparedBtnLabel = uiLabel("card_compared_cta", "En comparador");
 
   return (
-    <article
-      className="vm-card"
-      style={{
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        padding: 0,
-      }}
-    >
-      <div style={{ position: "relative", aspectRatio: "16 / 10", backgroundColor: "var(--vm-bg-primary)" }}>
+    <article className="vm-card vm-vehicle-card">
+      <div className="vm-vehicle-card-media">
         <Link
           to={`/vehiculo/${vehicle.slug}`}
           tabIndex={-1}
@@ -85,7 +77,6 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               src={photoUrl}
               alt=""
               loading="lazy"
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
             />
           ) : (
             <div
@@ -95,8 +86,11 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
+                background:
+                  "radial-gradient(circle at 50% 35%, rgba(23, 97, 62, 0.25), transparent 70%), var(--vm-bg-primary)",
                 color: "var(--vm-text-secondary)",
                 fontSize: "0.875rem",
+                fontWeight: 600,
               }}
             >
               {vehicle.brand_name} {vehicle.model_name}
@@ -109,6 +103,7 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
             position: "absolute",
             top: "10px",
             left: "10px",
+            zIndex: 2,
             display: "flex",
             flexWrap: "wrap",
             gap: "6px",
@@ -180,16 +175,19 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               position: "absolute",
               top: "10px",
               right: "10px",
+              zIndex: 2,
               width: "44px",
               height: "44px",
               borderRadius: "var(--vm-radius-md)",
-              border: "1px solid var(--vm-border-subtle)",
-              backgroundColor: "#070B09",
+              border: "1px solid var(--vm-border-strong)",
+              backgroundColor: "rgba(7, 11, 9, 0.86)",
+              backdropFilter: "blur(8px)",
               color: vehicle.is_favorited ? "var(--vm-brand-accent)" : "var(--vm-text-primary)",
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              transition: "transform 160ms var(--vm-ease-out), border-color 180ms var(--vm-ease-out), color 180ms var(--vm-ease-out)",
             }}
           >
             <Heart
@@ -294,21 +292,24 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
           style={{
             display: "flex",
             flexWrap: "wrap",
-            gap: "6px 12px",
-            fontSize: "0.8rem",
+            alignItems: "center",
+            gap: "6px 10px",
+            fontSize: "0.79rem",
             color: "var(--vm-text-secondary)",
-            paddingTop: "8px",
-            borderTop: "1px solid var(--vm-border-subtle)",
+            padding: "8px 10px",
+            borderRadius: "var(--vm-radius-sm)",
+            backgroundColor: "rgba(9, 14, 11, 0.72)",
+            border: "1px solid var(--vm-border-subtle)",
           }}
         >
-          <span>{vehicle.year}</span>
-          <span>·</span>
+          <span style={{ color: "var(--vm-text-primary)", fontWeight: 600 }}>{vehicle.year}</span>
+          <span aria-hidden="true">·</span>
           <span>{formatMileage(vehicle.mileage_km)}</span>
-          <span>·</span>
+          <span aria-hidden="true">·</span>
           <span>{vehicle.power_cv} CV</span>
-          <span>·</span>
+          <span aria-hidden="true">·</span>
           <span>{fuelLabel}</span>
-          <span>·</span>
+          <span aria-hidden="true">·</span>
           <span>{transLabel}</span>
         </div>
 

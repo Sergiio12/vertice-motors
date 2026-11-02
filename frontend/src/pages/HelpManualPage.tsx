@@ -351,6 +351,8 @@ export const HelpManualPage: React.FC = () => {
         </div>
       ) : (
         <div
+          key={selectedCategory}
+          className="vm-stagger-grid"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))",
@@ -360,8 +362,9 @@ export const HelpManualPage: React.FC = () => {
           {filteredTopics.map((topic) => (
             <article
               key={topic.id}
-              className="vm-panel"
+              className="vm-card"
               style={{
+                padding: "22px",
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "space-between",

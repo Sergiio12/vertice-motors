@@ -1,10 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Calculator, Search } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  ChevronDown,
+  Compass,
+  FileCheck2,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { VehicleCard } from "../components/VehicleCard";
+import {
+  AnimatedCounter,
+  ScrollReveal,
+  SpotlightSurface,
+} from "../components/MotionPrimitives";
 import type { FaqItem, PaginatedResponse, VehicleListing } from "../types/domain";
 
 interface CuratedBrandHighlight {
@@ -39,6 +52,24 @@ function resolveSectionText(configuredValue: string | undefined, fallback: strin
   return fallback;
 }
 
+const DEFAULT_HERO_SLIDES = [
+  {
+    url: "/media/vehicles/porsche-911-gt.jpg",
+    tag: "Gran Turismo & Deportivos",
+    caption: "Trazabilidad técnica e impuestos llave en mano",
+  },
+  {
+    url: "/media/vehicles/taycan-performance.jpg",
+    tag: "Movilidad ECO y 0 Emisiones",
+    caption: "Acceso ZBE verificado por ciudad en servidor",
+  },
+  {
+    url: "/media/vehicles/ducati-panigale.jpg",
+    tag: "Motocicletas de Altas Prestaciones",
+    caption: "Superbike, naked y adventure listas para rodar",
+  },
+] as const;
+
 export const HomePage: React.FC = () => {
   const { config, metadata, formatPrice, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
@@ -47,6 +78,9 @@ export const HomePage: React.FC = () => {
   const [vehicles, setVehicles] = useState<VehicleListing[]>([]);
   const [curated, setCurated] = useState<HomeCuratedPayload | null>(null);
   const [curatedTab, setCuratedTab] = useState<CuratedTabKey>("featured");
+  const [heroSlideIdx, setHeroSlideIdx] = useState<number>(0);
+  const [heroPaused, setHeroPaused] = useState<boolean>(false);
+
   const [recentVehicles, setRecentVehicles] = useState<VehicleListing[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -88,15 +122,48 @@ export const HomePage: React.FC = () => {
   const vis = config.sections.visual_identity;
   const visibility = home.sections_visibility ?? {};
   const showHero = visibility.hero !== false;
-  const showCategories = visibility.categories !== false;
-  const showFeatured = visibility.featured_vehicles !== false && isFeatureEnabled("featured_vehicles");
+  const showCategories =
+    visibility.categories !== false && visibility.categories_showcase !== false;
+  const showValuePillars = visibility.value_pillars !== false;
+  const showFeatured =
+    visibility.featured_vehicles !== false && isFeatureEnabled("featured_vehicles");
   const showPromo = Boolean(home.promo_banner_enabled && visibility.promo_banner !== false);
-  const showFaq = visibility.faq === true;
+  const showFaq = visibility.faq === true || visibility.faq_section === true;
+
+  const isDefaultHeroGallery =
+    home.hero_image_url === "/media/vehicles/porsche-911-gt.jpg";
+  const heroSlides = isDefaultHeroGallery
+    ? DEFAULT_HERO_SLIDES
+    : home.hero_image_url
+      ? [
+          {
+            url: home.hero_image_url,
+            tag: vis.brand_name || "Escaparate VÉRTICE",
+            caption: vis.brand_tagline || "",
+          },
+        ]
+      : [];
 
   useEffect(() => {
     const titleParts = [vis.brand_name, vis.brand_tagline].filter((p) => Boolean(p && p.trim()));
     document.title = titleParts.length > 0 ? titleParts.join(" — ") : "VÉRTICE Motors";
   }, [vis.brand_name, vis.brand_tagline]);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || heroPaused) return;
+    if (
+      typeof window === "undefined" ||
+      typeof IntersectionObserver === "undefined" ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length);
+    }, 5400);
+    return () => window.clearInterval(timer);
+  }, [heroSlides.length, heroPaused]);
 
   useEffect(() => {
     let active = true;
@@ -121,11 +188,16 @@ export const HomePage: React.FC = () => {
         if (!active) return;
         if (listRes && Array.isArray(listRes.results)) {
           setVehicles(listRes.results.slice(0, 6));
-          setTotalPublished(typeof listRes.count === "number" ? listRes.count : listRes.results.length);
+          setTotalPublished(
+            typeof listRes.count === "number" ? listRes.count : listRes.results.length
+          );
         }
         if (curatedRes && Array.isArray(curatedRes.featured_vehicles)) {
           setCurated(curatedRes);
-          if (typeof curatedRes.summary?.published_total === "number" && curatedRes.summary.published_total > 0) {
+          if (
+            typeof curatedRes.summary?.published_total === "number" &&
+            curatedRes.summary.published_total > 0
+          ) {
             setTotalPublished(curatedRes.summary.published_total);
           }
         }
@@ -191,7 +263,10 @@ export const HomePage: React.FC = () => {
     navigate(qs ? `/catalogo?${qs}` : "/catalogo");
   };
 
-  const heroTitle = resolveSectionText(home.hero_title, "Vehículos seleccionados con criterio técnico");
+  const heroTitle = resolveSectionText(
+    home.hero_title,
+    "Vehículos seleccionados con criterio técnico"
+  );
   const heroSubtitle = resolveSectionText(home.hero_subtitle, "");
   const primaryCtaLabel = resolveSectionText(home.hero_primary_cta_label, "");
   const secondaryCtaLabel = resolveSectionText(home.hero_secondary_cta_label, "");
@@ -222,37 +297,117 @@ export const HomePage: React.FC = () => {
       ? "/acceso?next=/mi-cuenta"
       : home.hero_secondary_cta_href || "/mi-cuenta";
 
-  const renderSection = (sectionKey: string) => {
-    if (sectionKey === "hero" && showHero) {
+  const activeSlide = heroSlides[heroSlideIdx % Math.max(1, heroSlides.length)];
+  const ecoZeroCount = curated?.summary?.dgt_eco_zero_count ?? 0;
+  const minMonthlySummary = curated?.summary?.min_monthly_from_eur ?? 0;
+
+  const renderedCanonicalKeys = new Set<string>();
+
+  const renderSection = (rawKey: string) => {
+    const canonicalKey =
+      rawKey === "categories_showcase"
+        ? "categories"
+        : rawKey === "faq_section"
+          ? "faq"
+          : rawKey;
+
+    if (renderedCanonicalKeys.has(canonicalKey)) {
+      return null;
+    }
+    renderedCanonicalKeys.add(canonicalKey);
+
+    if (canonicalKey === "hero" && showHero) {
       return (
         <section
           key="hero"
+          data-testid="vm-hero-stage"
           aria-label="Portada principal"
-          style={{
-            position: "relative",
-            borderBottom: "1px solid var(--vm-border-subtle)",
-            padding: "clamp(1.6rem, 5.5vw, 4.5rem) 0 clamp(1.75rem, 4.5vw, 3.75rem)",
-          }}
+          className="vm-hero-stage"
         >
-          <div className="vm-container">
+          <div aria-hidden="true" className="vm-hero-ambient-grid" />
+          <div aria-hidden="true" className="vm-hero-horizon-beam" />
+
+          <div className="vm-container" style={{ position: "relative", zIndex: 1 }}>
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: home.hero_image_url
-                  ? "repeat(auto-fit, minmax(min(100%, 340px), 1fr))"
-                  : "1fr",
-                gap: "clamp(1.35rem, 3.8vw, 3.25rem)",
+                gridTemplateColumns:
+                  heroSlides.length > 0
+                    ? "repeat(auto-fit, minmax(min(100%, 340px), 1fr))"
+                    : "1fr",
+                gap: "clamp(1.5rem, 4vw, 3.4rem)",
                 alignItems: "center",
               }}
             >
-              <div style={{ display: "grid", gap: "14px" }}>
+              <div style={{ display: "grid", gap: "16px" }}>
+                {(totalPublished > 0 || Boolean(vis.brand_tagline?.trim())) && (
+                  <div
+                    className="vm-hero-stagger-1"
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: "8px 14px",
+                    }}
+                  >
+                    {totalPublished > 0 && (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          padding: "5px 12px",
+                          borderRadius: "999px",
+                          backgroundColor: "rgba(16, 61, 43, 0.46)",
+                          border: "1px solid var(--vm-border-emerald)",
+                          fontSize: "0.79rem",
+                          fontWeight: 600,
+                          color: "var(--vm-text-primary)",
+                        }}
+                      >
+                        <span className="vm-live-dot" aria-hidden="true" />
+                        <AnimatedCounter
+                          value={totalPublished}
+                          suffix={totalPublished === 1 ? " unidad verificada" : " unidades verificadas"}
+                        />
+                      </span>
+                    )}
+
+                    {ecoZeroCount > 0 && (
+                      <span
+                        style={{
+                          fontSize: "0.79rem",
+                          color: "var(--vm-text-secondary)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        <AnimatedCounter value={ecoZeroCount} suffix=" ECO / 0 Emisiones" />
+                      </span>
+                    )}
+
+                    {minMonthlySummary > 0 && isFeatureEnabled("financing_simulator") && (
+                      <span
+                        className="vm-mono"
+                        style={{
+                          fontSize: "0.79rem",
+                          color: "var(--vm-brand-accent)",
+                          fontWeight: 700,
+                        }}
+                      >
+                        Desde {formatPrice(minMonthlySummary)}/mes
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {heroTitle && (
                   <h1
+                    className="vm-hero-stagger-2"
                     style={{
-                      fontSize: "clamp(1.72rem, 5.2vw, 3.35rem)",
+                      fontSize: "clamp(1.78rem, 5.2vw, 3.45rem)",
                       margin: 0,
-                      letterSpacing: "-0.03em",
-                      lineHeight: 1.12,
+                      letterSpacing: "-0.032em",
+                      lineHeight: 1.1,
                     }}
                   >
                     {heroTitle}
@@ -261,10 +416,12 @@ export const HomePage: React.FC = () => {
 
                 {heroSubtitle && (
                   <p
+                    className="vm-hero-stagger-3"
                     style={{
                       fontSize: "1.05rem",
                       color: "var(--vm-text-secondary)",
                       margin: 0,
+                      lineHeight: 1.62,
                     }}
                   >
                     {heroSubtitle}
@@ -272,7 +429,10 @@ export const HomePage: React.FC = () => {
                 )}
 
                 {(primaryCtaLabel || secondaryCtaLabel) && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", paddingTop: "4px" }}>
+                  <div
+                    className="vm-hero-stagger-4"
+                    style={{ display: "flex", flexWrap: "wrap", gap: "12px", paddingTop: "4px" }}
+                  >
                     {primaryCtaLabel && (
                       <Link
                         to={home.hero_primary_cta_href || "/catalogo"}
@@ -293,25 +453,98 @@ export const HomePage: React.FC = () => {
                 )}
               </div>
 
-              {home.hero_image_url && (
+              {activeSlide && (
                 <div
-                  style={{
-                    borderRadius: "var(--vm-radius-xl)",
-                    overflow: "hidden",
-                    border: "1px solid var(--vm-border-emerald)",
-                    boxShadow: "var(--vm-shadow-elevated)",
-                    backgroundColor: "var(--vm-bg-surface)",
-                  }}
+                  className="vm-hero-frame-wrap"
+                  onMouseEnter={() => setHeroPaused(true)}
+                  onMouseLeave={() => setHeroPaused(false)}
+                  onFocus={() => setHeroPaused(true)}
+                  onBlur={() => setHeroPaused(false)}
                 >
                   <img
-                    src={home.hero_image_url}
+                    key={activeSlide.url}
+                    src={activeSlide.url}
                     alt={heroTitle || vis.brand_name || "Vehículo destacado"}
+                    className="vm-surface-enter"
                     style={{
                       width: "100%",
-                      height: "clamp(205px, 32vw, 380px)",
+                      height: "clamp(250px, 33vw, 392px)",
                       objectFit: "cover",
                     }}
                   />
+
+                  {(activeSlide.caption || heroSlides.length > 1) && (
+                    <div className="vm-hero-floating-tag">
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: "0.76rem",
+                            fontWeight: 700,
+                            color: "var(--vm-brand-accent)",
+                          }}
+                        >
+                          {activeSlide.tag}
+                        </div>
+                        {activeSlide.caption && (
+                          <div
+                            style={{
+                              fontSize: "0.79rem",
+                              color: "var(--vm-text-primary)",
+                              marginTop: "1px",
+                            }}
+                          >
+                            {activeSlide.caption}
+                          </div>
+                        )}
+                      </div>
+
+                      {heroSlides.length > 1 && (
+                        <div
+                          role="group"
+                          aria-label="Seleccionar ambiente del escaparate"
+                          style={{ display: "inline-flex", alignItems: "center", gap: "2px", flexShrink: 0 }}
+                        >
+                          {heroSlides.map((slide, idx) => {
+                            const selected = idx === heroSlideIdx;
+                            return (
+                              <button
+                                key={slide.url}
+                                type="button"
+                                aria-label={`Ver ${slide.tag}`}
+                                aria-pressed={selected}
+                                onClick={() => setHeroSlideIdx(idx)}
+                                style={{
+                                  minWidth: "28px",
+                                  minHeight: "28px",
+                                  padding: 0,
+                                  border: "none",
+                                  background: "transparent",
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                }}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    width: selected ? "20px" : "8px",
+                                    height: "8px",
+                                    borderRadius: "999px",
+                                    backgroundColor: selected
+                                      ? "var(--vm-brand-accent)"
+                                      : "rgba(237, 243, 239, 0.34)",
+                                    transition:
+                                      "background-color 200ms var(--vm-ease-out), transform 200ms var(--vm-ease-out)",
+                                  }}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -320,16 +553,22 @@ export const HomePage: React.FC = () => {
               <form
                 onSubmit={handleQuickSearch}
                 aria-label="Buscador rápido de vehículos"
-                className="vm-card vm-home-quick-search"
+                className="vm-card vm-home-quick-search vm-command-search-dock"
                 style={{
-                  marginTop: "clamp(1.35rem, 3.2vw, 2.5rem)",
-                  padding: "16px",
+                  marginTop: "clamp(1.45rem, 3.2vw, 2.5rem)",
+                  padding: "18px",
                 }}
               >
                 <div className="vm-qs-full">
                   <label
                     htmlFor="vm-home-q"
-                    style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "var(--vm-text-secondary)",
+                      marginBottom: "6px",
+                    }}
                   >
                     Marca, modelo o versión
                   </label>
@@ -346,7 +585,13 @@ export const HomePage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="vm-home-cat"
-                    style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "var(--vm-text-secondary)",
+                      marginBottom: "6px",
+                    }}
                   >
                     Categoría
                   </label>
@@ -359,7 +604,11 @@ export const HomePage: React.FC = () => {
                       setCategory(nextCat);
                       if (nextCat && brand) {
                         const chosen = metadata.brands.find((b) => b.slug === brand);
-                        if (chosen && chosen.category_slugs?.length && !chosen.category_slugs.includes(nextCat)) {
+                        if (
+                          chosen &&
+                          chosen.category_slugs?.length &&
+                          !chosen.category_slugs.includes(nextCat)
+                        ) {
                           setBrand("");
                         }
                       }
@@ -374,7 +623,13 @@ export const HomePage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="vm-home-brand"
-                    style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "var(--vm-text-secondary)",
+                      marginBottom: "6px",
+                    }}
                   >
                     Marca
                   </label>
@@ -396,7 +651,13 @@ export const HomePage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="vm-home-price"
-                    style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}
+                    style={{
+                      display: "block",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "var(--vm-text-secondary)",
+                      marginBottom: "6px",
+                    }}
                   >
                     Precio máximo (€)
                   </label>
@@ -423,32 +684,52 @@ export const HomePage: React.FC = () => {
       );
     }
 
-    if (sectionKey === "featured_vehicles" && showFeatured) {
-      const curatedCollections: { key: CuratedTabKey; label: string; items: VehicleListing[] }[] = curated
-        ? (
-            [
-              { key: "featured" as const, label: "Destacados", items: curated.featured_vehicles ?? [] },
-              { key: "arrivals" as const, label: "Recién llegados", items: curated.latest_arrivals ?? [] },
-              { key: "opportunities" as const, label: "Oportunidades", items: curated.exclusive_opportunities ?? [] },
-              { key: "sports" as const, label: "Deportivos", items: curated.sports_vehicles ?? [] },
-              {
-                key: "electrified" as const,
-                label: "Híbridos y eléctricos",
-                items: curated.hybrid_electric_vehicles ?? [],
-              },
-            ] as const
-          ).filter((col) => col.items.length > 0)
-        : [];
+    if (canonicalKey === "featured_vehicles" && showFeatured) {
+      const curatedCollections: { key: CuratedTabKey; label: string; items: VehicleListing[] }[] =
+        curated
+          ? (
+              [
+                {
+                  key: "featured" as const,
+                  label: "Destacados",
+                  items: curated.featured_vehicles ?? [],
+                },
+                {
+                  key: "arrivals" as const,
+                  label: "Recién llegados",
+                  items: curated.latest_arrivals ?? [],
+                },
+                {
+                  key: "opportunities" as const,
+                  label: "Oportunidades",
+                  items: curated.exclusive_opportunities ?? [],
+                },
+                {
+                  key: "sports" as const,
+                  label: "Deportivos",
+                  items: curated.sports_vehicles ?? [],
+                },
+                {
+                  key: "electrified" as const,
+                  label: "Híbridos y eléctricos",
+                  items: curated.hybrid_electric_vehicles ?? [],
+                },
+              ] as const
+            ).filter((col) => col.items.length > 0)
+          : [];
 
-      const activeCollection = curatedCollections.find((c) => c.key === curatedTab) ?? curatedCollections[0];
+      const activeCollection =
+        curatedCollections.find((c) => c.key === curatedTab) ?? curatedCollections[0];
       const displayedVehicles = activeCollection ? activeCollection.items.slice(0, 6) : vehicles;
-      const topBrands = curated?.most_searched_brands?.filter((b) => b.published_count > 0) ?? [];
+      const topBrands =
+        curated?.most_searched_brands?.filter((b) => b.published_count > 0) ?? [];
 
       return (
-        <section
+        <ScrollReveal
           key="featured_vehicles"
+          as="section"
           className="vm-container"
-          style={{ paddingBlock: "clamp(2rem, 5vw, 4rem)" }}
+          style={{ paddingBlock: "clamp(2.2rem, 5vw, 4rem)" }}
         >
           <div
             style={{
@@ -462,7 +743,9 @@ export const HomePage: React.FC = () => {
           >
             <div>
               {featuredTitle && (
-                <h2 style={{ margin: 0, fontSize: "clamp(1.45rem, 2.6vw, 2rem)" }}>{featuredTitle}</h2>
+                <h2 style={{ margin: 0, fontSize: "clamp(1.45rem, 2.6vw, 2.05rem)" }}>
+                  {featuredTitle}
+                </h2>
               )}
               {featuredSubtitle && (
                 <p style={{ margin: "6px 0 0", color: "var(--vm-text-secondary)" }}>
@@ -517,7 +800,10 @@ export const HomePage: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="vm-catalog-grid">
+            <div
+              key={activeCollection?.key ?? "all"}
+              className="vm-catalog-grid vm-stagger-grid"
+            >
               {displayedVehicles.map((vehicle) => (
                 <VehicleCard
                   key={vehicle.public_id}
@@ -529,7 +815,7 @@ export const HomePage: React.FC = () => {
           )}
 
           {topBrands.length > 0 && (
-            <div style={{ marginTop: "22px", display: "grid", gap: "8px" }}>
+            <div style={{ marginTop: "24px", display: "grid", gap: "8px" }}>
               <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)" }}>
                 Marcas activas en inventario:
               </span>
@@ -541,7 +827,7 @@ export const HomePage: React.FC = () => {
                     className="vm-segment-pill"
                     style={{ textDecoration: "none", fontSize: "0.78rem" }}
                   >
-                    <span>{b.name}</span>
+                    <span style={{ fontWeight: 700, color: "var(--vm-text-primary)" }}>{b.name}</span>
                     <span className="vm-mono" style={{ color: "var(--vm-text-secondary)", marginLeft: "6px" }}>
                       ({b.published_count}) · desde {formatPrice(b.min_price_eur)}
                     </span>
@@ -550,92 +836,186 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
           )}
-        </section>
+        </ScrollReveal>
       );
     }
 
-    if (sectionKey === "categories" && showCategories && (carsCardTitle || motosCardTitle)) {
+    if (canonicalKey === "categories" && showCategories && (carsCardTitle || motosCardTitle)) {
       return (
-        <section
+        <ScrollReveal
           key="categories"
+          as="section"
           className="vm-container"
           style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
           {categoriesTitle && (
-            <h2 style={{ fontSize: "clamp(1.35rem, 2.4vw, 1.8rem)", marginBottom: "18px" }}>
+            <h2 style={{ fontSize: "clamp(1.35rem, 2.4vw, 1.85rem)", marginBottom: "18px" }}>
               {categoriesTitle}
             </h2>
           )}
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 290px), 1fr))",
               gap: "18px",
             }}
           >
             {carsCardTitle && (
-              <Link
-                to="/catalogo?category=coches"
-                className="vm-card"
-                style={{
-                  padding: "24px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                }}
-              >
-                <div>
-                  <h3 style={{ margin: "0 0 6px", fontSize: "1.2rem" }}>{carsCardTitle}</h3>
-                  {carsCardDesc && (
-                    <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-                      {carsCardDesc}
-                    </p>
-                  )}
+              <Link to="/catalogo?category=coches" className="vm-segment-portal">
+                <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
+                  <img
+                    src="/media/vehicles/taycan-performance.jpg"
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    style={{
+                      width: "76px",
+                      height: "58px",
+                      objectFit: "cover",
+                      borderRadius: "var(--vm-radius-md)",
+                      border: "1px solid var(--vm-border-emerald)",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ margin: "0 0 5px", fontSize: "1.22rem" }}>{carsCardTitle}</h3>
+                    {carsCardDesc && (
+                      <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                        {carsCardDesc}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <ArrowRight size={20} aria-hidden="true" style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }} />
+                <span className="vm-segment-portal-arrow" aria-hidden="true">
+                  <ArrowRight size={19} />
+                </span>
               </Link>
             )}
 
             {motosCardTitle && (
-              <Link
-                to="/catalogo?category=motos"
-                className="vm-card"
-                style={{
-                  padding: "24px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                }}
-              >
-                <div>
-                  <h3 style={{ margin: "0 0 6px", fontSize: "1.2rem" }}>{motosCardTitle}</h3>
-                  {motosCardDesc && (
-                    <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-                      {motosCardDesc}
-                    </p>
-                  )}
+              <Link to="/catalogo?category=motos" className="vm-segment-portal">
+                <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
+                  <img
+                    src="/media/vehicles/ducati-panigale.jpg"
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    style={{
+                      width: "76px",
+                      height: "58px",
+                      objectFit: "cover",
+                      borderRadius: "var(--vm-radius-md)",
+                      border: "1px solid var(--vm-border-emerald)",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ margin: "0 0 5px", fontSize: "1.22rem" }}>{motosCardTitle}</h3>
+                    {motosCardDesc && (
+                      <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                        {motosCardDesc}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <ArrowRight size={20} aria-hidden="true" style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }} />
+                <span className="vm-segment-portal-arrow" aria-hidden="true">
+                  <ArrowRight size={19} />
+                </span>
               </Link>
             )}
+          </div>
+        </ScrollReveal>
+      );
+    }
+
+    if (canonicalKey === "value_pillars" && showValuePillars) {
+      const pillars = [
+        {
+          icon: <Calculator size={20} aria-hidden="true" />,
+          title: "Precio llave en mano sin sorpresas",
+          desc: "Impuesto autonómico ITP o IVA, tasa oficial DGT, cuota financiera y coste anual calculados al instante en servidor.",
+        },
+        {
+          icon: <Compass size={20} aria-hidden="true" />,
+          title: "Cercanía real y entrega en toda España",
+          desc: "Filtra por distancia desde tu ciudad y consulta estimación inmediata de recogida personal o envío en portavehículos.",
+        },
+        {
+          icon: <FileCheck2 size={20} aria-hidden="true" />,
+          title: "Operación guiada y borrador de contrato",
+          desc: "Guía de revisión por motorización, hoja de compra segura paso a paso y borrador bilateral de compraventa o reserva.",
+        },
+      ];
+
+      return (
+        <section
+          key="value_pillars"
+          aria-label="Ventajas diferenciales de compra y venta"
+          className="vm-container"
+          style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+              gap: "16px",
+            }}
+          >
+            {pillars.map((pillar, idx) => (
+              <ScrollReveal key={pillar.title} delayMs={idx * 70}>
+                <SpotlightSurface
+                  className="vm-card"
+                  style={{
+                    height: "100%",
+                    padding: "22px",
+                    display: "grid",
+                    alignContent: "start",
+                    gap: "10px",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "40px",
+                      height: "40px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "rgba(16, 61, 43, 0.48)",
+                      border: "1px solid var(--vm-border-emerald)",
+                      color: "var(--vm-brand-accent)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {pillar.icon}
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: "1.08rem" }}>{pillar.title}</h2>
+                  <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--vm-text-secondary)" }}>
+                    {pillar.desc}
+                  </p>
+                </SpotlightSurface>
+              </ScrollReveal>
+            ))}
           </div>
         </section>
       );
     }
 
-    if (sectionKey === "promo_banner" && showPromo && (home.promo_banner_title || home.promo_banner_body)) {
+    if (
+      canonicalKey === "promo_banner" &&
+      showPromo &&
+      (home.promo_banner_title || home.promo_banner_body)
+    ) {
       return (
-        <section
+        <ScrollReveal
           key="promo_banner"
+          as="section"
           className="vm-container"
           style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
-          <div
+          <SpotlightSurface
             className="vm-card"
             style={{
-              padding: "28px",
+              padding: "clamp(22px, 3vw, 30px)",
               borderColor: "var(--vm-border-emerald)",
               display: "flex",
               flexWrap: "wrap",
@@ -644,44 +1024,76 @@ export const HomePage: React.FC = () => {
               gap: "18px",
             }}
           >
-            <div>
-              {home.promo_banner_title && (
-                <h2 style={{ margin: "0 0 6px", fontSize: "1.35rem" }}>{home.promo_banner_title}</h2>
-              )}
-              {home.promo_banner_body && (
-                <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>{home.promo_banner_body}</p>
-              )}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "14px", minWidth: 0 }}>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: "42px",
+                  height: "42px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "rgba(16, 61, 43, 0.52)",
+                  border: "1px solid var(--vm-border-emerald)",
+                  color: "var(--vm-brand-accent)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <ShieldCheck size={20} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                {home.promo_banner_title && (
+                  <h2 style={{ margin: "0 0 6px", fontSize: "1.35rem" }}>
+                    {home.promo_banner_title}
+                  </h2>
+                )}
+                {home.promo_banner_body && (
+                  <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
+                    {home.promo_banner_body}
+                  </p>
+                )}
+              </div>
             </div>
             {home.promo_banner_cta_label && (
               <Link to={home.promo_banner_cta_href || "/catalogo"} className="vm-btn vm-btn-primary">
-                {home.promo_banner_cta_label}
+                <span>{home.promo_banner_cta_label}</span>
+                <ArrowRight size={15} aria-hidden="true" />
               </Link>
             )}
-          </div>
-        </section>
+          </SpotlightSurface>
+        </ScrollReveal>
       );
     }
 
-    if (sectionKey === "faq" && showFaq && faqs.length > 0) {
+    if (canonicalKey === "faq" && showFaq && faqs.length > 0) {
       const faqHeading = uiLabel("home_faq_title", "Preguntas frecuentes");
       return (
-        <section
+        <ScrollReveal
           key="faq"
+          as="section"
           className="vm-container"
           style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
           {faqHeading && (
-            <h2 style={{ fontSize: "clamp(1.35rem, 2.4vw, 1.8rem)", marginBottom: "18px" }}>{faqHeading}</h2>
+            <h2 style={{ fontSize: "clamp(1.35rem, 2.4vw, 1.8rem)", marginBottom: "18px" }}>
+              {faqHeading}
+            </h2>
           )}
           <div style={{ display: "grid", gap: "10px" }}>
             {faqs.slice(0, 6).map((item) => (
-              <details key={item.id} className="vm-card" style={{ padding: "16px 20px" }}>
-                <summary style={{ cursor: "pointer", fontWeight: 600 }}>{item.question}</summary>
-                <p style={{ margin: "10px 0 0", color: "var(--vm-text-secondary)" }}>{item.answer}</p>
+              <details key={item.id} className="vm-faq-details">
+                <summary>
+                  <span>{item.question}</span>
+                  <ChevronDown size={18} aria-hidden="true" className="vm-faq-chevron" />
+                </summary>
+                <p style={{ margin: "10px 0 0", color: "var(--vm-text-secondary)" }}>
+                  {item.answer}
+                </p>
               </details>
             ))}
           </div>
-        </section>
+        </ScrollReveal>
       );
     }
 
@@ -691,7 +1103,7 @@ export const HomePage: React.FC = () => {
   const orderedKeys =
     Array.isArray(home.sections_order) && home.sections_order.length > 0
       ? home.sections_order
-      : ["hero", "featured_vehicles", "categories", "promo_banner", "faq"];
+      : ["hero", "featured_vehicles", "categories_showcase", "value_pillars", "promo_banner", "faq_section"];
 
   const handleClearRecentVehicles = () => {
     setRecentVehicles([]);
@@ -705,10 +1117,9 @@ export const HomePage: React.FC = () => {
   const valuationBrands = metadata.brands.filter(
     (b) => !b.category_slugs?.length || b.category_slugs.includes(valCategory)
   );
-  const effectiveValBrand =
-    valuationBrands.some((b) => b.slug === valBrand)
-      ? valBrand
-      : valuationBrands[0]?.slug ?? "porsche";
+  const effectiveValBrand = valuationBrands.some((b) => b.slug === valBrand)
+    ? valBrand
+    : valuationBrands[0]?.slug ?? "porsche";
 
   const handleRunHomeValuation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -767,12 +1178,13 @@ export const HomePage: React.FC = () => {
       {orderedKeys.map((key) => renderSection(key))}
 
       {isFeatureEnabled("user_listing_publication") && (
-        <section
-          aria-label="Tasador orientativo para vender tu vehículo"
+        <ScrollReveal
+          as="section"
           className="vm-container"
           style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
-          <div
+          <SpotlightSurface
+            aria-label="Tasador orientativo para vender tu vehículo"
             className="vm-card"
             style={{
               padding: "clamp(18px, 3vw, 28px)",
@@ -781,7 +1193,15 @@ export const HomePage: React.FC = () => {
               gap: "16px",
             }}
           >
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: "12px",
+              }}
+            >
               <div>
                 <h2 style={{ margin: 0, fontSize: "clamp(1.3rem, 2.4vw, 1.75rem)" }}>
                   ¿Piensas vender tu coche o moto? Tásalo en 10 segundos
@@ -790,7 +1210,10 @@ export const HomePage: React.FC = () => {
                   Obtén al instante la horquilla real calculada en servidor y pasa directamente a tu solicitud de publicación con los datos precargados.
                 </p>
               </div>
-              <span className="vm-badge vm-badge-accent" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <span
+                className="vm-badge vm-badge-accent"
+                style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+              >
                 <Calculator size={13} aria-hidden="true" />
                 <span>Cálculo en servidor</span>
               </span>
@@ -806,7 +1229,10 @@ export const HomePage: React.FC = () => {
               }}
             >
               <div>
-                <label htmlFor="vm-val-cat" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                <label
+                  htmlFor="vm-val-cat"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
                   Tipo a tasar
                 </label>
                 <select
@@ -824,7 +1250,10 @@ export const HomePage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="vm-val-brand" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                <label
+                  htmlFor="vm-val-brand"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
                   Marca a tasar
                 </label>
                 <select
@@ -849,7 +1278,10 @@ export const HomePage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="vm-val-model" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                <label
+                  htmlFor="vm-val-model"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
                   Modelo a tasar
                 </label>
                 <input
@@ -863,7 +1295,10 @@ export const HomePage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="vm-val-year" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                <label
+                  htmlFor="vm-val-year"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
                   Año
                 </label>
                 <input
@@ -878,7 +1313,10 @@ export const HomePage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="vm-val-km" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                <label
+                  htmlFor="vm-val-km"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
                   Kilómetros
                 </label>
                 <input
@@ -893,7 +1331,10 @@ export const HomePage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="vm-val-cv" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                <label
+                  htmlFor="vm-val-cv"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
                   Potencia (CV)
                 </label>
                 <input
@@ -907,7 +1348,12 @@ export const HomePage: React.FC = () => {
                 />
               </div>
 
-              <button type="submit" className="vm-btn vm-btn-primary" disabled={valLoading} style={{ width: "100%" }}>
+              <button
+                type="submit"
+                className="vm-btn vm-btn-primary"
+                disabled={valLoading}
+                style={{ width: "100%" }}
+              >
                 {valLoading ? "Tasando..." : "Calcular tasación orientativa"}
               </button>
             </form>
@@ -915,6 +1361,7 @@ export const HomePage: React.FC = () => {
             {valResult && (
               <div
                 role="status"
+                className="vm-surface-enter"
                 style={{
                   padding: "16px",
                   borderRadius: "var(--vm-radius-md)",
@@ -931,27 +1378,69 @@ export const HomePage: React.FC = () => {
                     gap: "10px",
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Venta ágil</div>
-                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-surface)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>
+                      Venta ágil
+                    </div>
+                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem", marginTop: "2px" }}>
                       {formatPrice(valResult.min_recommended_eur)}
                     </div>
                   </div>
-                  <div>
-                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Precio recomendado</div>
-                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.2rem", color: "var(--vm-accent-ink)" }}>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "rgba(16, 61, 43, 0.42)",
+                      border: "1px solid var(--vm-border-emerald)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Precio recomendado
+                    </div>
+                    <div
+                      className="vm-mono"
+                      style={{ fontWeight: 700, fontSize: "1.2rem", color: "var(--vm-accent-ink)", marginTop: "2px" }}
+                    >
                       {formatPrice(valResult.ideal_recommended_eur)}
                     </div>
                   </div>
-                  <div>
-                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Techo de mercado</div>
-                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-surface)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>
+                      Techo de mercado
+                    </div>
+                    <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem", marginTop: "2px" }}>
                       {formatPrice(valResult.max_recommended_eur)}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                <div data-testid="vm-valuation-range-gauge" className="vm-valuation-gauge" aria-hidden="true">
+                  <div className="vm-valuation-gauge-fill" />
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                  }}
+                >
                   <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
                     {valResult.explanation_es}
                   </p>
@@ -966,51 +1455,56 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
             )}
-          </div>
-        </section>
+          </SpotlightSurface>
+        </ScrollReveal>
       )}
+
       {recentVehicles.length > 0 && (
-        <section
-          aria-label="Vehículos vistos recientemente"
+        <ScrollReveal
+          as="section"
           className="vm-container"
           style={{ paddingBottom: "clamp(2rem, 5vw, 4rem)" }}
         >
           <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "12px",
-              marginBottom: "18px",
-            }}
+            aria-label="Vehículos vistos recientemente"
+            style={{ display: "grid", gap: "18px" }}
           >
-            <div>
-              <h2 style={{ margin: 0, fontSize: "clamp(1.3rem, 2.3vw, 1.7rem)" }}>
-                Vistos recientemente
-              </h2>
-              <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
-                Retoma en un toque las últimas fichas que has consultado en esta sesión.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="vm-btn vm-btn-ghost vm-btn-sm"
-              onClick={handleClearRecentVehicles}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+              }}
             >
-              Borrar historial reciente
-            </button>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "clamp(1.3rem, 2.3vw, 1.7rem)" }}>
+                  Vistos recientemente
+                </h2>
+                <p style={{ margin: "4px 0 0", color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
+                  Retoma en un toque las últimas fichas que has consultado en esta sesión.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={handleClearRecentVehicles}
+              >
+                Borrar historial reciente
+              </button>
+            </div>
+            <div className="vm-catalog-grid vm-stagger-grid">
+              {recentVehicles.map((vehicle) => (
+                <VehicleCard
+                  key={`recent-${vehicle.public_id}`}
+                  vehicle={vehicle}
+                  onToggleFavorite={handleToggleFavorite}
+                />
+              ))}
+            </div>
           </div>
-          <div className="vm-catalog-grid">
-            {recentVehicles.map((vehicle) => (
-              <VehicleCard
-                key={`recent-${vehicle.public_id}`}
-                vehicle={vehicle}
-                onToggleFavorite={handleToggleFavorite}
-              />
-            ))}
-          </div>
-        </section>
+        </ScrollReveal>
       )}
     </div>
   );

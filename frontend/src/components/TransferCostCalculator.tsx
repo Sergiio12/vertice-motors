@@ -152,7 +152,7 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
   const transfer = quote?.transfer;
 
   return (
-    <section id="calculadora-impuestos" className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
+    <section id="calculadora-impuestos" className="vm-panel vm-surface-enter" style={{ marginTop: "var(--vm-space-6)" }}>
       <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>
         Calculadora orientativa de transferencia y cambio de nombre
       </h2>

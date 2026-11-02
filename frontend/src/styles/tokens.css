@@ -47,9 +47,12 @@
   --vm-space-12: 5rem;
 
   --vm-container-max: 1320px;
-  --vm-shadow-elevated: 0 22px 54px rgba(0, 0, 0, 0.62);
+  --vm-shadow-elevated: 0 24px 60px rgba(0, 0, 0, 0.66);
   --vm-shadow-card: 0 14px 36px rgba(0, 0, 0, 0.48);
-  --vm-ease-luxury: cubic-bezier(0.22, 1, 0.36, 1);
+  --vm-ease-luxury: cubic-bezier(0.23, 1, 0.32, 1);
+  --vm-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --vm-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --vm-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   color-scheme: dark;
 }

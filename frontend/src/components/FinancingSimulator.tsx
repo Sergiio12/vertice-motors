@@ -100,7 +100,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
   const fin = quote?.financing;
 
   return (
-    <section className="vm-panel" style={{ marginTop: "var(--vm-space-6)" }}>
+    <section className="vm-panel vm-surface-enter" style={{ marginTop: "var(--vm-space-6)" }}>
       <h2 style={{ marginTop: 0, fontSize: "1.25rem" }}>Simulador orientativo de financiación</h2>
       <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9rem", marginTop: "4px" }}>
         Elige cuánta entrada prefieres aportar y en cuántos meses quieres pagarlo; nuestro servidor calcula al instante tu cuota exacta y la TAE real sin letra pequeña.

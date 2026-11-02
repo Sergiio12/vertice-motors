@@ -23,7 +23,7 @@
 
 ## 1. ¿Qué es VÉRTICE Motors y qué roles existen?
 
-**VÉRTICE Motors** es una plataforma digital especializada en **coches y motocicletas**, diseñada con estética oscura **Black Emerald Luxury** (negro profundo y verde esmeralda) para ofrecer una navegación rápida, clara y libre de sobrecarga visual.
+**VÉRTICE Motors** es una plataforma digital especializada en **coches y motocicletas**, diseñada con estética oscura **Black Emerald Luxury** (negro profundo y verde esmeralda) para ofrecer una navegación rápida, clara y libre de sobrecarga visual, con **portada editorial interactiva** (escaparate visual con cambio de ambiente, indicadores en vivo de inventario disponible, accesos directos visuales a *Coches* y *Motocicletas*, pilares de compra llave en mano y barra gráfica de horquilla en el tasador de 10 segundos) y **transiciones suaves en todas las pantallas** que respetan automáticamente la preferencia del dispositivo para reducir animaciones (`prefers-reduced-motion`).
 
 La plataforma mantiene **exclusivamente dos roles de cuenta**:
 

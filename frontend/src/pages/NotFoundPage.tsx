@@ -19,13 +19,14 @@ export const NotFoundPage: React.FC = () => {
   return (
     <div className="vm-container" style={{ paddingTop: "var(--vm-space-7)", paddingBottom: "var(--vm-space-6)" }}>
       <section
-        className="vm-panel"
+        className="vm-panel vm-surface-enter"
         style={{
           maxWidth: "780px",
           margin: "0 auto",
           padding: "clamp(24px, 4vw, 44px)",
           display: "grid",
           gap: "20px",
+          border: "1px solid var(--vm-border-emerald)",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>

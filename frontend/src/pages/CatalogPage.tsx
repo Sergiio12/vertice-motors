@@ -361,13 +361,13 @@ export const CatalogPage: React.FC = () => {
   return (
     <div className="vm-container vm-page-shell">
       <div
+        className="vm-page-hero-band"
         style={{
           display: "flex",
           flexWrap: "wrap",
           alignItems: "flex-end",
           justifyContent: "space-between",
           gap: "14px",
-          marginBottom: "14px",
         }}
       >
         <div>
@@ -400,7 +400,7 @@ export const CatalogPage: React.FC = () => {
           {isFeatureEnabled("financing_simulator") && (
             <button
               type="button"
-              className={`vm-btn ${affordabilityOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
+              className={`vm-btn vm-toolbar-full ${affordabilityOpen ? "vm-btn-primary" : "vm-btn-secondary"}`}
               aria-expanded={affordabilityOpen}
               onClick={() => {
                 setAffordabilityOpen((v) => !v);
@@ -581,7 +581,7 @@ export const CatalogPage: React.FC = () => {
       {filtersExpanded && (
         <section
           aria-label="Filtros del catálogo"
-          className="vm-card"
+          className="vm-card vm-surface-enter"
           style={{
             padding: "16px",
             marginBottom: "18px",
@@ -947,7 +947,7 @@ export const CatalogPage: React.FC = () => {
       {advisorOpen && isFeatureEnabled("advanced_search") && (
         <section
           aria-label="Asistente de recomendación"
-          className="vm-card"
+          className="vm-card vm-surface-enter"
           style={{ padding: "18px", marginBottom: "18px", display: "grid", gap: "14px" }}
         >
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px", alignItems: "end" }}>
@@ -1079,7 +1079,7 @@ export const CatalogPage: React.FC = () => {
       {affordabilityOpen && (
         <section
           aria-label="Calculadora inversa de presupuesto mensual"
-          className="vm-card"
+          className="vm-card vm-surface-enter"
           style={{
             padding: "18px",
             marginBottom: "18px",
@@ -1552,10 +1552,10 @@ export const CatalogPage: React.FC = () => {
       ) : (
         <>
           <div
-            className="vm-catalog-grid"
+            className="vm-catalog-grid vm-stagger-grid"
             style={{
               opacity: loading ? 0.65 : 1,
-              transition: "opacity 160ms var(--vm-ease-luxury)",
+              transition: "opacity 160ms var(--vm-ease-out)",
             }}
           >
             {data.results.map((vehicle) => (

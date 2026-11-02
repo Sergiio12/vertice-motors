@@ -12,7 +12,7 @@ export const ComparePage: React.FC = () => {
 
   return (
     <section className="vm-container vm-page-shell">
-      <div className="vm-card" style={{ padding: "clamp(16px, 3vw, 24px)" }}>
+      <div className="vm-card vm-surface-enter" style={{ padding: "clamp(16px, 3vw, 24px)" }}>
         <CompareComparisonSurface embeddedInPage />
       </div>
     </section>

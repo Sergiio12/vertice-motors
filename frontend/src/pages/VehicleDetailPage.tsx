@@ -664,13 +664,13 @@ export const VehicleDetailPage: React.FC = () => {
 
       {/* Cabecera semántica principal (h1 antes que cualquier h2 en móvil y escritorio) */}
       <header
+        className="vm-page-hero-band"
         style={{
           display: "flex",
           flexWrap: "wrap",
           alignItems: "flex-end",
           justifyContent: "space-between",
           gap: "12px",
-          marginBottom: "20px",
         }}
       >
         <div>
@@ -767,8 +767,10 @@ export const VehicleDetailPage: React.FC = () => {
                 }}
               >
                 <img
+                  key={activeImage}
                   src={activeImage}
                   alt={vehicle.title}
+                  className="vm-surface-enter"
                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                 />
               </button>
@@ -1683,62 +1685,61 @@ export const VehicleDetailPage: React.FC = () => {
             <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Ficha técnica</h2>
 
             <dl
+              data-testid="vm-detail-quick-specs"
+              className="vm-quick-spec-grid"
               style={{
                 margin: 0,
-                padding: "14px 0",
-                borderTop: "1px solid var(--vm-border-subtle)",
-                borderBottom: "1px solid var(--vm-border-subtle)",
-                display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                gap: "12px",
+                padding: "4px 0",
               }}
             >
-              <div>
-                <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Año</dt>
-                <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 600 }}>
+              <div className="vm-quick-spec-cell">
+                <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Año</dt>
+                <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>
                   {vehicle.year}
                 </dd>
               </div>
-              <div>
-                <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Kilometraje</dt>
-                <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 600 }}>
+              <div className="vm-quick-spec-cell">
+                <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Kilometraje</dt>
+                <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>
                   {formatMileage(vehicle.mileage_km)}
                 </dd>
               </div>
-              <div>
-                <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Potencia</dt>
-                <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 600 }}>
+              <div className="vm-quick-spec-cell">
+                <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Potencia</dt>
+                <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>
                   {vehicle.power_cv} CV
                 </dd>
               </div>
-              <div>
-                <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Motorización</dt>
-                <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>
+              <div className="vm-quick-spec-cell">
+                <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Motorización</dt>
+                <dd style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>
                   {FUEL_LABELS[vehicle.fuel_type] ?? vehicle.fuel_type}
                 </dd>
               </div>
-              <div>
-                <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Transmisión</dt>
-                <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>
+              <div className="vm-quick-spec-cell">
+                <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Transmisión</dt>
+                <dd style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>
                   {TRANSMISSION_LABELS[vehicle.transmission] ?? vehicle.transmission}
                 </dd>
               </div>
               {vehicle.color && (
-                <div>
-                  <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Color</dt>
-                  <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>{vehicle.color}</dd>
+                <div className="vm-quick-spec-cell">
+                  <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Color</dt>
+                  <dd style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>{vehicle.color}</dd>
                 </div>
               )}
               {vehicle.environmental_badge?.label && (
-                <div>
-                  <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Distintivo ambiental</dt>
-                  <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>{vehicle.environmental_badge.label}</dd>
+                <div className="vm-quick-spec-cell">
+                  <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Distintivo ambiental</dt>
+                  <dd style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem", color: "var(--vm-brand-accent)" }}>
+                    {vehicle.environmental_badge.label}
+                  </dd>
                 </div>
               )}
               {vehicle.consumption_label_es && (
-                <div>
-                  <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Consumo WLTP est.</dt>
-                  <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 600 }}>
+                <div className="vm-quick-spec-cell">
+                  <dt style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Consumo WLTP est.</dt>
+                  <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 700, fontSize: "0.94rem" }}>
                     {vehicle.consumption_label_es}
                   </dd>
                 </div>

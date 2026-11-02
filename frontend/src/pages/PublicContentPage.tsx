@@ -145,7 +145,8 @@ export const PublicContentPage: React.FC = () => {
 
       <div className="vm-cms-editorial-grid">
         <article
-          className="vm-panel"
+          key={slug}
+          className="vm-panel vm-surface-enter"
           style={{
             padding: "var(--vm-space-6)",
             border: "1px solid var(--vm-border-strong)",
