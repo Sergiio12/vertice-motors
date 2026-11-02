@@ -2403,6 +2403,257 @@ def build_appointment_ics_payload(appt: Any) -> dict[str, str]:
     }
 
 
+DELIVERY_DISPLAY_CITIES = [
+    "Madrid",
+    "Barcelona",
+    "Cáceres",
+    "Badajoz",
+    "Mérida",
+    "Valencia",
+    "Sevilla",
+    "Málaga",
+    "Bilbao",
+    "San Sebastián",
+    "Zaragoza",
+    "A Coruña",
+    "Vigo",
+    "Alicante",
+    "Murcia",
+    "Valladolid",
+    "Salamanca",
+    "Toledo",
+    "Córdoba",
+    "Granada",
+    "Oviedo",
+    "Santander",
+    "Pamplona",
+    "Palma",
+]
+
+
+def _clean_doc_line(raw_value: Any, fallback: str, max_len: int = 120) -> str:
+    cleaned = " ".join(str(raw_value or "").replace("\r", " ").replace("\n", " ").split()).strip()
+    if not cleaned:
+        return fallback
+    return cleaned[:max_len]
+
+
+def _fmt_eur_es(amount: int) -> str:
+    return f"{int(amount):,} €".replace(",", ".")
+
+
+def build_vehicle_contract_draft(
+    listing: VehicleListing,
+    *,
+    document_kind: str = "compraventa",
+    agreed_price_eur: int | None = None,
+    deposit_eur: int = 1500,
+    reservation_days: int = 10,
+    region: str = "Madrid",
+    buyer_full_name: str = "",
+    buyer_doc_id: str = "",
+    buyer_city: str = "",
+    seller_full_name: str = "",
+    seller_doc_id: str = "",
+) -> dict[str, Any]:
+    """
+    Genera en memoria un borrador estructurado en español de Contrato de Compraventa
+    o Acuerdo de Señal y Reserva para coches y motocicletas (sin persistir datos personales).
+    """
+    from django.utils import timezone
+
+    kind = "senal_reserva" if str(document_kind).strip().lower() in ("senal_reserva", "reserva") else "compraventa"
+    price = max(250, min(5_000_000, int(agreed_price_eur if agreed_price_eur else listing.price_eur)))
+    safe_days = max(2, min(45, int(reservation_days or 10)))
+    safe_deposit = 0 if kind == "compraventa" else max(100, min(price - 50, int(deposit_eur or 1500)))
+    pending_balance = max(0, price - safe_deposit)
+
+    owner = getattr(listing, "owner", None)
+    seller_mode = "professional" if getattr(owner, "seller_type", "private") == "professional" else "private"
+    clean_region = _clean_doc_line(region or listing.province, "Madrid", 64)
+    quote = calculate_vehicle_quote(
+        price_eur=price,
+        region=clean_region,
+        sale_mode=seller_mode,
+        down_payment_pct=20,
+        months=60,
+    )
+    transfer = quote["transfer"]
+    badge = compute_dgt_environmental_badge(
+        category_slug=listing.category.slug,
+        fuel_type=listing.fuel_type,
+        year=listing.year,
+    )
+
+    seller_name = _clean_doc_line(
+        seller_full_name or (getattr(owner, "company_name", "") if seller_mode == "professional" else ""),
+        "[Nombre completo o razón social de la parte vendedora]",
+    )
+    seller_id = _clean_doc_line(seller_doc_id, "[DNI / NIE / NIF de la parte vendedora]", 40)
+    buyer_name = _clean_doc_line(buyer_full_name, "[Nombre completo de la parte compradora]")
+    buyer_id = _clean_doc_line(buyer_doc_id, "[DNI / NIE de la parte compradora]", 40)
+    place_city = _clean_doc_line(buyer_city or listing.city or listing.province, "Madrid", 64)
+    today_str = timezone.localtime(timezone.now()).strftime("%d/%m/%Y")
+
+    safe_slug = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in str(listing.slug or "vehiculo"))[:36].strip("-")
+
+    tax_label_es = (
+        "Factura con IVA incluido (exento de ITP)"
+        if seller_mode == "professional"
+        else f"ITP {transfer['region']} ({transfer['itp_rate_pct']}%)"
+    )
+    transfer_costs_eur = int(transfer["itp_tax_eur"]) + int(transfer["dgt_fee_eur"])
+
+    if kind == "senal_reserva":
+        doc_title = "Acuerdo orientativo de señal y reserva temporal de vehículo"
+        filename = f"acuerdo-reserva-{safe_slug or 'vehiculo'}.txt"
+        clauses = [
+            f"PRIMERA — Objeto de la reserva: La parte vendedora reserva en exclusiva a favor de la parte compradora el vehículo {listing.title} ({listing.brand.name} {listing.model_name}, año {listing.year}, {listing.mileage_km:,} km declarados, {listing.power_cv} CV, distintivo {badge['label']}).".replace(",", ".", 1),
+            f"SEGUNDA — Precio pactado y señal entregada: El precio total acordado de compraventa se fija en {_fmt_eur_es(price)}. En este acto se entrega en concepto de señal y reserva la cantidad de {_fmt_eur_es(safe_deposit)}, restando un saldo pendiente de {_fmt_eur_es(pending_balance)} a abonar en la firma definitiva.",
+            f"TERCERA — Plazo de vigencia: La presente reserva permanecerá vigente durante {safe_days} días naturales desde la fecha de firma, comprometiéndose la parte vendedora a no transmitir el vehículo a terceros dentro de dicho plazo.",
+            "CUARTA — Verificación documental e inspección previa: Antes del vencimiento del plazo, la parte compradora podrá solicitar informe actualizado de titularidad y cargas en la DGT y comprobación mecánica en taller acordado.",
+            "QUINTA — Resolución por cargas ocultas o discrepancia grave: Si el informe oficial de la DGT revelase embargos, reserva de dominio activa, precinto o discrepancia sustancial con los datos declarados, la parte vendedora restituirá íntegramente el importe de la señal.",
+            f"SEXTA — Gastos e impuestos estimados de cambio de titularidad ({transfer['region']}): {tax_label_es} ({_fmt_eur_es(transfer['itp_tax_eur'])}) + tasa DGT ({_fmt_eur_es(transfer['dgt_fee_eur'])}) = {_fmt_eur_es(transfer_costs_eur)} orientativos.",
+        ]
+        header = "ACUERDO DE SEÑAL Y RESERVA DE VEHÍCULO USADO"
+    else:
+        doc_title = "Contrato orientativo de compraventa de vehículo usado"
+        filename = f"contrato-compraventa-{safe_slug or 'vehiculo'}.txt"
+        legal_regime = (
+            "la normativa vigente de defensa de consumidores y usuarios aplicable a vendedores profesionales con entrega de factura"
+            if seller_mode == "professional"
+            else "los artículos 1445 y 1484 a 1490 del Código Civil español aplicables a la compraventa entre particulares respecto a vicios o defectos ocultos preexistentes"
+        )
+        clauses = [
+            f"PRIMERA — Identificación del vehículo: {listing.title} · Marca: {listing.brand.name} · Modelo: {listing.model_name} · Año de matriculación: {listing.year} · Potencia: {listing.power_cv} CV · Combustible: {listing.fuel_type} · Transmisión: {listing.transmission} · Color: {listing.color or 'Declarado en ficha'} · Distintivo: {badge['label']} · Matrícula: [Indicar matrícula] · Bastidor (VIN): [Indicar 17 caracteres VIN].",
+            f"SEGUNDA — Kilometraje y estado conocido: El vehículo cuenta en el momento de la entrega con {listing.mileage_km:,} km declarados en odómetro, habiendo podido la parte compradora examinar su estado exterior, interior y mecánico.".replace(",", "."),
+            f"TERCERA — Precio y medio de pago: Las partes pactan un precio cierto de compraventa de {_fmt_eur_es(price)}, que se abona mediante transferencia bancaria trazable / medio acordado en unidad de acto con la entrega de llaves y documentación.",
+            f"CUARTA — Ausencia de cargas y gravámenes: La parte vendedora declara bajo su responsabilidad que el vehículo es de su legítima propiedad y se transmite libre de cargas, embargos, precintos, reservas de dominio e impuestos municipales (IVTM) vencidos pendientes.",
+            f"QUINTA — Régimen legal aplicable: La operación se rige por {legal_regime}.",
+            f"SEXTA — Cambio de titularidad en la DGT e impuestos ({transfer['region']}): Las partes formalizarán la notificación de venta y solicitud de cambio de titularidad ante la Dirección General de Tráfico (DGT) en el plazo máximo de 15 a 30 días, previa liquidación de {tax_label_es} ({_fmt_eur_es(transfer['itp_tax_eur'])}) y tasa oficial DGT ({_fmt_eur_es(transfer['dgt_fee_eur'])}; coste total orientativo llave en mano: {_fmt_eur_es(transfer['total_acquisition_eur'])}).",
+            "SÉPTIMA — Documentación entregada en el acto: Permiso de circulación, tarjeta de inspección técnica (ITV), juegos de llaves disponibles ([1 / 2] juegos) y justificante del último recibo del impuesto municipal de circulación.",
+        ]
+        header = "CONTRATO DE COMPRAVENTA DE VEHÍCULO USADO"
+
+    lines = [
+        header,
+        "=" * len(header),
+        f"En {place_city}, a {today_str} (hora de firma: [HH:MM])",
+        "",
+        "REUNIDOS",
+        f"- PARTE VENDEDORA: {seller_name}, con documento {seller_id}.",
+        f"- PARTE COMPRADORA: {buyer_name}, con documento {buyer_id}.",
+        "",
+        "CLÁUSULAS",
+        *[f"\n{cl}" for cl in clauses],
+        "",
+        "FIRMAS DE CONFORMIDAD",
+        "",
+        "La parte vendedora                         La parte compradora",
+        "Fdo.: ______________________               Fdo.: ______________________",
+        "",
+        "Nota informativa: Borrador orientativo generado en servidor a partir de los datos técnicos de la ficha.",
+        "Las partes deben completar matrícula, bastidor (VIN) e identificaciones oficiales y revisar su contenido antes de firmar.",
+    ]
+
+    return {
+        "document_kind": kind,
+        "document_title_es": doc_title,
+        "filename": filename,
+        "agreed_price_eur": price,
+        "deposit_eur": safe_deposit,
+        "pending_balance_eur": pending_balance,
+        "transfer_summary": transfer,
+        "clauses_count": len(clauses),
+        "contract_text_es": "\n".join(lines),
+    }
+
+
+def calculate_vehicle_delivery_estimate(
+    listing: VehicleListing,
+    *,
+    destination_city: str = "Madrid",
+) -> dict[str, Any]:
+    """
+    Calcula 100 % en servidor la distancia geodésica (Haversine) y las tres opciones reales
+    de traslado en España: recogida personal, portavehículos abierto y transporte cubierto.
+    """
+    dest_clean = _clean_doc_line(destination_city, "Madrid", 64)
+    origin_label = listing.city or listing.province or "Madrid"
+    dist_km = compute_city_distance_km(dest_clean, listing.city, listing.province)
+    if dist_km is None:
+        dist_km = 320
+
+    cat_slug = getattr(listing.category, "slug", "coches")
+    fuel_norm = _norm_token(listing.fuel_type)
+    cv = max(40, int(listing.power_cv or 150))
+
+    dest_norm = _norm_token(dest_clean)
+    orig_norm = _norm_token(f"{listing.city} {listing.province}")
+    involves_island = any(tok in (dest_norm, orig_norm) or tok in orig_norm for tok in ("palma", "baleares", "canarias"))
+
+    if dist_km == 0 and not involves_island:
+        return {
+            "origin_city": origin_label,
+            "destination_city": dest_clean,
+            "distance_km": 0,
+            "is_local": True,
+            "personal_pickup_eur": 0,
+            "open_carrier_eur": 85 if cat_slug == "motos" else 110,
+            "enclosed_carrier_eur": 150 if cat_slug == "motos" else 195,
+            "estimated_days_min": 1,
+            "estimated_days_max": 2,
+            "supported_cities": DELIVERY_DISPLAY_CITIES,
+            "summary_es": f"El vehículo ya se encuentra en {origin_label}: puedes revisarlo y recogerlo localmente sin gastos de desplazamiento interurbano.",
+        }
+
+    road_km = max(25, int(round(dist_km * 1.18)))
+    # Coste de energía/combustible de vuelta + billete orientativo de ida
+    if "electric" in fuel_norm:
+        energy_per_100 = 4.2 + (cv / 180.0)
+    elif cat_slug == "motos":
+        energy_per_100 = 7.8 + (cv / 110.0)
+    else:
+        energy_per_100 = 11.2 + (cv / 100.0)
+
+    outbound_ticket = 28 + int(round(road_km * 0.085))
+    return_fuel = int(round((road_km / 100.0) * energy_per_100))
+    island_ferry_pickup = 145 if involves_island else 0
+    personal_pickup_eur = max(35, outbound_ticket + return_fuel + island_ferry_pickup)
+
+    if cat_slug == "motos":
+        open_base, open_km_rate = 115, 0.42
+        enc_base, enc_km_rate = 185, 0.68
+    else:
+        open_base, open_km_rate = 145, 0.58
+        enc_base, enc_km_rate = 255, 0.96
+
+    island_surcharge = 240 if involves_island else 0
+    open_carrier_eur = max(personal_pickup_eur + 45, int(round(open_base + road_km * open_km_rate + island_surcharge, -1)))
+    enclosed_carrier_eur = max(open_carrier_eur + 70, int(round(enc_base + road_km * enc_km_rate + island_surcharge * 1.25, -1)))
+
+    days_min = 3 if involves_island else (1 if dist_km <= 220 else 2)
+    days_max = 6 if involves_island else (3 if dist_km <= 350 else 5)
+
+    return {
+        "origin_city": origin_label,
+        "destination_city": dest_clean,
+        "distance_km": dist_km,
+        "is_local": False,
+        "personal_pickup_eur": personal_pickup_eur,
+        "open_carrier_eur": open_carrier_eur,
+        "enclosed_carrier_eur": enclosed_carrier_eur,
+        "estimated_days_min": days_min,
+        "estimated_days_max": days_max,
+        "supported_cities": DELIVERY_DISPLAY_CITIES,
+        "summary_es": (
+            f"Distancia geodésica aproximada de {dist_km} km entre {origin_label} y {dest_clean} "
+            f"(entrega orientativa externa en {days_min}–{days_max} días laborables)."
+        ),
+    }
+
+
+
 
 
 

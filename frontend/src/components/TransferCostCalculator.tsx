@@ -50,6 +50,20 @@ interface ResidualValueResult {
   plain_summary_es: string;
 }
 
+interface DeliveryEstimateResult {
+  origin_city: string;
+  destination_city: string;
+  distance_km: number;
+  is_local: boolean;
+  personal_pickup_eur: number;
+  open_carrier_eur: number;
+  enclosed_carrier_eur: number;
+  estimated_days_min: number;
+  estimated_days_max: number;
+  supported_cities?: string[];
+  summary_es: string;
+}
+
 const REGION_OPTIONS_FALLBACK = [
   "Madrid",
   "Andalucía",
@@ -92,6 +106,10 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
 
   const [residualResult, setResidualResult] = useState<ResidualValueResult | null>(null);
   const [loadingResidual, setLoadingResidual] = useState<boolean>(false);
+
+  const [deliveryCity, setDeliveryCity] = useState<string>("Cáceres");
+  const [deliveryResult, setDeliveryResult] = useState<DeliveryEstimateResult | null>(null);
+  const [loadingDelivery, setLoadingDelivery] = useState<boolean>(false);
 
   useEffect(() => {
     setSaleMode(sellerType === "professional" ? "professional" : "private");
@@ -327,6 +345,39 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
               ? "Ocultar valor futuro"
               : "Proyección de valor futuro y depreciación"}
           </button>
+
+          <button
+            type="button"
+            disabled={loadingDelivery}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            onClick={async () => {
+              if (deliveryResult) {
+                setDeliveryResult(null);
+                return;
+              }
+              setLoadingDelivery(true);
+              try {
+                const res = await apiRequest<DeliveryEstimateResult>(
+                  `/api/v1/catalog/listings/${slug}/delivery-estimate/`,
+                  {
+                    method: "POST",
+                    body: { destination_city: deliveryCity },
+                  }
+                );
+                if (res && typeof res.open_carrier_eur === "number") {
+                  setDeliveryResult(res);
+                }
+              } catch {
+                setDeliveryResult(null);
+              } finally {
+                setLoadingDelivery(false);
+              }
+            }}
+          >
+            {deliveryResult
+              ? "Ocultar cálculo de entrega"
+              : "Calcular recogida o envío a mi ciudad"}
+          </button>
         </div>
 
         {ownershipCost && (
@@ -538,6 +589,91 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
 
             <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
               {residualResult.plain_summary_es}
+            </p>
+          </div>
+        )}
+
+        {deliveryResult && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+              <strong style={{ fontSize: "0.9rem" }}>
+                Estimación orientativa de recogida o transporte hasta tu ciudad
+              </strong>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <label htmlFor="deliv-city-sel" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                  Destino:
+                </label>
+                <select
+                  id="deliv-city-sel"
+                  className="vm-select"
+                  value={deliveryResult.destination_city || deliveryCity}
+                  onChange={async (e) => {
+                    const nextCity = e.target.value;
+                    setDeliveryCity(nextCity);
+                    try {
+                      const res = await apiRequest<DeliveryEstimateResult>(
+                        `/api/v1/catalog/listings/${slug}/delivery-estimate/`,
+                        { method: "POST", body: { destination_city: nextCity } }
+                      );
+                      if (res && typeof res.open_carrier_eur === "number") {
+                        setDeliveryResult(res);
+                      }
+                    } catch {
+                      // silencioso
+                    }
+                  }}
+                  style={{ minHeight: "34px", width: "auto" }}
+                >
+                  {(deliveryResult.supported_cities?.length
+                    ? deliveryResult.supported_cities
+                    : ["Madrid", "Cáceres", "Barcelona", "Valencia", "Sevilla", "Málaga", "Bilbao", "Zaragoza", "Palma"]
+                  ).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))",
+                gap: "10px",
+              }}
+            >
+              <div style={{ padding: "10px", borderRadius: "var(--vm-radius-sm)", backgroundColor: "var(--vm-bg-surface)", border: "1px solid var(--vm-border-subtle)" }}>
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Recogida personal</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem", color: "var(--vm-accent-ink)", marginTop: "2px" }}>
+                  {formatPrice(deliveryResult.personal_pickup_eur)}
+                </div>
+              </div>
+              <div style={{ padding: "10px", borderRadius: "var(--vm-radius-sm)", backgroundColor: "var(--vm-bg-surface)", border: "1px solid var(--vm-border-subtle)" }}>
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Portavehículos abierto</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem", marginTop: "2px" }}>
+                  {formatPrice(deliveryResult.open_carrier_eur)}
+                </div>
+              </div>
+              <div style={{ padding: "10px", borderRadius: "var(--vm-radius-sm)", backgroundColor: "var(--vm-bg-surface)", border: "1px solid var(--vm-border-subtle)" }}>
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Transporte cubierto</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1rem", marginTop: "2px" }}>
+                  {formatPrice(deliveryResult.enclosed_carrier_eur)}
+                </div>
+              </div>
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+              {deliveryResult.summary_es}
             </p>
           </div>
         )}

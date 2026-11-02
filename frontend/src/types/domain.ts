@@ -216,7 +216,7 @@ export interface ListingPriceHistoryItem {
 }
 
 export interface MarketPriceIndicator {
-  tier: "great_deal" | "good_price" | "market_fair" | "collector_spec";
+  tier: "great_deal" | "good_price" | "fair_price" | "premium_spec" | "market_fair" | "collector_spec" | string;
   label: string;
   reference_eur: number;
   deviation_pct: number;

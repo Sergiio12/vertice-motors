@@ -148,6 +148,22 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               {dgtChip}
             </span>
           )}
+
+          {typeof vehicle.image_count === "number" && vehicle.image_count > 1 && (
+            <span
+              style={{
+                padding: "4px 8px",
+                borderRadius: "var(--vm-radius-sm)",
+                backgroundColor: "#070B09",
+                border: "1px solid var(--vm-border-subtle)",
+                color: "var(--vm-text-secondary)",
+                fontSize: "0.75rem",
+                fontWeight: 600,
+              }}
+            >
+              {vehicle.image_count} fotos
+            </span>
+          )}
         </div>
 
         {isFeatureEnabled("favorites") && onToggleFavorite && (
@@ -197,6 +213,7 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               <div
                 style={{
                   display: "inline-flex",
+                  flexWrap: "wrap",
                   alignItems: "center",
                   gap: "4px",
                   marginTop: "4px",
@@ -206,6 +223,13 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
               >
                 <MapPin size={13} aria-hidden="true" />
                 <span>{locationText}</span>
+                {typeof vehicle.distance_km_from_origin === "number" && (
+                  <span className="vm-mono" style={{ color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                    {vehicle.distance_km_from_origin === 0
+                      ? "· en tu localidad"
+                      : `· a ${vehicle.distance_km_from_origin} km`}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -233,6 +257,33 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite }) => {
                 }}
               >
                 Desde {formatPrice(vehicle.monthly_from_eur!)}/mes
+              </div>
+            )}
+            {vehicle.price_indicator?.label && (
+              <div style={{ marginTop: "4px" }}>
+                <span
+                  title={vehicle.price_indicator.explanation_es}
+                  style={{
+                    display: "inline-block",
+                    padding: "2px 8px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border:
+                      vehicle.price_indicator.tier === "great_deal" ||
+                      vehicle.price_indicator.tier === "good_price"
+                        ? "1px solid var(--vm-border-emerald)"
+                        : "1px solid var(--vm-border-subtle)",
+                    color:
+                      vehicle.price_indicator.tier === "great_deal" ||
+                      vehicle.price_indicator.tier === "good_price"
+                        ? "var(--vm-brand-accent)"
+                        : "var(--vm-text-secondary)",
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  {vehicle.price_indicator.label}
+                </span>
               </div>
             )}
           </div>

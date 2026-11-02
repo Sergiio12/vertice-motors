@@ -3269,6 +3269,87 @@ class MyAppointmentCalendarIcsView(APIView):
         return Response(build_appointment_ics_payload(appt), status=status.HTTP_200_OK)
 
 
+def _ensure_listing_public_or_authorized(request, listing: VehicleListing) -> bool:
+    if listing.status == "published":
+        return True
+    if request.user.is_authenticated:
+        if listing.owner_id == request.user.id or request.user.has_platform_perm("moderation.review_listings"):
+            return True
+    return False
+
+
+class PublicListingContractDraftView(APIView):
+    """Generador 100 % Backend de borrador de contrato de compraventa o acuerdo de señal/reserva."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import build_vehicle_contract_draft
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+        )
+        if not _ensure_listing_public_or_authorized(request, listing):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "Vehículo no disponible."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            agreed_price = int(body["agreed_price_eur"]) if body.get("agreed_price_eur") not in (None, "") else None
+            deposit_eur = int(body.get("deposit_eur", 1500))
+            reservation_days = int(body.get("reservation_days", 10))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "validation_error", "message": "Revisa los importes numéricos indicados."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = build_vehicle_contract_draft(
+            listing,
+            document_kind=str(body.get("document_kind") or "compraventa"),
+            agreed_price_eur=agreed_price,
+            deposit_eur=deposit_eur,
+            reservation_days=reservation_days,
+            region=str(body.get("region") or listing.province or "Madrid"),
+            buyer_full_name=str(body.get("buyer_full_name") or ""),
+            buyer_doc_id=str(body.get("buyer_doc_id") or ""),
+            buyer_city=str(body.get("buyer_city") or ""),
+            seller_full_name=str(body.get("seller_full_name") or ""),
+            seller_doc_id=str(body.get("seller_doc_id") or ""),
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class PublicListingDeliveryEstimateView(APIView):
+    """Calculadora geodésica 100 % Backend de recogida personal vs. transporte abierto/cubierto."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_vehicle_delivery_estimate
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner"),
+            slug=slug,
+        )
+        if not _ensure_listing_public_or_authorized(request, listing):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "Vehículo no disponible."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        body = request.data if isinstance(request.data, dict) else {}
+        destination_city = str(body.get("destination_city") or "Madrid")[:64]
+        return Response(
+            calculate_vehicle_delivery_estimate(listing, destination_city=destination_city),
+            status=status.HTTP_200_OK,
+        )
+
+
+
 
 
 

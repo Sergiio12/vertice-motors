@@ -1373,6 +1373,26 @@ export const AccountPortalPage: React.FC = () => {
                         >
                           {badge.label}
                         </span>
+                        {item.price_indicator?.label && (
+                          <span
+                            title={item.price_indicator.explanation_es}
+                            style={{
+                              fontSize: "0.76rem",
+                              fontWeight: 700,
+                              color:
+                                item.price_indicator.tier === "great_deal" ||
+                                item.price_indicator.tier === "good_price"
+                                  ? "var(--vm-brand-accent)"
+                                  : "var(--vm-text-secondary)",
+                              padding: "3px 9px",
+                              borderRadius: "var(--vm-radius-sm)",
+                              backgroundColor: "var(--vm-bg-elevated)",
+                              border: "1px solid var(--vm-border-subtle)",
+                            }}
+                          >
+                            {item.price_indicator.label}
+                          </span>
+                        )}
                       </div>
                       <div className="vm-mono" style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
                         {formatPrice(item.price_eur)} · {item.year} · {formatMileage(item.mileage_km)} · {item.city}

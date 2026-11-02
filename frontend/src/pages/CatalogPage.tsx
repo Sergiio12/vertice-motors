@@ -1,11 +1,32 @@
 import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { BellPlus, Calculator, RotateCcw, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { BellPlus, Calculator, RotateCcw, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
-import type { PaginatedResponse, VehicleListing } from "../types/domain";
+import type { CatalogPulseResponse, PaginatedResponse, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
+
+const PROXIMITY_CITIES = [
+  "Madrid",
+  "Barcelona",
+  "Cáceres",
+  "Badajoz",
+  "Mérida",
+  "Valencia",
+  "Sevilla",
+  "Málaga",
+  "Bilbao",
+  "San Sebastián",
+  "Zaragoza",
+  "A Coruña",
+  "Vigo",
+  "Alicante",
+  "Murcia",
+  "Valladolid",
+  "Salamanca",
+  "Palma",
+];
 
 const CATEGORY_LABELS: Record<string, string> = {
   coches: "Coches",
@@ -20,6 +41,7 @@ export const CatalogPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [data, setData] = useState<PaginatedResponse<VehicleListing> | null>(null);
+  const [pulse, setPulse] = useState<CatalogPulseResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [filtersExpanded, setFiltersExpanded] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 900
@@ -72,6 +94,8 @@ export const CatalogPage: React.FC = () => {
   const maxMonthlyEur = searchParams.get("max_monthly_eur") ?? "";
   const minYear = searchParams.get("min_year") ?? "";
   const maxMileage = searchParams.get("max_mileage") ?? "";
+  const originCity = searchParams.get("origin_city") ?? "";
+  const distanceKm = searchParams.get("distance_km") ?? "";
   const sort = searchParams.get("sort") ?? config.sections.catalog_schema.default_sort;
   const page = Number(searchParams.get("page") ?? "1") || 1;
 
@@ -95,9 +119,27 @@ export const CatalogPage: React.FC = () => {
   const queryString = searchParams.toString();
 
   useEffect(() => {
+    let active = true;
+    void apiRequest<CatalogPulseResponse>("/api/v1/catalog/pulse/")
+      .then((res) => {
+        if (active && res && Array.isArray(res.price_drop_highlights)) {
+          setPulse(res);
+        }
+      })
+      .catch(() => {
+        // Silencioso en mocks parciales
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    const url = queryString ? `/api/v1/catalog/listings/?${queryString}` : "/api/v1/catalog/listings/";
+    const fetchParams = new URLSearchParams(searchParams);
+    fetchParams.set("include_facets", "1");
+    const url = `/api/v1/catalog/listings/?${fetchParams.toString()}`;
 
     apiRequest<PaginatedResponse<VehicleListing>>(url)
       .then((res) => {
@@ -289,6 +331,12 @@ export const CatalogPage: React.FC = () => {
       label: `Máx.: ${formatMileage(Number(maxMileage))}`,
     });
   }
+  if (originCity) {
+    activeFilterChips.push({
+      key: "origin_city",
+      label: distanceKm ? `Cerca de ${originCity} (≤ ${distanceKm} km)` : `Desde ${originCity}`,
+    });
+  }
   for (const [paramKey, val] of searchParams.entries()) {
     if (paramKey.startsWith("attr_") && val) {
       const rawAttrKey = paramKey.slice(5);
@@ -416,6 +464,7 @@ export const CatalogPage: React.FC = () => {
         </button>
         {quickSegmentItems.map((seg) => {
           const active = category === seg.slug;
+          const facetCount = data?.facets?.by_category?.[seg.slug];
           return (
             <button
               key={seg.slug}
@@ -424,7 +473,7 @@ export const CatalogPage: React.FC = () => {
               onClick={() => updateFilter("category", active ? "" : seg.slug)}
               className={`vm-segment-pill${active ? " is-active" : ""}`}
             >
-              {seg.label}
+              {typeof facetCount === "number" ? `${seg.label} (${facetCount})` : seg.label}
             </button>
           );
         })}
@@ -487,6 +536,47 @@ export const CatalogPage: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {pulse && pulse.price_drop_highlights && pulse.price_drop_highlights.length > 0 && (
+        <div
+          style={{
+            marginBottom: "14px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              color: "var(--vm-brand-accent)",
+            }}
+          >
+            <TrendingDown size={14} aria-hidden="true" />
+            <span>Rebajas recientes verificadas:</span>
+          </span>
+          <div className="vm-pill-rail" style={{ flex: 1 }}>
+            {pulse.price_drop_highlights.slice(0, 4).map((drop) => (
+              <Link
+                key={drop.slug}
+                to={`/vehiculo/${drop.slug}`}
+                className="vm-segment-pill"
+                style={{ textDecoration: "none", fontSize: "0.76rem", padding: "5px 10px", minHeight: "34px" }}
+              >
+                <span>{drop.title}</span>
+                <span className="vm-mono" style={{ color: "var(--vm-brand-accent)", marginLeft: "6px", fontWeight: 700 }}>
+                  −{formatPrice(drop.drop_eur)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {filtersExpanded && (
         <section
@@ -724,6 +814,56 @@ export const CatalogPage: React.FC = () => {
                 onChange={(e) => updateFilter("province", e.target.value)}
               />
             </div>
+
+            <div>
+              <label htmlFor="flt-origin-city" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Tu ciudad (cercanía)
+              </label>
+              <input
+                id="flt-origin-city"
+                list="vm-origin-cities-list"
+                className="vm-input"
+                placeholder="Ej. Cáceres, Madrid..."
+                value={originCity}
+                onChange={(e) => {
+                  const nextCity = e.target.value;
+                  const next = new URLSearchParams(searchParams);
+                  if (nextCity) {
+                    next.set("origin_city", nextCity);
+                  } else {
+                    next.delete("origin_city");
+                    next.delete("distance_km");
+                  }
+                  next.delete("page");
+                  setSearchParams(next, { replace: true });
+                }}
+              />
+              <datalist id="vm-origin-cities-list">
+                {PROXIMITY_CITIES.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+
+            {originCity && (
+              <div>
+                <label htmlFor="flt-distance-km" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                  Radio máximo
+                </label>
+                <select
+                  id="flt-distance-km"
+                  className="vm-select"
+                  value={distanceKm}
+                  onChange={(e) => updateFilter("distance_km", e.target.value)}
+                >
+                  <option value="">Cualquier distancia (mostrar km)</option>
+                  <option value="50">Hasta 50 km</option>
+                  <option value="150">Hasta 150 km</option>
+                  <option value="300">Hasta 300 km</option>
+                  <option value="500">Hasta 500 km</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label htmlFor="flt-monthly" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>

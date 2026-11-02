@@ -158,6 +158,25 @@ export const VehicleDetailPage: React.FC = () => {
   }
   const [dossierData, setDossierData] = useState<SafeDossierData | null>(null);
   const [dossierLoading, setDossierLoading] = useState(false);
+
+  interface ContractDraftData {
+    document_kind: string;
+    document_title_es: string;
+    filename: string;
+    agreed_price_eur: number;
+    deposit_eur: number;
+    pending_balance_eur: number;
+    clauses_count: number;
+    contract_text_es: string;
+  }
+  const [contractOpen, setContractOpen] = useState(false);
+  const [contractKind, setContractKind] = useState<"compraventa" | "senal_reserva">("compraventa");
+  const [contractPrice, setContractPrice] = useState<string>("");
+  const [contractDeposit, setContractDeposit] = useState<string>("1500");
+  const [contractBuyerName, setContractBuyerName] = useState<string>("");
+  const [contractLoading, setContractLoading] = useState(false);
+  const [contractCopied, setContractCopied] = useState(false);
+  const [contractDraft, setContractDraft] = useState<ContractDraftData | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const calcRailRef = useRef<HTMLDivElement | null>(null);
 
@@ -1317,6 +1336,209 @@ export const VehicleDetailPage: React.FC = () => {
                     </ol>
                   </div>
                 )}
+
+                <div className="vm-no-print" style={{ paddingTop: "8px", borderTop: "1px solid var(--vm-border-subtle)", display: "grid", gap: "10px" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <span style={{ fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+                      Documento bilateral orientativo listo para revisar entre comprador y vendedor:
+                    </span>
+                    <button
+                      type="button"
+                      aria-expanded={contractOpen}
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() => {
+                        setContractOpen((prev) => !prev);
+                        if (!contractPrice) {
+                          setContractPrice(String(vehicle.price_eur));
+                        }
+                      }}
+                    >
+                      {contractOpen
+                        ? "Ocultar borrador de contrato"
+                        : "Generar borrador de contrato o reserva"}
+                    </button>
+                  </div>
+
+                  {contractOpen && (
+                    <div
+                      style={{
+                        padding: "14px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "grid",
+                        gap: "12px",
+                        minWidth: 0,
+                      }}
+                    >
+                      <div className="vm-mobile-pair-grid">
+                        <div>
+                          <label htmlFor="vm-cnt-kind" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                            Tipo de documento
+                          </label>
+                          <select
+                            id="vm-cnt-kind"
+                            className="vm-select"
+                            value={contractKind}
+                            onChange={(e) => {
+                              setContractKind(e.target.value as "compraventa" | "senal_reserva");
+                              setContractDraft(null);
+                            }}
+                          >
+                            <option value="compraventa">Contrato de compraventa</option>
+                            <option value="senal_reserva">Acuerdo de señal y reserva</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="vm-cnt-price" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                            Precio pactado (€)
+                          </label>
+                          <input
+                            id="vm-cnt-price"
+                            type="number"
+                            min={250}
+                            step={100}
+                            className="vm-input"
+                            value={contractPrice || String(vehicle.price_eur)}
+                            onChange={(e) => setContractPrice(e.target.value)}
+                          />
+                        </div>
+
+                        {contractKind === "senal_reserva" && (
+                          <div>
+                            <label htmlFor="vm-cnt-dep" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                              Señal de reserva (€)
+                            </label>
+                            <input
+                              id="vm-cnt-dep"
+                              type="number"
+                              min={100}
+                              step={50}
+                              className="vm-input"
+                              value={contractDeposit}
+                              onChange={(e) => setContractDeposit(e.target.value)}
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label htmlFor="vm-cnt-buyer" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                            Nombre comprador/a (opcional)
+                          </label>
+                          <input
+                            id="vm-cnt-buyer"
+                            type="text"
+                            className="vm-input"
+                            placeholder="Se deja hueco si está vacío"
+                            value={contractBuyerName}
+                            onChange={(e) => setContractBuyerName(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-primary vm-btn-sm"
+                          disabled={contractLoading}
+                          onClick={async () => {
+                            setContractLoading(true);
+                            setContractCopied(false);
+                            try {
+                              const res = await apiRequest<ContractDraftData>(
+                                `/api/v1/catalog/listings/${vehicle.slug}/contract-template/`,
+                                {
+                                  method: "POST",
+                                  body: {
+                                    document_kind: contractKind,
+                                    agreed_price_eur: Number(contractPrice) || vehicle.price_eur,
+                                    deposit_eur: Number(contractDeposit) || 1500,
+                                    region: vehicle.province || "Madrid",
+                                    buyer_full_name: contractBuyerName.trim(),
+                                  },
+                                }
+                              );
+                              if (res && res.contract_text_es) {
+                                setContractDraft(res);
+                              }
+                            } catch {
+                              setContractDraft(null);
+                            } finally {
+                              setContractLoading(false);
+                            }
+                          }}
+                        >
+                          {contractLoading ? "Generando en servidor..." : "Generar documento orientativo"}
+                        </button>
+
+                        {contractDraft && (
+                          <>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard?.writeText(contractDraft.contract_text_es);
+                                } catch {
+                                  // silencioso
+                                }
+                                setContractCopied(true);
+                              }}
+                            >
+                              <Copy size={13} aria-hidden="true" />
+                              <span>{contractCopied ? "Borrador copiado" : "Copiar borrador"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              onClick={() => {
+                                const blob = new Blob([contractDraft.contract_text_es], {
+                                  type: "text/plain;charset=utf-8",
+                                });
+                                const href = URL.createObjectURL(blob);
+                                const a = document.createElement("a");
+                                a.href = href;
+                                a.download = contractDraft.filename || `contrato-${vehicle.slug}.txt`;
+                                document.body.appendChild(a);
+                                a.click();
+                                document.body.removeChild(a);
+                                URL.revokeObjectURL(href);
+                              }}
+                            >
+                              <Download size={13} aria-hidden="true" />
+                              <span>Descargar borrador (.txt)</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {contractDraft && (
+                        <pre
+                          style={{
+                            margin: 0,
+                            padding: "12px",
+                            maxWidth: "100%",
+                            minWidth: 0,
+                            overflowX: "auto",
+                            borderRadius: "var(--vm-radius-sm)",
+                            backgroundColor: "var(--vm-bg-surface)",
+                            border: "1px solid var(--vm-border-emerald)",
+                            color: "var(--vm-text-primary)",
+                            fontFamily: "var(--vm-font-mono)",
+                            fontSize: "0.78rem",
+                            whiteSpace: "pre-wrap",
+                            overflowWrap: "anywhere",
+                            wordBreak: "break-word",
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          {contractDraft.contract_text_es}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
           )}
@@ -1513,7 +1735,48 @@ export const VehicleDetailPage: React.FC = () => {
                   <dd style={{ margin: "2px 0 0", fontWeight: 600 }}>{vehicle.environmental_badge.label}</dd>
                 </div>
               )}
+              {vehicle.consumption_label_es && (
+                <div>
+                  <dt style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>Consumo WLTP est.</dt>
+                  <dd className="vm-mono" style={{ margin: "2px 0 0", fontWeight: 600 }}>
+                    {vehicle.consumption_label_es}
+                  </dd>
+                </div>
+              )}
             </dl>
+
+            {vehicle.price_indicator?.label && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border:
+                    vehicle.price_indicator.tier === "great_deal" ||
+                    vehicle.price_indicator.tier === "good_price"
+                      ? "1px solid var(--vm-border-emerald)"
+                      : "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "4px",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                  <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--vm-brand-accent)" }}>
+                    {vehicle.price_indicator.label}
+                  </span>
+                  {typeof vehicle.price_indicator.reference_eur === "number" && vehicle.price_indicator.reference_eur > 0 && (
+                    <span className="vm-mono" style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>
+                      Ref. segmento: {formatPrice(vehicle.price_indicator.reference_eur)}
+                    </span>
+                  )}
+                </div>
+                {vehicle.price_indicator.explanation_es && (
+                  <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                    {vehicle.price_indicator.explanation_es}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
               {isFeatureEnabled("favorites") && (
