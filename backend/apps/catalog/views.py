@@ -2294,6 +2294,7 @@ class PublicVehicleCompareView(APIView):
         raw_slugs = data.get("slugs")
         raw_public_ids = data.get("public_ids")
         region = str(data.get("region") or "Madrid").strip()
+        priority_profile = str(data.get("priority_profile") or "balanced").strip()
         try:
             annual_km = max(3000, min(80000, int(data.get("annual_km", 15000) or 15000)))
             horizon_years = max(1, min(10, int(data.get("horizon_years", 5) or 5)))
@@ -2394,9 +2395,44 @@ class PublicVehicleCompareView(APIView):
                     region=clean_region,
                     annual_km=annual_km,
                     horizon_years=horizon_years,
+                    priority_profile=priority_profile,
                 ),
             }
         )
+
+
+class PublicSellerNetProceedsView(APIView):
+    """Calcula en servidor cuánto importe limpio percibirá el vendedor y la cuota visible para compradores."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from apps.catalog.calculators import calculate_seller_net_proceeds
+
+        data = request.data if isinstance(request.data, dict) else {}
+        region = str(data.get("region") or "Madrid").strip()
+        try:
+            asking_price_eur = int(data.get("asking_price_eur", 0) or 0)
+            outstanding_loan_eur = int(data.get("outstanding_loan_eur", 0) or 0)
+            pre_sale_prep_eur = int(data.get("pre_sale_prep_eur", 0) or 0)
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_net_proceeds_params",
+                        "message": "Revise los importes numéricos indicados.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = calculate_seller_net_proceeds(
+            asking_price_eur=asking_price_eur,
+            outstanding_loan_eur=outstanding_loan_eur,
+            pre_sale_prep_eur=pre_sale_prep_eur,
+            region=region,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PublicValuationEstimateView(APIView):

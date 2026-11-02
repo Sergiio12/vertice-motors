@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, MapPin, Scale } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart, MapPin, Scale } from "lucide-react";
 import type { VehicleListing } from "../types/domain";
 import { usePlatform } from "../context/PlatformContext";
 import { useCompare } from "../context/CompareContext";
@@ -39,10 +39,27 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
   const { isCompared, toggleCompare } = useCompare();
 
   const compared = isCompared(vehicle.public_id);
-  const photoUrl =
-    vehicle.primary_image ||
-    (vehicle.gallery_preview_urls && vehicle.gallery_preview_urls[0]) ||
-    "";
+  const previewPhotos = React.useMemo(() => {
+    const out: string[] = [];
+    if (vehicle.primary_image) out.push(vehicle.primary_image);
+    if (Array.isArray(vehicle.gallery_preview_urls)) {
+      for (const u of vehicle.gallery_preview_urls) {
+        if (u && !out.includes(u)) out.push(u);
+      }
+    }
+    return out;
+  }, [vehicle.primary_image, vehicle.gallery_preview_urls]);
+
+  const [photoIdx, setPhotoIdx] = useState<number>(0);
+  const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setPhotoIdx(0);
+  }, [vehicle.public_id]);
+
+  const safeIdx = previewPhotos.length > 0 ? photoIdx % previewPhotos.length : 0;
+  const photoUrl = previewPhotos[safeIdx] || "";
+  const hasMultiplePreviewPhotos = previewPhotos.length > 1;
 
   const fuelLabel = FUEL_LABELS[vehicle.fuel_type] ?? vehicle.fuel_type;
   const transLabel = TRANSMISSION_LABELS[vehicle.transmission] ?? vehicle.transmission;
@@ -66,7 +83,26 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
 
   return (
     <article className={`vm-card vm-vehicle-card${compact ? " vm-vehicle-card--compact" : ""}`}>
-      <div className="vm-vehicle-card-media">
+      <div
+        className="vm-vehicle-card-media"
+        onTouchStart={(e) => {
+          if (!hasMultiplePreviewPhotos) return;
+          touchStartXRef.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (!hasMultiplePreviewPhotos || touchStartXRef.current === null) return;
+          const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+          const deltaX = endX - touchStartXRef.current;
+          touchStartXRef.current = null;
+          if (Math.abs(deltaX) >= 36) {
+            setPhotoIdx((prev) =>
+              deltaX < 0
+                ? (prev + 1) % previewPhotos.length
+                : (prev - 1 + previewPhotos.length) % previewPhotos.length
+            );
+          }
+        }}
+      >
         <Link
           to={`/vehiculo/${vehicle.slug}`}
           tabIndex={-1}
@@ -75,9 +111,11 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
         >
           {photoUrl ? (
             <img
+              key={photoUrl}
               src={photoUrl}
               alt=""
               loading="lazy"
+              className="vm-surface-enter"
             />
           ) : (
             <div
@@ -145,8 +183,9 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
             </span>
           )}
 
-          {typeof vehicle.image_count === "number" && vehicle.image_count > 1 && (
+          {hasMultiplePreviewPhotos ? (
             <span
+              className="vm-mono"
               style={{
                 padding: "4px 8px",
                 borderRadius: "var(--vm-radius-sm)",
@@ -157,10 +196,87 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
                 fontWeight: 600,
               }}
             >
-              {vehicle.image_count} fotos
+              {safeIdx + 1} / {previewPhotos.length}
             </span>
+          ) : (
+            typeof vehicle.image_count === "number" &&
+            vehicle.image_count > 1 && (
+              <span
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "#070B09",
+                  border: "1px solid var(--vm-border-subtle)",
+                  color: "var(--vm-text-secondary)",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                }}
+              >
+                {vehicle.image_count} fotos
+              </span>
+            )
           )}
         </div>
+
+        {hasMultiplePreviewPhotos && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: "8px",
+              right: "8px",
+              zIndex: 2,
+              display: "inline-flex",
+              gap: "4px",
+            }}
+          >
+            <button
+              type="button"
+              aria-label={`Foto anterior de ${vehicle.title}`}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setPhotoIdx((prev) => (prev - 1 + previewPhotos.length) % previewPhotos.length);
+              }}
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "var(--vm-radius-sm)",
+                border: "1px solid var(--vm-border-strong)",
+                backgroundColor: "rgba(7, 11, 9, 0.88)",
+                color: "var(--vm-text-primary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <ChevronLeft size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Foto siguiente de ${vehicle.title}`}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setPhotoIdx((prev) => (prev + 1) % previewPhotos.length);
+              }}
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "var(--vm-radius-sm)",
+                border: "1px solid var(--vm-border-strong)",
+                backgroundColor: "rgba(7, 11, 9, 0.88)",
+                color: "var(--vm-text-primary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {isFeatureEnabled("favorites") && onToggleFavorite && (
           <button

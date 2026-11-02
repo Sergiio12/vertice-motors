@@ -9,6 +9,7 @@ urlpatterns = [
     path("catalog/listings/", views.PublicListingCollectionView.as_view(), name="catalog-listings"),
     path("catalog/compare/", views.PublicVehicleCompareView.as_view(), name="catalog-compare"),
     path("catalog/valuation-estimate/", views.PublicValuationEstimateView.as_view(), name="catalog-valuation-estimate"),
+    path("catalog/seller-net-proceeds/", views.PublicSellerNetProceedsView.as_view(), name="catalog-seller-net-proceeds"),
     path("catalog/affordability/", views.PublicAffordabilityCalculatorView.as_view(), name="catalog-affordability"),
     path("catalog/advisor/", views.PublicVehicleAdvisorView.as_view(), name="catalog-advisor"),
     path("catalog/smart-search/", views.PublicSmartSearchView.as_view(), name="catalog-smart-search"),

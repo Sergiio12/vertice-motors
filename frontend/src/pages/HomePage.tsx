@@ -131,6 +131,7 @@ export const HomePage: React.FC = () => {
     min_recommended_eur: number;
     ideal_recommended_eur: number;
     max_recommended_eur: number;
+    estimated_buyer_monthly_eur?: number;
     suggested_title?: string;
     explanation_es: string;
   } | null>(null);
@@ -1932,6 +1933,12 @@ export const HomePage: React.FC = () => {
                     >
                       {formatPrice(valResult.ideal_recommended_eur)}
                     </div>
+                    {typeof valResult.estimated_buyer_monthly_eur === "number" &&
+                      valResult.estimated_buyer_monthly_eur > 0 && (
+                        <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)", marginTop: "3px" }}>
+                          Cuota comprador: desde {formatPrice(valResult.estimated_buyer_monthly_eur)}/mes
+                        </div>
+                      )}
                   </div>
                   <div
                     style={{

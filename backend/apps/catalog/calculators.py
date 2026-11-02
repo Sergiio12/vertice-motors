@@ -172,15 +172,26 @@ def calculate_vehicle_quote(
     }
 
 
+COMPARE_PRIORITY_PROFILES: dict[str, str] = {
+    "balanced": "Equilibrio global",
+    "economy": "Menor coste total",
+    "performance": "Prestaciones y potencia",
+    "urban_eco": "Ciudad y etiqueta DGT",
+}
+
+
 def compute_comparison_highlights(
     listings: list[VehicleListing],
     *,
     region: str = "Madrid",
     annual_km: int = 15000,
     horizon_years: int = 5,
+    priority_profile: str = "balanced",
 ) -> dict[str, Any]:
     clean_annual_km = max(3000, min(80000, int(annual_km or 15000)))
     clean_horizon = max(1, min(10, int(horizon_years or 5)))
+    clean_profile = priority_profile if priority_profile in COMPARE_PRIORITY_PROFILES else "balanced"
+    priority_label_es = COMPARE_PRIORITY_PROFILES[clean_profile]
 
     regional_cfg = get_published_section("regional")
     rates_map: dict[str, float] = regional_cfg.get("transfer_tax_rates_by_region") or {"Madrid": 4.0}
@@ -188,6 +199,12 @@ def compute_comparison_highlights(
 
     if not listings:
         return {
+            "priority_profile": clean_profile,
+            "priority_label_es": priority_label_es,
+            "recommended_winner_public_id": None,
+            "recommended_winner_title": "",
+            "recommended_reason_es": "",
+            "profile_scores_pct": {},
             "best_price_public_id": None,
             "best_turnkey_public_id": None,
             "best_horizon_outlay_public_id": None,
@@ -277,7 +294,102 @@ def compute_comparison_highlights(
         for pid, eq_list in equip_by_id.items()
     }
 
+    # Puntuación 0–100 ponderada según el perfil de prioridad del comprador (100 % en servidor)
+    min_outlay = min(horizon_outlay_by_id.values())
+    max_outlay = max(horizon_outlay_by_id.values())
+    min_cv = min(v.power_cv for v in listings)
+    max_cv = max(v.power_cv for v in listings)
+    min_km = min(v.mileage_km for v in listings)
+    max_km = max(v.mileage_km for v in listings)
+    min_yr = min(v.year for v in listings)
+    max_yr = max(v.year for v in listings)
+
+    dgt_score_map = {"0": 100.0, "ECO": 88.0, "C": 62.0, "B": 42.0}
+    weights_by_profile: dict[str, tuple[float, float, float, float]] = {
+        # (economy, performance, freshness_km_year, eco_zbe)
+        "balanced": (0.34, 0.24, 0.22, 0.20),
+        "economy": (0.64, 0.08, 0.16, 0.12),
+        "performance": (0.10, 0.68, 0.14, 0.08),
+        "urban_eco": (0.24, 0.08, 0.16, 0.52),
+    }
+    w_eco, w_perf, w_fresh, w_zbe = weights_by_profile[clean_profile]
+
+    profile_scores_pct: dict[str, int] = {}
+    for v in listings:
+        pid = str(v.public_id)
+        econ_norm = (
+            100.0
+            if max_outlay == min_outlay
+            else 55.0 + 45.0 * ((max_outlay - horizon_outlay_by_id[pid]) / (max_outlay - min_outlay))
+        )
+        perf_norm = (
+            100.0
+            if max_cv == min_cv
+            else 50.0 + 50.0 * ((v.power_cv - min_cv) / (max_cv - min_cv))
+        )
+        km_norm = (
+            100.0
+            if max_km == min_km
+            else 55.0 + 45.0 * ((max_km - v.mileage_km) / (max_km - min_km))
+        )
+        yr_norm = (
+            100.0
+            if max_yr == min_yr
+            else 60.0 + 40.0 * ((v.year - min_yr) / (max_yr - min_yr))
+        )
+        fresh_norm = (km_norm * 0.6) + (yr_norm * 0.4)
+        badge_code = compute_dgt_environmental_badge(
+            category_slug=v.category.slug,
+            fuel_type=v.fuel_type,
+            year=v.year,
+        )["code"]
+        zbe_norm = dgt_score_map.get(badge_code, 28.0)
+
+        weighted = (econ_norm * w_eco) + (perf_norm * w_perf) + (fresh_norm * w_fresh) + (zbe_norm * w_zbe)
+        profile_scores_pct[pid] = max(40, min(99, int(round(weighted))))
+
+    winner = max(
+        listings,
+        key=lambda v: (profile_scores_pct[str(v.public_id)], -horizon_outlay_by_id[str(v.public_id)], v.power_cv),
+    )
+    winner_pid = str(winner.public_id) if len(listings) >= 2 else None
+    winner_outlay_fmt = f"{horizon_outlay_by_id[str(winner.public_id)]:,}".replace(",", ".")
+    winner_badge = compute_dgt_environmental_badge(
+        category_slug=winner.category.slug,
+        fuel_type=winner.fuel_type,
+        year=winner.year,
+    )["label"]
+
+    if len(listings) < 2:
+        recommended_reason_es = ""
+    elif clean_profile == "performance":
+        recommended_reason_es = (
+            f"Para el perfil «{priority_label_es}», destaca {winner.title} con {winner.power_cv} CV "
+            f"y relación de {price_per_cv[str(winner.public_id)]} €/CV."
+        )
+    elif clean_profile == "economy":
+        recommended_reason_es = (
+            f"Para «{priority_label_es}», lidera {winner.title} con un desembolso total a {clean_horizon} años "
+            f"de {winner_outlay_fmt} € en {clean_region}."
+        )
+    elif clean_profile == "urban_eco":
+        recommended_reason_es = (
+            f"Para «{priority_label_es}», se impone {winner.title} gracias a su {winner_badge} "
+            f"y un coste anual contenido de {annual_tco_by_id[str(winner.public_id)]:,} €/año.".replace(",", ".")
+        )
+    else:
+        recommended_reason_es = (
+            f"En «{priority_label_es}», {winner.title} obtiene el mejor encaje global "
+            f"({profile_scores_pct[str(winner.public_id)]}/100) combinando coste llave en mano, {winner.power_cv} CV y {winner_badge}."
+        )
+
     return {
+        "priority_profile": clean_profile,
+        "priority_label_es": priority_label_es,
+        "recommended_winner_public_id": winner_pid,
+        "recommended_winner_title": winner.title if winner_pid else "",
+        "recommended_reason_es": recommended_reason_es,
+        "profile_scores_pct": profile_scores_pct,
         "best_price_public_id": str(best_price.public_id) if has_distinct_price else None,
         "best_turnkey_public_id": str(best_turnkey.public_id) if has_distinct_turnkey else None,
         "best_horizon_outlay_public_id": str(best_horizon.public_id) if has_distinct_horizon else None,
@@ -442,6 +554,7 @@ def estimate_seller_vehicle_valuation(
         "min_recommended_eur": min_eur,
         "ideal_recommended_eur": ideal_eur,
         "max_recommended_eur": max_eur,
+        "estimated_buyer_monthly_eur": compute_quick_monthly_from_eur(ideal_eur),
         "suggested_title": suggested_title[:155],
         "environmental_badge": badge,
         "comparable_count": len(comparables),
@@ -2900,6 +3013,63 @@ def build_regional_transfer_matrix(
         "max_regional_saving_eur": max(0, max_total - min_total),
         "regions": enriched_rows,
     }
+
+
+def calculate_seller_net_proceeds(
+    *,
+    asking_price_eur: int,
+    outstanding_loan_eur: int = 0,
+    pre_sale_prep_eur: int = 0,
+    region: str = "Madrid",
+) -> dict[str, Any]:
+    """Calcula en servidor cuánto importe limpio percibirá el vendedor y la cuota atractiva para el comprador."""
+    clean_asking = max(500, min(5_000_000, int(asking_price_eur or 0)))
+    clean_loan = max(0, min(5_000_000, int(outstanding_loan_eur or 0)))
+    clean_prep = max(0, min(250_000, int(pre_sale_prep_eur or 0)))
+
+    net_in_pocket_eur = clean_asking - clean_loan - clean_prep
+    buyer_monthly_from_eur = compute_quick_monthly_from_eur(clean_asking)
+    quote = calculate_vehicle_quote(
+        price_eur=clean_asking,
+        region=region or "Madrid",
+        sale_mode="private",
+        down_payment_pct=20,
+        months=60,
+    )
+    buyer_turnkey_eur = int(quote["transfer"]["total_acquisition_eur"])
+    clean_region = str(quote["transfer"]["region"])
+
+    net_fmt = f"{net_in_pocket_eur:,}".replace(",", ".")
+    if net_in_pocket_eur >= 0:
+        if clean_loan > 0 or clean_prep > 0:
+            summary_es = (
+                f"Recibirás {net_fmt} € limpios tras cancelar préstamo/reserva pendiente y gastos previos de preparación. "
+                f"En el catálogo tu vehículo se mostrará desde {buyer_monthly_from_eur:,} €/mes.".replace(",", ".")
+            )
+        else:
+            summary_es = (
+                f"Sin cargas financieras ni gastos previos declarados, percibirás {net_fmt} € íntegros en la operación "
+                f"(precio llave en mano comprador en {clean_region}: {buyer_turnkey_eur:,} €).".replace(",", ".")
+            )
+    else:
+        deficit_fmt = f"{abs(net_in_pocket_eur):,}".replace(",", ".")
+        summary_es = (
+            f"Atención: la deuda pendiente supera el precio de venta en {deficit_fmt} € ({net_fmt} €). "
+            f"Deberás cubrir esa diferencia para levantar la reserva antes del cambio de titularidad."
+        )
+
+    return {
+        "asking_price_eur": clean_asking,
+        "outstanding_loan_eur": clean_loan,
+        "pre_sale_prep_eur": clean_prep,
+        "region": clean_region,
+        "net_in_pocket_eur": net_in_pocket_eur,
+        "buyer_monthly_from_eur": buyer_monthly_from_eur,
+        "buyer_turnkey_eur": buyer_turnkey_eur,
+        "has_loan_payoff": clean_loan > 0,
+        "summary_es": summary_es,
+    }
+
 
 
 

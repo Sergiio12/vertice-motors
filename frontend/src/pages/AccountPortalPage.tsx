@@ -239,6 +239,22 @@ export const AccountPortalPage: React.FC = () => {
   } | null>(null);
   const [valuationLoading, setValuationLoading] = useState(false);
 
+  // Simulador 100 % en servidor de importe limpio para el vendedor
+  const [netProceedsOpen, setNetProceedsOpen] = useState(false);
+  const [outstandingLoanEur, setOutstandingLoanEur] = useState("0");
+  const [preSalePrepEur, setPreSalePrepEur] = useState("0");
+  const [netProceedsLoading, setNetProceedsLoading] = useState(false);
+  const [netProceedsResult, setNetProceedsResult] = useState<{
+    asking_price_eur: number;
+    outstanding_loan_eur: number;
+    pre_sale_prep_eur: number;
+    net_in_pocket_eur: number;
+    buyer_monthly_from_eur: number;
+    buyer_turnkey_eur: number;
+    has_loan_payoff: boolean;
+    summary_es: string;
+  } | null>(null);
+
   // Formulario limpio de solicitud de publicación de coche o motocicleta
   const [categorySlug, setCategorySlug] = useState<"coches" | "motos">(() =>
     searchParams.get("category") === "motos" ? "motos" : "coches"
@@ -1849,23 +1865,41 @@ export const AccountPortalPage: React.FC = () => {
                   value={priceEur}
                   onChange={(e) => setPriceEur(e.target.value)}
                 />
-                <button
-                  type="button"
-                  className="vm-btn vm-btn-ghost"
-                  disabled={valuationLoading}
-                  onClick={() => void handleEstimateValuation()}
-                  style={{
-                    marginTop: "4px",
-                    minHeight: "32px",
-                    padding: "4px 2px",
-                    justifyContent: "flex-start",
-                    textAlign: "left",
-                    fontSize: "0.76rem",
-                    color: "var(--vm-brand-accent)",
-                  }}
-                >
-                  {valuationLoading ? "Calculando..." : "Calcular horquilla orientativa"}
-                </button>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost"
+                    disabled={valuationLoading}
+                    onClick={() => void handleEstimateValuation()}
+                    style={{
+                      minHeight: "32px",
+                      padding: "4px 2px",
+                      justifyContent: "flex-start",
+                      textAlign: "left",
+                      fontSize: "0.76rem",
+                      color: "var(--vm-brand-accent)",
+                    }}
+                  >
+                    {valuationLoading ? "Calculando..." : "Calcular horquilla orientativa"}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost"
+                    aria-expanded={netProceedsOpen}
+                    onClick={() => setNetProceedsOpen((prev) => !prev)}
+                    style={{
+                      minHeight: "32px",
+                      padding: "4px 2px",
+                      justifyContent: "flex-start",
+                      textAlign: "left",
+                      fontSize: "0.76rem",
+                      color: "var(--vm-text-secondary)",
+                    }}
+                  >
+                    {netProceedsOpen ? "Ocultar importe limpio" : "Calcular cuánto recibiré limpio"}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -1927,6 +1961,163 @@ export const AccountPortalPage: React.FC = () => {
                 onChange={(e) => setColor(e.target.value)}
               />
             </div>
+
+            {netProceedsOpen && (
+              <div
+                className="vm-surface-enter"
+                style={{
+                  padding: "14px",
+                  borderRadius: "var(--vm-radius-md)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-emerald)",
+                  display: "grid",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--vm-text-primary)" }}>
+                    Simulador de importe limpio y atractivo comercial (100 % servidor)
+                  </div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
+                    Indica si tienes financiación pendiente o gastos previos opcionales para conocer cuánto percibirás neto.
+                  </div>
+                </div>
+
+                <div className="vm-mobile-pair-grid">
+                  <div>
+                    <label
+                      htmlFor="pub-loan-payoff"
+                      style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                    >
+                      Préstamo o reserva pendiente (€)
+                    </label>
+                    <input
+                      id="pub-loan-payoff"
+                      type="number"
+                      min="0"
+                      className="vm-input"
+                      value={outstandingLoanEur}
+                      onChange={(e) => setOutstandingLoanEur(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="pub-prep-cost"
+                      style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                    >
+                      Puesta a punto o ITV opcional (€)
+                    </label>
+                    <input
+                      id="pub-prep-cost"
+                      type="number"
+                      min="0"
+                      className="vm-input"
+                      value={preSalePrepEur}
+                      onChange={(e) => setPreSalePrepEur(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    disabled={netProceedsLoading}
+                    onClick={async () => {
+                      setNetProceedsLoading(true);
+                      try {
+                        const res = await apiRequest<NonNullable<typeof netProceedsResult>>(
+                          "/api/v1/catalog/seller-net-proceeds/",
+                          {
+                            method: "POST",
+                            body: {
+                              asking_price_eur: Number(priceEur) || 0,
+                              outstanding_loan_eur: Number(outstandingLoanEur) || 0,
+                              pre_sale_prep_eur: Number(preSalePrepEur) || 0,
+                              region: province || "Madrid",
+                            },
+                          }
+                        );
+                        if (res && typeof res.net_in_pocket_eur === "number") {
+                          setNetProceedsResult(res);
+                        }
+                      } catch {
+                        setNetProceedsResult(null);
+                      } finally {
+                        setNetProceedsLoading(false);
+                      }
+                    }}
+                  >
+                    {netProceedsLoading ? "Calculando..." : "Ver importe limpio en cuenta"}
+                  </button>
+                </div>
+
+                {netProceedsResult && (
+                  <div
+                    data-testid="vm-seller-net-proceeds-panel"
+                    className="vm-surface-enter"
+                    style={{
+                      padding: "12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-surface)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      display: "grid",
+                      gap: "8px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))",
+                        gap: "10px",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          Importe limpio estimado
+                        </div>
+                        <div
+                          className="vm-mono"
+                          style={{
+                            fontWeight: 700,
+                            fontSize: "1.12rem",
+                            color:
+                              netProceedsResult.net_in_pocket_eur >= 0
+                                ? "var(--vm-accent-ink)"
+                                : "var(--vm-status-danger)",
+                          }}
+                        >
+                          {formatPrice(netProceedsResult.net_in_pocket_eur)}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          Cuota visible comprador
+                        </div>
+                        <div className="vm-mono" style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                          {formatPrice(netProceedsResult.buyer_monthly_from_eur)}/mes
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          Llave en mano comprador
+                        </div>
+                        <div className="vm-mono" style={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                          {formatPrice(netProceedsResult.buyer_turnkey_eur)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                      {netProceedsResult.summary_es}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {valuationResult && (
               <div

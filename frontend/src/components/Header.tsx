@@ -195,18 +195,14 @@ export const Header: React.FC = () => {
                   type="button"
                   onClick={openCompareModal}
                   className="vm-nav-link"
-                  aria-label={
-                    compared.length > 0
-                      ? `${compareLabel} (${compared.length} vehículos seleccionados)`
-                      : compareLabel
-                  }
                 >
                   <Scale size={15} aria-hidden="true" />
                   <span>{compareLabel}</span>
                   {compared.length > 0 && (
-                    <span className="vm-nav-counter" aria-hidden="true">
-                      {compared.length}
-                    </span>
+                    <>
+                      {" "}
+                      <span className="vm-nav-counter">{compared.length}</span>
+                    </>
                   )}
                 </button>
               </>

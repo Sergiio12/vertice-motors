@@ -18,6 +18,12 @@ interface ComparedVehicleItem extends VehicleListing {
 }
 
 interface CompareHighlights {
+  priority_profile?: "balanced" | "economy" | "performance" | "urban_eco";
+  priority_label_es?: string;
+  recommended_winner_public_id?: string | null;
+  recommended_winner_title?: string;
+  recommended_reason_es?: string;
+  profile_scores_pct?: Record<string, number>;
   best_price_public_id?: string | null;
   best_turnkey_public_id?: string | null;
   lowest_mileage_public_id?: string | null;
@@ -187,6 +193,9 @@ export const CompareComparisonSurface: React.FC<{
   const [region, setRegion] = useState<string>(regions[0] ?? "Madrid");
   const [annualKm, setAnnualKm] = useState<number>(15000);
   const [horizonYears, setHorizonYears] = useState<number>(5);
+  const [priorityProfile, setPriorityProfile] = useState<
+    "balanced" | "economy" | "performance" | "urban_eco"
+  >("balanced");
   const [onlyDifferences, setOnlyDifferences] = useState(false);
   const [serverCompare, setServerCompare] = useState<CompareApiPayload | null>(null);
   const [loadingCompare, setLoadingCompare] = useState(false);
@@ -215,6 +224,7 @@ export const CompareComparisonSurface: React.FC<{
         region,
         annual_km: annualKm,
         horizon_years: horizonYears,
+        priority_profile: priorityProfile,
       },
     })
       .then((res) => {
@@ -233,7 +243,7 @@ export const CompareComparisonSurface: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [idsKey, region, annualKm, horizonYears, compared]);
+  }, [idsKey, region, annualKm, horizonYears, priorityProfile, compared]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -608,6 +618,30 @@ export const CompareComparisonSurface: React.FC<{
           </div>
 
           {items.length > 1 && (
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <label htmlFor="vm-compare-priority" style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                Prioridad:
+              </label>
+              <select
+                id="vm-compare-priority"
+                className="vm-select"
+                value={priorityProfile}
+                onChange={(e) =>
+                  setPriorityProfile(
+                    e.target.value as "balanced" | "economy" | "performance" | "urban_eco"
+                  )
+                }
+                style={{ minHeight: "44px", width: "auto", padding: "6px 12px" }}
+              >
+                <option value="balanced">Equilibrio global</option>
+                <option value="economy">Menor coste total</option>
+                <option value="performance">Prestaciones y potencia</option>
+                <option value="urban_eco">Ciudad y etiqueta DGT</option>
+              </select>
+            </div>
+          )}
+
+          {items.length > 1 && (
             <button
               type="button"
               className={`vm-btn ${onlyDifferences ? "vm-btn-primary" : "vm-btn-secondary"}`}
@@ -764,6 +798,41 @@ export const CompareComparisonSurface: React.FC<{
         </div>
       </div>
 
+      {/* Ganador recomendado en servidor según prioridad elegida */}
+      {items.length > 1 && hl?.recommended_winner_public_id && hl?.recommended_winner_title && (
+        <div
+          data-testid="vm-compare-winner-banner"
+          className="vm-surface-enter"
+          style={{
+            padding: "12px 16px",
+            borderRadius: "var(--vm-radius-md)",
+            background: "linear-gradient(135deg, rgba(16, 61, 43, 0.45), rgba(9, 13, 10, 0.92))",
+            border: "1px solid var(--vm-border-emerald)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px 14px",
+          }}
+        >
+          <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+              <span className="vm-badge vm-badge-accent">
+                Opción recomendada · {hl.priority_label_es || "Equilibrio global"}
+              </span>
+              <strong style={{ fontSize: "0.95rem", color: "var(--vm-text-primary)" }}>
+                {hl.recommended_winner_title}
+              </strong>
+            </div>
+            {hl.recommended_reason_es && (
+              <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                {hl.recommended_reason_es}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Síntesis rápida calculada en servidor */}
       {verdictLines.length > 0 && (
         <div
@@ -884,6 +953,21 @@ export const CompareComparisonSurface: React.FC<{
                           {veh.brand_name} {veh.model_name}
                         </Link>
                       </div>
+                      {items.length > 1 &&
+                        typeof hl?.profile_scores_pct?.[veh.public_id] === "number" && (
+                          <div>
+                            <span
+                              className={`vm-badge ${
+                                hl.recommended_winner_public_id === veh.public_id
+                                  ? "vm-badge-accent"
+                                  : ""
+                              }`}
+                              style={{ fontSize: "0.75rem" }}
+                            >
+                              Encaje {hl.profile_scores_pct[veh.public_id]}/100
+                            </span>
+                          </div>
+                        )}
                       <div>
                         <button
                           type="button"
