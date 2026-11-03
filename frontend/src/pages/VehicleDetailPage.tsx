@@ -2115,6 +2115,67 @@ export const VehicleDetailPage: React.FC = () => {
               </div>
             )}
 
+            {vehicle.seller?.display_name && (
+              <div
+                data-testid="vm-seller-trust-strip"
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-elevated)",
+                  border: "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "6px",
+                  minWidth: 0,
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                    <strong style={{ fontSize: "0.88rem", color: "var(--vm-text-primary)" }}>
+                      {vehicle.seller.display_name}
+                    </strong>
+                    <span className="vm-badge" style={{ fontSize: "0.75rem" }}>
+                      {vehicle.seller.seller_type === "professional"
+                        ? "Vendedor profesional"
+                        : "Vendedor particular"}
+                    </span>
+                  </div>
+                  {vehicle.seller.response_badge_es && (
+                    <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.75rem" }}>
+                      {vehicle.seller.response_badge_es}
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "6px 10px",
+                    fontSize: "0.78rem",
+                    color: "var(--vm-text-primary)",
+                  }}
+                >
+                  {typeof vehicle.seller.member_since_year === "number" && (
+                    <span>
+                      En VÉRTICE desde <strong className="vm-mono">{vehicle.seller.member_since_year}</strong>
+                    </span>
+                  )}
+                  {typeof vehicle.seller.published_listings_count === "number" && (
+                    <span>
+                      · <strong className="vm-mono">{vehicle.seller.published_listings_count}</strong> en escaparate
+                    </span>
+                  )}
+                  {typeof vehicle.seller.response_rate_pct === "number" && (
+                    <span>
+                      · Consultas respondidas:{" "}
+                      <strong className="vm-mono" style={{ color: "var(--vm-brand-accent)" }}>
+                        {vehicle.seller.response_rate_pct} %
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
               {isFeatureEnabled("favorites") && (
                 <button
@@ -2197,7 +2258,7 @@ export const VehicleDetailPage: React.FC = () => {
                 {contactTitle && (
                   <h2 style={{ margin: 0, fontSize: "1.18rem" }}>{contactTitle}</h2>
                 )}
-                {vehicle.status === "published" && (
+                  {vehicle.status === "published" && (
                   <button
                     type="button"
                     aria-expanded={offerOpen}

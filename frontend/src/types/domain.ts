@@ -170,6 +170,14 @@ export interface AdminUsersGovernanceSummary {
   active_sessions_count: number;
 }
 
+export interface AdminModerationTriageSummary {
+  visible_count: number;
+  ready_to_publish_count: number;
+  needs_attention_count: number;
+  price_anomaly_count: number;
+  featured_count: number;
+}
+
 export interface VehicleCategory {
   id: number;
   slug: string;
@@ -408,6 +416,11 @@ export interface VehicleListing {
     display_name: string;
     seller_type: "private" | "professional";
     city: string;
+    member_since_year?: number;
+    published_listings_count?: number;
+    sold_listings_count?: number;
+    response_rate_pct?: number | null;
+    response_badge_es?: string;
   };
   published_at: string | null;
 }
@@ -453,6 +466,9 @@ export interface PaginatedResponse<T> {
     by_fuel_type: Record<string, number>;
     by_transmission: Record<string, number>;
     by_province: Record<string, number>;
+    avg_mileage_km?: number;
+    eco_zero_count?: number;
+    eco_zero_pct?: number;
     price_range: { min_eur: number; avg_eur?: number; max_eur: number };
   };
 }

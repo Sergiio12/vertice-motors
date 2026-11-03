@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { BellPlus, Calculator, LayoutGrid, RotateCcw, Rows3, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
+import { BellPlus, Calculator, Check, LayoutGrid, Link2, RotateCcw, Rows3, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
@@ -120,6 +120,11 @@ export const CatalogPage: React.FC = () => {
 
   const queryString = searchParams.toString();
   const [viewMode, setViewMode] = useState<"grid" | "compact">("grid");
+  const [searchLinkCopied, setSearchLinkCopied] = useState(false);
+
+  useEffect(() => {
+    setSearchLinkCopied(false);
+  }, [queryString]);
 
   useEffect(() => {
     let active = true;
@@ -1495,6 +1500,7 @@ export const CatalogPage: React.FC = () => {
                   category_slug: category,
                   brand_slug: brand,
                   query_text: q,
+                  province,
                   fuel_type: fuelType,
                   transmission,
                   min_price: minPrice ? Number(minPrice) : null,
@@ -1627,12 +1633,45 @@ export const CatalogPage: React.FC = () => {
                 </span>
               )}
               <span>· Hasta {formatPrice(data.facets.price_range.max_eur)}</span>
+              {typeof data.facets.avg_mileage_km === "number" && data.facets.avg_mileage_km > 0 && (
+                <span>· {formatMileage(data.facets.avg_mileage_km)} media</span>
+              )}
+              {typeof data.facets.eco_zero_pct === "number" && data.facets.eco_zero_pct > 0 && (
+                <span style={{ color: "var(--vm-brand-accent)", fontWeight: 700 }}>
+                  · ECO/0 {data.facets.eco_zero_pct} %
+                </span>
+              )}
             </span>
           )}
         </div>
 
-        <div
-          data-testid="vm-catalog-view-toggle"
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+          {queryString.length > 0 && (
+            <button
+              type="button"
+              data-testid="vm-catalog-share-search-btn"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+              onClick={async () => {
+                const fullUrl =
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}/catalogo?${queryString}`
+                    : `/catalogo?${queryString}`;
+                try {
+                  await navigator.clipboard?.writeText(fullUrl);
+                } catch {
+                  // Silencioso en entornos sin portapapeles
+                }
+                setSearchLinkCopied(true);
+              }}
+            >
+              {searchLinkCopied ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+              <span>{searchLinkCopied ? "Enlace copiado" : "Compartir búsqueda"}</span>
+            </button>
+          )}
+
+          <div
+            data-testid="vm-catalog-view-toggle"
           role="group"
           aria-label="Modo de visualización del catálogo"
           style={{
@@ -1666,6 +1705,7 @@ export const CatalogPage: React.FC = () => {
             <Rows3 size={14} aria-hidden="true" />
             <span>Compacta</span>
           </button>
+          </div>
         </div>
       </div>
 

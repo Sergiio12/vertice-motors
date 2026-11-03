@@ -30,6 +30,7 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
     dynamic_filters = serializers.JSONField(required=False, default=dict)
     criteria_summary_es = serializers.SerializerMethodField()
     live_matches_count = serializers.SerializerMethodField()
+    best_match = serializers.SerializerMethodField()
     catalog_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -52,6 +53,7 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
             "is_active",
             "matches_count",
             "live_matches_count",
+            "best_match",
             "criteria_summary_es",
             "catalog_url",
             "last_triggered_at",
@@ -61,6 +63,7 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
             "public_id",
             "matches_count",
             "live_matches_count",
+            "best_match",
             "criteria_summary_es",
             "catalog_url",
             "last_triggered_at",
@@ -98,6 +101,22 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
 
     def get_live_matches_count(self, obj: SavedSearchAlert) -> int:
         return self._build_matching_queryset(obj).count()
+
+    def get_best_match(self, obj: SavedSearchAlert) -> dict[str, int | str] | None:
+        top = (
+            self._build_matching_queryset(obj)
+            .order_by("price_eur", "-published_at")
+            .only("title", "slug", "price_eur", "year")
+            .first()
+        )
+        if top is None:
+            return None
+        return {
+            "title": top.title,
+            "slug": top.slug,
+            "price_eur": int(top.price_eur),
+            "year": int(top.year),
+        }
 
     def get_criteria_summary_es(self, obj: SavedSearchAlert) -> str:
         parts: list[str] = []

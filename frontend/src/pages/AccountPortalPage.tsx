@@ -77,6 +77,12 @@ interface SavedSearchAlertItem {
   name: string;
   criteria_summary_es: string;
   live_matches_count: number;
+  best_match?: {
+    title: string;
+    slug: string;
+    price_eur: number;
+    year: number;
+  } | null;
   catalog_url: string;
   is_active: boolean;
 }
@@ -2865,6 +2871,27 @@ export const AccountPortalPage: React.FC = () => {
                       <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
                         {alert.criteria_summary_es}
                       </div>
+                      {alert.best_match && (
+                        <div style={{ marginTop: "6px" }}>
+                          <Link
+                            to={`/vehiculo/${alert.best_match.slug}`}
+                            data-testid="vm-saved-alert-best-match"
+                            style={{
+                              display: "inline-flex",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              gap: "6px",
+                              fontSize: "0.8rem",
+                              color: "var(--vm-brand-accent)",
+                              fontWeight: 600,
+                              textDecoration: "none",
+                            }}
+                          >
+                            <span>Mejor unidad actual: {alert.best_match.title}</span>
+                            <span className="vm-mono">· {formatPrice(alert.best_match.price_eur)}</span>
+                          </Link>
+                        </div>
+                      )}
                     </div>
 
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>

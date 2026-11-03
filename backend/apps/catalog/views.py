@@ -312,6 +312,8 @@ class PublicListingCollectionView(APIView):
         paginated_resp = paginator.get_paginated_response(ser.data)
 
         if str(request.query_params.get("include_facets", "")).lower() in ("1", "true"):
+            from apps.catalog.calculators import compute_dgt_environmental_badge
+
             by_cat: dict[str, int] = {}
             by_fuel: dict[str, int] = {}
             by_trans: dict[str, int] = {}
@@ -319,22 +321,26 @@ class PublicListingCollectionView(APIView):
             min_eur: int | None = None
             max_eur: int | None = None
             total_sum_eur = 0
+            total_sum_km = 0
+            eco_zero_cnt = 0
             total_cnt = 0
 
             grouped = (
                 qs.order_by()
-                .values("category__slug", "fuel_type", "transmission", "province")
+                .values("category__slug", "fuel_type", "transmission", "province", "year")
                 .annotate(
                     cnt=Count("id"),
                     min_p=Min("price_eur"),
                     max_p=Max("price_eur"),
                     sum_p=Sum("price_eur"),
+                    sum_km=Sum("mileage_km"),
                 )
             )
             for row in grouped:
                 cnt = int(row["cnt"])
                 total_cnt += cnt
                 total_sum_eur += int(row["sum_p"] or 0)
+                total_sum_km += int(row["sum_km"] or 0)
                 c_slug = row["category__slug"]
                 by_cat[c_slug] = by_cat.get(c_slug, 0) + cnt
                 f_val = row["fuel_type"]
@@ -343,18 +349,30 @@ class PublicListingCollectionView(APIView):
                 by_trans[t_val] = by_trans.get(t_val, 0) + cnt
                 p_val = row["province"]
                 by_prov[p_val] = by_prov.get(p_val, 0) + cnt
+                badge = compute_dgt_environmental_badge(
+                    category_slug=str(c_slug or "coches"),
+                    fuel_type=str(f_val or "gasolina"),
+                    year=int(row["year"] or 2020),
+                )
+                if badge.get("code") in ("0", "ECO"):
+                    eco_zero_cnt += cnt
                 if row["min_p"] is not None:
                     min_eur = row["min_p"] if min_eur is None else min(min_eur, row["min_p"])
                 if row["max_p"] is not None:
                     max_eur = row["max_p"] if max_eur is None else max(max_eur, row["max_p"])
 
             avg_eur = int(round(total_sum_eur / total_cnt)) if total_cnt > 0 else 0
+            avg_km = int(round(total_sum_km / total_cnt)) if total_cnt > 0 else 0
+            eco_zero_pct = int(round((eco_zero_cnt * 100) / total_cnt)) if total_cnt > 0 else 0
 
             paginated_resp.data["facets"] = {
                 "by_category": by_cat,
                 "by_fuel_type": by_fuel,
                 "by_transmission": by_trans,
                 "by_province": by_prov,
+                "avg_mileage_km": avg_km,
+                "eco_zero_count": eco_zero_cnt,
+                "eco_zero_pct": eco_zero_pct,
                 "price_range": {
                     "min_eur": min_eur or 0,
                     "avg_eur": avg_eur,
@@ -1195,9 +1213,24 @@ class AdminModerationQueueView(APIView):
                 )
             row["quick_review_templates_es"] = templates
 
+        ready_cnt = sum(
+            1 for r in serialized if r.get("moderation_readiness_es") == "Listo para publicar"
+        )
+        anomaly_cnt = sum(
+            1 for r in serialized if bool((r.get("price_triage") or {}).get("is_anomalous"))
+        )
+        featured_cnt = sum(1 for r in serialized if bool(r.get("is_featured")))
+
         return Response(
             {
                 "results": serialized,
+                "triage_summary": {
+                    "visible_count": len(serialized),
+                    "ready_to_publish_count": ready_cnt,
+                    "needs_attention_count": max(0, len(serialized) - ready_cnt),
+                    "price_anomaly_count": anomaly_cnt,
+                    "featured_count": featured_cnt,
+                },
                 "counts": {
                     "draft": VehicleListing.objects.filter(status="draft").count(),
                     "pending_moderation": VehicleListing.objects.filter(status="pending_moderation").count(),

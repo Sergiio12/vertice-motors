@@ -15,6 +15,7 @@ import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
 import type {
+  AdminModerationTriageSummary,
   AdminReportsSummary,
   AdminUsersGovernanceSummary,
   FaqItem,
@@ -258,6 +259,7 @@ export const AdminWorkspacePage: React.FC = () => {
   // Estado de moderación avanzada y selección en lote
   const [modListings, setModListings] = useState<VehicleListing[]>([]);
   const [modCounts, setModCounts] = useState<Record<string, number>>({});
+  const [modTriageSummary, setModTriageSummary] = useState<AdminModerationTriageSummary | null>(null);
   const [modFilter, setModFilter] = useState<string>("");
   const [modCategoryFilter, setModCategoryFilter] = useState<string>("");
   const [modReadinessFilter, setModReadinessFilter] = useState<string>("");
@@ -337,11 +339,14 @@ export const AdminWorkspacePage: React.FC = () => {
   const loadModeration = useCallback(async () => {
     if (!canModerate || mfaLocked) return;
     const qs = modFilter ? `?status=${modFilter}` : "";
-    const res = await apiRequest<{ results: VehicleListing[]; counts: Record<string, number> }>(
-      `/api/v1/admin/moderation/listings/${qs}`
-    );
+    const res = await apiRequest<{
+      results: VehicleListing[];
+      counts: Record<string, number>;
+      triage_summary?: AdminModerationTriageSummary;
+    }>(`/api/v1/admin/moderation/listings/${qs}`);
     setModListings(res?.results ?? []);
     setModCounts(res?.counts ?? {});
+    setModTriageSummary(res?.triage_summary ?? null);
     setSelectedListingIds([]);
   }, [canModerate, mfaLocked, modFilter]);
 
@@ -447,6 +452,9 @@ export const AdminWorkspacePage: React.FC = () => {
         return false;
       }
       if (modReadinessFilter === "review" && item.moderation_readiness_es === "Listo para publicar") {
+        return false;
+      }
+      if (modReadinessFilter === "anomaly" && !item.price_triage?.is_anomalous) {
         return false;
       }
       const q = modSearch.trim().toLowerCase();
@@ -1796,10 +1804,73 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "moderation" && canModerate && (
-            <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
-              <div className="vm-panel" style={{ display: "grid", gap: "12px", padding: "var(--vm-space-4)" }}>
+            <section style={{ display: "grid", gap: "var(--vm-space-4)", minWidth: 0, maxWidth: "100%" }}>
+              {modTriageSummary && (
+                <div
+                  data-testid="vm-admin-moderation-triage-strip"
+                  className="vm-panel"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                    gap: "12px",
+                    padding: "12px 16px",
+                    borderColor: "var(--vm-border-emerald)",
+                    minWidth: 0,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      En vista actual
+                    </div>
+                    <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
+                      {modTriageSummary.visible_count}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Listos para aprobar
+                    </div>
+                    <strong className="vm-mono" style={{ fontSize: "1.15rem", color: "var(--vm-brand-accent)" }}>
+                      {modTriageSummary.ready_to_publish_count}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Faltan fotos o datos
+                    </div>
+                    <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
+                      {modTriageSummary.needs_attention_count}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Anomalías de precio
+                    </div>
+                    <strong
+                      className="vm-mono"
+                      style={{
+                        fontSize: "1.15rem",
+                        color:
+                          modTriageSummary.price_anomaly_count > 0
+                            ? "var(--vm-status-danger)"
+                            : "var(--vm-text-primary)",
+                      }}
+                    >
+                      {modTriageSummary.price_anomaly_count}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              <div className="vm-panel" style={{ display: "grid", gap: "12px", padding: "var(--vm-space-4)", minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "10px", alignItems: "center", minWidth: 0 }}>
-                  <div className="vm-pill-rail" style={{ flex: "1 1 260px", minWidth: 0 }}>
+                  <div
+                    className="vm-pill-rail"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Filtros por estado de moderación"
+                    style={{ flex: "1 1 260px", minWidth: 0, maxWidth: "100%" }}
+                  >
                     {[
                       ["", "Todos"],
                       ["pending_moderation", `Solicitudes pendientes (${modCounts.pending_moderation ?? 0})`],
@@ -1891,6 +1962,7 @@ export const AdminWorkspacePage: React.FC = () => {
                     <option value="">Cualquier nivel de detalle</option>
                     <option value="ready">Listos para publicar</option>
                     <option value="review">Requieren ampliar datos</option>
+                    <option value="anomaly">Con anomalía de precio</option>
                   </select>
                 </div>
               </div>

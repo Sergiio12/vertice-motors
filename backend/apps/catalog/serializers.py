@@ -180,6 +180,66 @@ class PublicSellerSummarySerializer(serializers.Serializer):
     display_name = serializers.SerializerMethodField()
     seller_type = serializers.CharField()
     city = serializers.CharField()
+    member_since_year = serializers.SerializerMethodField()
+    published_listings_count = serializers.SerializerMethodField()
+    sold_listings_count = serializers.SerializerMethodField()
+    response_rate_pct = serializers.SerializerMethodField()
+    response_badge_es = serializers.SerializerMethodField()
+
+    def _get_stats(self, user) -> dict[str, Any]:
+        cache_map = self.context.setdefault("_seller_stats_cache", {})
+        uid = getattr(user, "pk", None)
+        if uid is not None and uid in cache_map:
+            return cache_map[uid]
+
+        from django.utils import timezone
+
+        pub_cnt = VehicleListing.objects.filter(owner_id=uid, status="published").count() if uid else 0
+        sold_cnt = VehicleListing.objects.filter(owner_id=uid, status="sold").count() if uid else 0
+
+        inquiries = (
+            list(
+                SellerContactRequest.objects.filter(listing__owner_id=uid).values_list(
+                    "status", "created_at", "replied_at"
+                )
+            )
+            if uid
+            else []
+        )
+        total_inq = len(inquiries)
+        if total_inq > 0:
+            answered = [row for row in inquiries if row[0] == "answered"]
+            rate_pct: int | None = int(round((len(answered) * 100) / total_inq))
+            deltas_min: list[float] = []
+            for _st, c_at, r_at in answered:
+                if c_at and r_at and r_at >= c_at:
+                    deltas_min.append((r_at - c_at).total_seconds() / 60.0)
+            avg_min = (sum(deltas_min) / len(deltas_min)) if deltas_min else None
+            if rate_pct >= 80 and avg_min is not None and avg_min <= 180:
+                badge_es = "Respuesta ágil verificada"
+            elif rate_pct >= 70:
+                badge_es = "Alta tasa de respuesta"
+            else:
+                badge_es = "Anunciante activo en plataforma"
+        else:
+            rate_pct = None
+            badge_es = (
+                "Cuenta verificada en plataforma"
+                if getattr(user, "email_verified", False)
+                else "Anunciante registrado en plataforma"
+            )
+
+        created = getattr(user, "created_at", None) or timezone.now()
+        stats = {
+            "member_since_year": int(created.year),
+            "published_listings_count": int(pub_cnt),
+            "sold_listings_count": int(sold_cnt),
+            "response_rate_pct": rate_pct,
+            "response_badge_es": badge_es,
+        }
+        if uid is not None:
+            cache_map[uid] = stats
+        return stats
 
     def get_display_name(self, user) -> str:
         if user.seller_type == "professional" and user.company_name:
@@ -189,6 +249,21 @@ class PublicSellerSummarySerializer(serializers.Serializer):
         if len(parts) > 1:
             return f"{parts[0]} {parts[1][0]}."
         return parts[0]
+
+    def get_member_since_year(self, user) -> int:
+        return self._get_stats(user)["member_since_year"]
+
+    def get_published_listings_count(self, user) -> int:
+        return self._get_stats(user)["published_listings_count"]
+
+    def get_sold_listings_count(self, user) -> int:
+        return self._get_stats(user)["sold_listings_count"]
+
+    def get_response_rate_pct(self, user) -> int | None:
+        return self._get_stats(user)["response_rate_pct"]
+
+    def get_response_badge_es(self, user) -> str:
+        return self._get_stats(user)["response_badge_es"]
 
 
 class VehicleListingListSerializer(serializers.ModelSerializer):
