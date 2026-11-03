@@ -31,6 +31,16 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/offer-preview/", views.PublicListingOfferPreviewView.as_view(), name="catalog-listing-offer-preview"),
     path("catalog/listings/<slug:slug>/summary-sheet/", views.PublicListingSummarySheetView.as_view(), name="catalog-listing-summary-sheet"),
     path("catalog/listings/<slug:slug>/inspection-guide/", views.PublicListingInspectionGuideView.as_view(), name="catalog-listing-inspection-guide"),
+    path(
+        "catalog/listings/<slug:slug>/inspection-score/",
+        views.PublicListingInspectionScorecardView.as_view(),
+        name="catalog-listing-inspection-score",
+    ),
+    path(
+        "catalog/listings/<slug:slug>/trip-energy-estimate/",
+        views.PublicListingTripEnergyEstimateView.as_view(),
+        name="catalog-listing-trip-energy-estimate",
+    ),
     path("catalog/listings/<slug:slug>/available-slots/", views.PublicListingAvailableSlotsView.as_view(), name="catalog-listing-available-slots"),
     path("catalog/listings/<slug:slug>/ownership-cost/", views.PublicListingOwnershipCostView.as_view(), name="catalog-listing-ownership-cost"),
     path("catalog/listings/<slug:slug>/residual-value/", views.PublicListingResidualValueView.as_view(), name="catalog-listing-residual-value"),

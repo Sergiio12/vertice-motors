@@ -105,6 +105,24 @@ export const VehicleDetailPage: React.FC = () => {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [inspectionGuide, setInspectionGuide] = useState<InspectionGuideData | null>(null);
   const [inspectionLoading, setInspectionLoading] = useState(false);
+  const [inspectionChecks, setInspectionChecks] = useState<
+    Record<string, "ok" | "attention" | "pending">
+  >({});
+  interface InspectionScorecardVerdict {
+    checked_count: number;
+    total_points: number;
+    attention_count: number;
+    completion_pct: number;
+    readiness_score_pct: number;
+    verdict_level: string;
+    verdict_title_es: string;
+    recommended_next_step_es: string;
+    followup_message_es: string;
+  }
+  const [inspectionVerdict, setInspectionVerdict] = useState<InspectionScorecardVerdict | null>(
+    null
+  );
+  const [inspectionVerdictLoading, setInspectionVerdictLoading] = useState(false);
   const [summarySheet, setSummarySheet] = useState<SummarySheetData | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
@@ -278,6 +296,8 @@ export const VehicleDetailPage: React.FC = () => {
     setConfirmDeleteOpen(false);
     setReportOpen(false);
     setCalcTab("none");
+    setInspectionChecks({});
+    setInspectionVerdict(null);
 
     apiRequest<VehicleListing>(`/api/v1/catalog/listings/${encodeURIComponent(slug)}/`)
       .then((res) => {
@@ -1104,11 +1124,14 @@ export const VehicleDetailPage: React.FC = () => {
           )}
 
           {calcTab === "inspection" && (
-            <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
+            <section
+              className="vm-card vm-surface-enter"
+              style={{ padding: "22px", display: "grid", gap: "14px", minWidth: 0 }}
+            >
               <div>
                 <h2 style={{ margin: 0, fontSize: "1.12rem" }}>Guía práctica de revisión</h2>
                 <p style={{ margin: "4px 0 0", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
-                  Puntos recomendados según su motorización y kilometraje antes de formalizar la operación.
+                  Puntos recomendados según su motorización y kilometraje antes de formalizar la operación. Marca cada apartado durante la visita o videollamada.
                 </p>
               </div>
               {inspectionLoading ? (
@@ -1121,26 +1144,195 @@ export const VehicleDetailPage: React.FC = () => {
                     {inspectionGuide.powertrain_summary_es}
                   </p>
                   <div style={{ display: "grid", gap: "10px" }}>
-                    {(inspectionGuide.inspection_points ?? []).map((pt, idx) => (
-                      <div
-                        key={`${pt.area}-${idx}`}
-                        style={{
-                          padding: "12px 14px",
-                          borderRadius: "var(--vm-radius-md)",
-                          backgroundColor: "var(--vm-bg-elevated)",
-                          border: "1px solid var(--vm-border-subtle)",
+                    {(inspectionGuide.inspection_points ?? []).map((pt, idx) => {
+                      const currentState = inspectionChecks[pt.area] ?? "pending";
+                      return (
+                        <div
+                          key={`${pt.area}-${idx}`}
+                          style={{
+                            padding: "12px 14px",
+                            borderRadius: "var(--vm-radius-md)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                            border:
+                              currentState === "ok"
+                                ? "1px solid var(--vm-border-emerald)"
+                                : currentState === "attention"
+                                  ? "1px solid var(--vm-status-warning)"
+                                  : "1px solid var(--vm-border-subtle)",
+                            display: "grid",
+                            gap: "8px",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{pt.area}</div>
+                            <div style={{ marginTop: "4px", fontSize: "0.84rem", color: "var(--vm-text-primary)" }}>
+                              {pt.what_to_look_for_es}
+                            </div>
+                            <div style={{ marginTop: "3px", fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                              {pt.why_it_matters_es}
+                            </div>
+                          </div>
+
+                          <div
+                            role="group"
+                            aria-label={`Estado de comprobación: ${pt.area}`}
+                            style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={currentState === "ok"}
+                              aria-label={`Marcar correcto en ${pt.area}`}
+                              onClick={() => {
+                                setInspectionChecks((prev) => ({ ...prev, [pt.area]: "ok" }));
+                                setInspectionVerdict(null);
+                              }}
+                              className={`vm-btn vm-btn-sm ${
+                                currentState === "ok" ? "vm-btn-primary" : "vm-btn-secondary"
+                              }`}
+                              style={{ minHeight: "36px", padding: "5px 10px", fontSize: "0.76rem" }}
+                            >
+                              Correcto
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-pressed={currentState === "attention"}
+                              aria-label={`Marcar observación en ${pt.area}`}
+                              onClick={() => {
+                                setInspectionChecks((prev) => ({ ...prev, [pt.area]: "attention" }));
+                                setInspectionVerdict(null);
+                              }}
+                              className={`vm-btn vm-btn-sm ${
+                                currentState === "attention" ? "vm-btn-primary" : "vm-btn-secondary"
+                              }`}
+                              style={{ minHeight: "36px", padding: "5px 10px", fontSize: "0.76rem" }}
+                            >
+                              Observación
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-pressed={currentState === "pending"}
+                              aria-label={`Dejar pendiente en ${pt.area}`}
+                              onClick={() => {
+                                setInspectionChecks((prev) => ({ ...prev, [pt.area]: "pending" }));
+                                setInspectionVerdict(null);
+                              }}
+                              className="vm-btn vm-btn-ghost vm-btn-sm"
+                              style={{ minHeight: "36px", padding: "5px 10px", fontSize: "0.76rem" }}
+                            >
+                              Pendiente
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {(inspectionGuide.inspection_points ?? []).length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        paddingTop: "4px",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                        Evalúa en servidor tus comprobaciones para recibir recomendación y consulta lista.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={inspectionVerdictLoading}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                        onClick={async () => {
+                          setInspectionVerdictLoading(true);
+                          try {
+                            const checksPayload = (inspectionGuide.inspection_points ?? []).map(
+                              (pt) => ({
+                                area: pt.area,
+                                status: inspectionChecks[pt.area] ?? "pending",
+                              })
+                            );
+                            const res = await apiRequest<InspectionScorecardVerdict>(
+                              `/api/v1/catalog/listings/${vehicle.slug}/inspection-score/`,
+                              {
+                                method: "POST",
+                                body: { checks: checksPayload },
+                              }
+                            );
+                            if (res && typeof res.readiness_score_pct === "number") {
+                              setInspectionVerdict(res);
+                            }
+                          } catch {
+                            setInspectionVerdict(null);
+                          } finally {
+                            setInspectionVerdictLoading(false);
+                          }
                         }}
                       >
-                        <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{pt.area}</div>
-                        <div style={{ marginTop: "4px", fontSize: "0.84rem", color: "var(--vm-text-primary)" }}>
-                          {pt.what_to_look_for_es}
-                        </div>
-                        <div style={{ marginTop: "3px", fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
-                          {pt.why_it_matters_es}
-                        </div>
+                        {inspectionVerdictLoading
+                          ? "Evaluando revisión..."
+                          : "Obtener dictamen de visita"}
+                      </button>
+                    </div>
+                  )}
+
+                  {inspectionVerdict && (
+                    <div
+                      data-testid="vm-inspection-scorecard-verdict"
+                      className="vm-surface-enter"
+                      style={{
+                        padding: "14px",
+                        borderRadius: "var(--vm-radius-md)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-emerald)",
+                        display: "grid",
+                        gap: "8px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                        }}
+                      >
+                        <h3 style={{ margin: 0, fontSize: "0.96rem" }}>
+                          {inspectionVerdict.verdict_title_es}
+                        </h3>
+                        <span className="vm-badge vm-badge-accent">
+                          Índice de revisión: {inspectionVerdict.readiness_score_pct}/100 ·{" "}
+                          {inspectionVerdict.completion_pct} % completado
+                        </span>
                       </div>
-                    ))}
-                  </div>
+
+                      <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                        {inspectionVerdict.recommended_next_step_es}
+                      </p>
+
+                      {inspectionVerdict.followup_message_es && (
+                        <div>
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            onClick={() => {
+                              setMessage(inspectionVerdict.followup_message_es);
+                              const el = document.getElementById("cnt-msg");
+                              el?.focus();
+                            }}
+                          >
+                            Pasar observaciones a la consulta
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {(inspectionGuide.suggested_questions_es ?? []).length > 0 && (
                     <div>
                       <div style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "8px" }}>

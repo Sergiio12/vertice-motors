@@ -3071,6 +3071,147 @@ def calculate_seller_net_proceeds(
     }
 
 
+def evaluate_buyer_inspection_scorecard(
+    *,
+    listing: VehicleListing,
+    checks: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Evalúa en servidor la lista de comprobación mecánica de visita y redacta consulta de seguimiento."""
+    clean_checks: list[dict[str, str]] = []
+    for item in (checks or [])[:20]:
+        if not isinstance(item, dict):
+            continue
+        area = str(item.get("area") or "").strip()[:140]
+        raw_status = str(item.get("status") or "pending").strip().lower()
+        status_val = raw_status if raw_status in ("ok", "attention", "pending") else "pending"
+        if area:
+            clean_checks.append({"area": area, "status": status_val})
+
+    total_points = max(1, len(clean_checks))
+    ok_areas = [c["area"] for c in clean_checks if c["status"] == "ok"]
+    attention_areas = [c["area"] for c in clean_checks if c["status"] == "attention"]
+    pending_areas = [c["area"] for c in clean_checks if c["status"] == "pending"]
+
+    checked_count = len(ok_areas) + len(attention_areas)
+    completion_pct = int(round((checked_count / total_points) * 100))
+
+    raw_score = ((len(ok_areas) * 100.0) + (len(attention_areas) * 45.0) + (len(pending_areas) * 30.0)) / total_points
+    readiness_score_pct = max(25, min(100, int(round(raw_score))))
+
+    if len(attention_areas) == 0 and len(pending_areas) == 0:
+        verdict_level = "ready_to_close"
+        verdict_title_es = "Unidad verificada para avanzar al cierre"
+        recommended_next_step_es = (
+            "Todos los puntos de la guía han quedado validados. Puedes avanzar a la propuesta económica o borrador bilateral."
+        )
+        followup_message_es = (
+            f"Hola, he revisado los puntos clave de la ficha del {listing.title} y todo encaja con lo anunciado. "
+            f"Quedo a disposición para concretar los pasos de reserva o compraventa."
+        )
+    elif len(attention_areas) > 0:
+        verdict_level = "negotiate_adjustments"
+        verdict_title_es = "Puntos con observación para aclarar antes de cerrar"
+        recommended_next_step_es = (
+            "Conviene aclarar con el propietario o ajustar en la negociación los apartados marcados con observación."
+        )
+        joined_att = ", ".join(attention_areas[:5])
+        followup_message_es = (
+            f"Hola, estoy interesado en el {listing.title}. Tras repasar la guía técnica de revisión, "
+            f"me gustaría ampliar información o aclarar el estado de: {joined_att}. Muchas gracias."
+        )
+    else:
+        verdict_level = "hold_until_verified"
+        verdict_title_es = "Comprobaciones clave aún pendientes"
+        recommended_next_step_es = (
+            "Completa la verificación presencial o por videollamada de los puntos pendientes antes de entregar señal."
+        )
+        joined_pend = ", ".join(pending_areas[:5])
+        followup_message_es = (
+            f"Hola, antes de concertar el cierre del {listing.title}, ¿podríamos revisar juntos: {joined_pend}?"
+        )
+
+    return {
+        "checked_count": checked_count,
+        "total_points": len(clean_checks),
+        "ok_count": len(ok_areas),
+        "attention_count": len(attention_areas),
+        "pending_count": len(pending_areas),
+        "completion_pct": completion_pct,
+        "readiness_score_pct": readiness_score_pct,
+        "verdict_level": verdict_level,
+        "verdict_title_es": verdict_title_es,
+        "recommended_next_step_es": recommended_next_step_es,
+        "followup_message_es": followup_message_es,
+    }
+
+
+def calculate_trip_and_energy_cost(
+    *,
+    listing: VehicleListing,
+    trip_distance_km: int = 300,
+    monthly_distance_km: int = 1200,
+) -> dict[str, Any]:
+    """Calcula en servidor el coste energético orientativo por trayecto e ida/vuelta y gasto mensual de uso."""
+    clean_trip_km = max(10, min(5000, int(trip_distance_km or 300)))
+    clean_monthly_km = max(50, min(15000, int(monthly_distance_km or 1200)))
+    cat_slug = _norm_token(listing.category.slug)
+    fuel_norm = _norm_token(listing.fuel_type)
+    cv = max(15, int(listing.power_cv or 120))
+
+    if "electric" in fuel_norm:
+        kwh_per_100 = (9.5 if cat_slug == "motos" else 15.8) + min(7.5, cv / 120.0)
+        unit_eur = 0.24  # media combinada recarga doméstica + pública
+        cost_100_raw = kwh_per_100 * unit_eur
+        cons_fmt = f"{kwh_per_100:.1f}".replace(".", ",")
+        consumption_label_es = f"{cons_fmt} kWh/100 km"
+        unit_price_label_es = "0,24 €/kWh media combinada"
+    elif "hibrid" in fuel_norm:
+        liters_per_100 = (3.8 if cat_slug == "motos" else 5.1) + min(3.8, cv / 150.0)
+        unit_eur = 1.61
+        cost_100_raw = liters_per_100 * unit_eur
+        cons_fmt = f"{liters_per_100:.1f}".replace(".", ",")
+        consumption_label_es = f"{cons_fmt} L/100 km"
+        unit_price_label_es = "1,61 €/L orientativo"
+    elif "diesel" in fuel_norm:
+        liters_per_100 = 4.9 + min(3.6, cv / 140.0)
+        unit_eur = 1.52
+        cost_100_raw = liters_per_100 * unit_eur
+        cons_fmt = f"{liters_per_100:.1f}".replace(".", ",")
+        consumption_label_es = f"{cons_fmt} L/100 km"
+        unit_price_label_es = "1,52 €/L orientativo"
+    else:
+        liters_per_100 = (4.4 if cat_slug == "motos" else 6.4) + min(5.4, cv / 115.0)
+        unit_eur = 1.62
+        cost_100_raw = liters_per_100 * unit_eur
+        cons_fmt = f"{liters_per_100:.1f}".replace(".", ",")
+        consumption_label_es = f"{cons_fmt} L/100 km"
+        unit_price_label_es = "1,62 €/L orientativo"
+
+    cost_per_100km_eur = max(1, int(round(cost_100_raw)))
+    trip_one_way_eur = max(1, int(round((clean_trip_km / 100.0) * cost_100_raw)))
+    trip_round_trip_eur = max(2, int(round(((clean_trip_km * 2) / 100.0) * cost_100_raw)))
+    monthly_energy_eur = max(2, int(round((clean_monthly_km / 100.0) * cost_100_raw)))
+
+    trip_km_fmt = f"{clean_trip_km:,}".replace(",", ".")
+    summary_es = (
+        f"Con un consumo orientativo de {consumption_label_es}, un trayecto de {trip_km_fmt} km supone aprox. "
+        f"{trip_one_way_eur} € ({trip_round_trip_eur} € ida y vuelta)."
+    )
+
+    return {
+        "consumption_label_es": consumption_label_es,
+        "unit_price_label_es": unit_price_label_es,
+        "cost_per_100km_eur": cost_per_100km_eur,
+        "trip_distance_km": clean_trip_km,
+        "trip_one_way_eur": trip_one_way_eur,
+        "trip_round_trip_eur": trip_round_trip_eur,
+        "monthly_distance_km": clean_monthly_km,
+        "monthly_energy_eur": monthly_energy_eur,
+        "summary_es": summary_es,
+    }
+
+
+
 
 
 

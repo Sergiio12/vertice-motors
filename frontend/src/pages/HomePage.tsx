@@ -42,6 +42,11 @@ interface HomeCuratedPayload {
   most_searched_brands?: CuratedBrandHighlight[];
   sports_vehicles?: VehicleListing[];
   hybrid_electric_vehicles?: VehicleListing[];
+  editorial_selection?: {
+    vehicle: VehicleListing;
+    curatorial_headline_es?: string;
+    curatorial_note_es?: string;
+  } | null;
 }
 
 type CuratedTabKey = "featured" | "arrivals" | "opportunities" | "sports" | "electrified";
@@ -1082,6 +1087,165 @@ export const HomePage: React.FC = () => {
               </Link>
             )}
           </div>
+
+          {curated?.editorial_selection?.vehicle && (
+            <div
+              data-testid="vm-home-editorial-spotlight"
+              style={{ marginBottom: "22px", minWidth: 0 }}
+            >
+              <TiltShowcaseCard maxTiltDeg={2.4} style={{ minWidth: 0 }}>
+                <SpotlightSurface
+                  className="vm-card vm-surface-enter"
+                  style={{
+                    padding: "clamp(16px, 2.8vw, 24px)",
+                    borderColor: "var(--vm-border-emerald)",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+                    gap: "18px",
+                    alignItems: "center",
+                    minWidth: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      position: "relative",
+                      borderRadius: "var(--vm-radius-md)",
+                      overflow: "hidden",
+                      aspectRatio: "16 / 10",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      minWidth: 0,
+                    }}
+                  >
+                    <img
+                      src={
+                        curated.editorial_selection.vehicle.primary_image ||
+                        curated.editorial_selection.vehicle.gallery_preview_urls?.[0] ||
+                        "/media/vehicles/porsche-911-gt.jpg"
+                      }
+                      alt={curated.editorial_selection.vehicle.title}
+                      loading="lazy"
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
+                        display: "block",
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: "grid", gap: "10px", minWidth: 0 }}>
+                    <div>
+                      <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.75rem" }}>
+                        Pieza editorial destacada
+                      </span>
+                    </div>
+
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "clamp(1.08rem, 2vw, 1.36rem)",
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      {curated.editorial_selection.curatorial_headline_es ||
+                        curated.editorial_selection.vehicle.title}
+                    </h3>
+
+                    {curated.editorial_selection.curatorial_note_es && (
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: "0.86rem",
+                          color: "var(--vm-text-secondary)",
+                          lineHeight: 1.55,
+                        }}
+                      >
+                        {curated.editorial_selection.curatorial_note_es}
+                      </p>
+                    )}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: "12px",
+                        paddingTop: "4px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "0.75rem",
+                            color: "var(--vm-text-secondary)",
+                          }}
+                        >
+                          Precio al contado
+                        </span>
+                        <AnimatedCounter
+                          value={curated.editorial_selection.vehicle.price_eur}
+                          formatter={(n) => formatPrice(n)}
+                          className="vm-mono"
+                          style={{
+                            fontSize: "1.02rem",
+                            fontWeight: 700,
+                            color: "var(--vm-brand-accent)",
+                          }}
+                        />
+                      </div>
+
+                      <div
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "0.75rem",
+                            color: "var(--vm-text-secondary)",
+                          }}
+                        >
+                          Arquitectura
+                        </span>
+                        <span
+                          className="vm-mono"
+                          style={{
+                            fontSize: "0.92rem",
+                            fontWeight: 700,
+                            color: "var(--vm-text-primary)",
+                          }}
+                        >
+                          {curated.editorial_selection.vehicle.power_cv} CV ·{" "}
+                          {curated.editorial_selection.vehicle.year}
+                        </span>
+                      </div>
+
+                      <Link
+                        to={`/vehiculo/${curated.editorial_selection.vehicle.slug}`}
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                      >
+                        <span>Explorar unidad destacada</span>
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                </SpotlightSurface>
+              </TiltShowcaseCard>
+            </div>
+          )}
 
           {curatedCollections.length > 1 && (
             <div

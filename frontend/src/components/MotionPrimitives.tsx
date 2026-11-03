@@ -113,6 +113,7 @@ interface AnimatedCounterProps {
   formatter?: (val: number) => string;
   durationMs?: number;
   className?: string;
+  style?: React.CSSProperties;
 }
 
 export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
@@ -122,6 +123,7 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
   formatter,
   durationMs = 420,
   className = "",
+  style,
 }) => {
   const canAnimate =
     typeof window !== "undefined" &&
@@ -157,7 +159,7 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
 
   const text = formatter ? formatter(displayValue) : displayValue.toLocaleString("es-ES");
   return (
-    <span className={`vm-mono${className ? ` ${className}` : ""}`}>
+    <span className={`vm-mono${className ? ` ${className}` : ""}`} style={style}>
       {`${prefix}${text}${suffix}`}
     </span>
   );

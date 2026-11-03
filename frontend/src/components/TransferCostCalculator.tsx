@@ -64,6 +64,18 @@ interface DeliveryEstimateResult {
   summary_es: string;
 }
 
+interface TripEnergyEstimateResult {
+  consumption_label_es: string;
+  unit_price_label_es: string;
+  cost_per_100km_eur: number;
+  trip_distance_km: number;
+  trip_one_way_eur: number;
+  trip_round_trip_eur: number;
+  monthly_distance_km: number;
+  monthly_energy_eur: number;
+  summary_es: string;
+}
+
 const REGION_OPTIONS_FALLBACK = [
   "Madrid",
   "Andalucía",
@@ -113,6 +125,11 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
 
   const [regionalMatrix, setRegionalMatrix] = useState<RegionalTransferMatrixResponse | null>(null);
   const [loadingRegionalMatrix, setLoadingRegionalMatrix] = useState<boolean>(false);
+
+  const [tripDistanceKm, setTripDistanceKm] = useState<number>(300);
+  const [monthlyDistanceKm, setMonthlyDistanceKm] = useState<number>(1200);
+  const [tripEnergyResult, setTripEnergyResult] = useState<TripEnergyEstimateResult | null>(null);
+  const [loadingTripEnergy, setLoadingTripEnergy] = useState<boolean>(false);
 
   useEffect(() => {
     setSaleMode(sellerType === "professional" ? "professional" : "private");
@@ -410,7 +427,219 @@ export const TransferCostCalculator: React.FC<TransferCostCalculatorProps> = ({
               ? "Ocultar comparativa autonómica"
               : "Comparar impuesto por Comunidad Autónoma"}
           </button>
+
+          <button
+            type="button"
+            disabled={loadingTripEnergy}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+            onClick={async () => {
+              if (tripEnergyResult) {
+                setTripEnergyResult(null);
+                return;
+              }
+              setLoadingTripEnergy(true);
+              try {
+                const res = await apiRequest<TripEnergyEstimateResult>(
+                  `/api/v1/catalog/listings/${slug}/trip-energy-estimate/`,
+                  {
+                    method: "POST",
+                    body: {
+                      trip_distance_km: tripDistanceKm,
+                      monthly_distance_km: monthlyDistanceKm,
+                    },
+                  }
+                );
+                if (res && typeof res.cost_per_100km_eur === "number") {
+                  setTripEnergyResult(res);
+                }
+              } catch {
+                setTripEnergyResult(null);
+              } finally {
+                setLoadingTripEnergy(false);
+              }
+            }}
+          >
+            {tripEnergyResult
+              ? "Ocultar gasto por viaje o al mes"
+              : "Calcular gasto real por viaje o al mes"}
+          </button>
         </div>
+
+        {tripEnergyResult && (
+          <div
+            data-testid="vm-trip-energy-panel"
+            className="vm-surface-enter"
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-emerald)",
+              display: "grid",
+              gap: "12px",
+              minWidth: 0,
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0, fontSize: "0.95rem" }}>
+                Gasto energético orientativo por trayecto y al mes
+              </h3>
+              <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+                Calculado en servidor según su motorización y tarifa media actual ({tripEnergyResult.unit_price_label_es}).
+              </p>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 145px), 1fr))",
+                gap: "10px",
+                alignItems: "end",
+              }}
+            >
+              <div>
+                <label
+                  htmlFor="trip-dist-km"
+                  style={{ display: "block", fontSize: "0.76rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Trayecto solo ida (km)
+                </label>
+                <input
+                  id="trip-dist-km"
+                  type="number"
+                  min={10}
+                  max={5000}
+                  step={25}
+                  className="vm-input"
+                  value={tripDistanceKm}
+                  onChange={(e) => setTripDistanceKm(Number(e.target.value) || 300)}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="trip-monthly-km"
+                  style={{ display: "block", fontSize: "0.76rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Recorrido mensual (km)
+                </label>
+                <input
+                  id="trip-monthly-km"
+                  type="number"
+                  min={50}
+                  max={15000}
+                  step={100}
+                  className="vm-input"
+                  value={monthlyDistanceKm}
+                  onChange={(e) => setMonthlyDistanceKm(Number(e.target.value) || 1200)}
+                />
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  disabled={loadingTripEnergy}
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  style={{ width: "100%" }}
+                  onClick={async () => {
+                    setLoadingTripEnergy(true);
+                    try {
+                      const res = await apiRequest<TripEnergyEstimateResult>(
+                        `/api/v1/catalog/listings/${slug}/trip-energy-estimate/`,
+                        {
+                          method: "POST",
+                          body: {
+                            trip_distance_km: tripDistanceKm,
+                            monthly_distance_km: monthlyDistanceKm,
+                          },
+                        }
+                      );
+                      if (res && typeof res.cost_per_100km_eur === "number") {
+                        setTripEnergyResult(res);
+                      }
+                    } catch {
+                      // silencioso
+                    } finally {
+                      setLoadingTripEnergy(false);
+                    }
+                  }}
+                >
+                  {loadingTripEnergy ? "Calculando..." : "Recalcular viaje"}
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 132px), 1fr))",
+                gap: "10px",
+              }}
+            >
+              <div
+                style={{
+                  padding: "10px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Consumo medio</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "0.96rem", marginTop: "2px" }}>
+                  {tripEnergyResult.consumption_label_es}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: "10px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Coste cada 100 km</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "0.96rem", marginTop: "2px" }}>
+                  {formatPrice(tripEnergyResult.cost_per_100km_eur)}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: "10px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Ida y vuelta</div>
+                <div
+                  className="vm-mono"
+                  style={{ fontWeight: 700, fontSize: "0.96rem", color: "var(--vm-accent-ink)", marginTop: "2px" }}
+                >
+                  {formatPrice(tripEnergyResult.trip_round_trip_eur)}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: "10px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>Gasto mensual est.</div>
+                <div className="vm-mono" style={{ fontWeight: 700, fontSize: "0.96rem", marginTop: "2px" }}>
+                  {formatPrice(tripEnergyResult.monthly_energy_eur)}
+                </div>
+              </div>
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
+              {tripEnergyResult.summary_es}
+            </p>
+          </div>
+        )}
 
         {regionalMatrix && (
           <div

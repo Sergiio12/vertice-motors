@@ -2282,6 +2282,70 @@ class PublicListingRegionalTransferMatrixView(APIView):
         return Response(payload, status=status.HTTP_200_OK)
 
 
+class PublicListingInspectionScorecardView(APIView):
+    """Evalúa en servidor la tarjeta interactiva de revisión en visita y redacta mensaje de seguimiento."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import evaluate_buyer_inspection_scorecard
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_checks = data.get("checks") if isinstance(data.get("checks"), list) else []
+        payload = evaluate_buyer_inspection_scorecard(listing=listing, checks=raw_checks)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class PublicListingTripEnergyEstimateView(APIView):
+    """Calcula en servidor el gasto energético orientativo por viaje e ida/vuelta y uso mensual."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_trip_and_energy_cost
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            trip_km = int(data.get("trip_distance_km", 300) or 300)
+            monthly_km = int(data.get("monthly_distance_km", 1200) or 1200)
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_trip_params", "message": "Distancias numéricas no válidas."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = calculate_trip_and_energy_cost(
+            listing=listing,
+            trip_distance_km=trip_km,
+            monthly_distance_km=monthly_km,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 class PublicVehicleCompareView(APIView):
     """Genera matriz comparativa en servidor con destacados objetivos (mejor precio, menor km, mayor potencia)."""
 
