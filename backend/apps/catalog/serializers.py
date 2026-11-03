@@ -82,10 +82,28 @@ class BrandSerializer(serializers.ModelSerializer):
         read_only=True,
         slug_field="slug",
     )
+    published_listings_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Brand
-        fields = ["id", "slug", "name", "country_origin", "category_slugs", "is_active"]
+        fields = [
+            "id",
+            "slug",
+            "name",
+            "country_origin",
+            "category_slugs",
+            "is_active",
+            "published_listings_count",
+        ]
+
+    def get_published_listings_count(self, obj: Brand) -> int:
+        pub_map = self.context.get("published_by_brand")
+        if isinstance(pub_map, dict):
+            return int(pub_map.get(obj.pk, 0))
+        annotated = getattr(obj, "published_listings_count", None)
+        if annotated is not None:
+            return int(annotated)
+        return int(VehicleListing.objects.filter(brand=obj, status="published").count())
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         for fname, flabel in (("name", "nombre de marca"), ("country_origin", "país de origen")):

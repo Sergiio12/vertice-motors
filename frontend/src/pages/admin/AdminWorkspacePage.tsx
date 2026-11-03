@@ -15,6 +15,7 @@ import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
 import type {
+  AdminCmsGovernanceSummary,
   AdminModerationTriageSummary,
   AdminReportsSummary,
   AdminUsersGovernanceSummary,
@@ -295,6 +296,7 @@ export const AdminWorkspacePage: React.FC = () => {
   const [cmsSearch, setCmsSearch] = useState<string>("");
   const [confirmCmsPageDeleteSlug, setConfirmCmsPageDeleteSlug] = useState<string | null>(null);
   const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
+  const [cmsSummary, setCmsSummary] = useState<AdminCmsGovernanceSummary | null>(null);
   const [cmsPreviewSlugs, setCmsPreviewSlugs] = useState<Record<string, boolean>>({});
   const [newPageTitle, setNewPageTitle] = useState<string>("");
   const [newPageSummary, setNewPageSummary] = useState<string>("");
@@ -375,10 +377,13 @@ export const AdminWorkspacePage: React.FC = () => {
   const loadCms = useCallback(async () => {
     if (!canCms || mfaLocked) return;
     const [pRes, fRes] = await Promise.all([
-      apiRequest<{ results: PublicPageData[] }>("/api/v1/admin/cms/pages/"),
+      apiRequest<{ results: PublicPageData[]; summary?: AdminCmsGovernanceSummary }>(
+        "/api/v1/admin/cms/pages/"
+      ),
       apiRequest<{ results: FaqItem[] }>("/api/v1/admin/cms/faqs/"),
     ]);
     setCmsPages(pRes?.results ?? []);
+    setCmsSummary(pRes?.summary ?? null);
     setCmsFaqs(fRes?.results ?? []);
   }, [canCms, mfaLocked]);
 
@@ -2276,6 +2281,102 @@ export const AdminWorkspacePage: React.FC = () => {
 
           {activeTab === "schema" && canSchema && (
             <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+              <section
+                data-testid="vm-admin-schema-summary-strip"
+                className="vm-panel"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "10px",
+                  padding: "14px 16px",
+                }}
+              >
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                    Categorías activas
+                  </div>
+                  <strong
+                    className="vm-mono"
+                    style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {(metadata?.categories ?? []).length}
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                    Marcas con stock
+                  </div>
+                  <strong
+                    className="vm-mono"
+                    style={{
+                      fontSize: "1.1rem",
+                      color: "var(--vm-brand-accent)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {
+                      (metadata?.brands ?? []).filter(
+                        (b) => (b.published_listings_count ?? 0) > 0
+                      ).length
+                    }{" "}
+                    / {(metadata?.brands ?? []).length}
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                    Unidades publicadas
+                  </div>
+                  <strong
+                    className="vm-mono"
+                    style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {(metadata?.brands ?? []).reduce(
+                      (acc, b) => acc + (b.published_listings_count ?? 0),
+                      0
+                    )}
+                  </strong>
+                </div>
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                    Atributos filtrables
+                  </div>
+                  <strong
+                    className="vm-mono"
+                    style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {(metadata?.dynamicAttributes ?? []).filter((d) => d.is_filterable).length}
+                  </strong>
+                </div>
+              </section>
+
               <div
                 style={{
                   display: "grid",
@@ -2665,6 +2766,15 @@ export const AdminWorkspacePage: React.FC = () => {
                             {categoryNameBySlug[cs] ?? cs}
                           </span>
                         ))}
+                        {typeof br.published_listings_count === "number" && (
+                          <span
+                            className={`vm-badge ${br.published_listings_count > 0 ? "vm-badge-accent" : ""}`}
+                            style={{ fontSize: "0.75rem", fontVariantNumeric: "tabular-nums" }}
+                          >
+                            {br.published_listings_count}{" "}
+                            {br.published_listings_count === 1 ? "publicado" : "publicados"}
+                          </span>
+                        )}
                       </div>
 
                       {typeof br.id === "number" && (
@@ -2743,6 +2853,96 @@ export const AdminWorkspacePage: React.FC = () => {
 
           {activeTab === "cms" && canCms && (
             <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
+              {cmsSummary && (
+                <section
+                  data-testid="vm-admin-cms-governance-strip"
+                  className="vm-panel"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                    gap: "10px",
+                    padding: "14px 16px",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                      Páginas publicadas
+                    </div>
+                    <strong
+                      className="vm-mono"
+                      style={{
+                        fontSize: "1.1rem",
+                        color: "var(--vm-brand-accent)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {cmsSummary.published_pages_count} / {cmsSummary.total_pages}
+                    </strong>
+                  </div>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                      Páginas ocultas
+                    </div>
+                    <strong
+                      className="vm-mono"
+                      style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {cmsSummary.hidden_pages_count}
+                    </strong>
+                  </div>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                      Legales protegidas
+                    </div>
+                    <strong
+                      className="vm-mono"
+                      style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {cmsSummary.protected_legal_count}
+                    </strong>
+                  </div>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
+                      FAQs visibles
+                    </div>
+                    <strong
+                      className="vm-mono"
+                      style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {cmsSummary.visible_faqs_count}
+                    </strong>
+                  </div>
+                </section>
+              )}
+
               <section className="vm-panel" style={{ display: "grid", gap: "16px" }}>
                 <div>
                   <h2 style={{ marginTop: 0, marginBottom: "4px" }}>Páginas informativas de la tienda</h2>
@@ -2945,9 +3145,15 @@ export const AdminWorkspacePage: React.FC = () => {
                             <Sparkles size={14} aria-hidden="true" />
                             <span>{previewActive ? "Ocultar vista previa" : "Vista previa"}</span>
                           </button>
-                          <Link to={`/p/${pg.slug}`} className="vm-btn vm-btn-ghost vm-btn-sm">
-                            Ver en la tienda
-                          </Link>
+                          {pg.is_published !== false ? (
+                            <Link to={`/p/${pg.slug}`} className="vm-btn vm-btn-ghost vm-btn-sm">
+                              Abrir vista pública
+                            </Link>
+                          ) : (
+                            <span className="vm-badge" style={{ fontSize: "0.75rem" }}>
+                              Oculta al público
+                            </span>
+                          )}
                           {!isProtectedPage &&
                             (confirmCmsPageDeleteSlug === pg.slug ? (
                               <span style={{ display: "inline-flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>

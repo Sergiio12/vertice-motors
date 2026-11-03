@@ -51,7 +51,22 @@ class AdminPublicPageListCreateView(APIView):
     throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
-        return Response({"results": PublicPageSerializer(PublicPage.objects.all(), many=True).data})
+        pages = list(PublicPage.objects.all())
+        published_cnt = sum(1 for p in pages if p.is_published)
+        protected_cnt = sum(1 for p in pages if p.slug in PROTECTED_SYSTEM_PAGE_SLUGS)
+        visible_faqs_cnt = FaqItem.objects.filter(is_visible=True).count()
+        return Response(
+            {
+                "results": PublicPageSerializer(pages, many=True).data,
+                "summary": {
+                    "total_pages": len(pages),
+                    "published_pages_count": published_cnt,
+                    "hidden_pages_count": max(0, len(pages) - published_cnt),
+                    "protected_legal_count": protected_cnt,
+                    "visible_faqs_count": visible_faqs_cnt,
+                },
+            }
+        )
 
     def post(self, request):
         ser = PublicPageSerializer(data=request.data)

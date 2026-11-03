@@ -195,6 +195,23 @@ export interface Brand {
   country_origin: string;
   category_slugs: string[];
   is_active: boolean;
+  published_listings_count?: number;
+}
+
+export interface AdminCmsGovernanceSummary {
+  total_pages: number;
+  published_pages_count: number;
+  hidden_pages_count: number;
+  protected_legal_count: number;
+  visible_faqs_count: number;
+}
+
+export interface SellerListingTraction {
+  favorites_count: number;
+  inquiries_count: number;
+  unanswered_inquiries_count: number;
+  appointments_count: number;
+  days_on_market: number | null;
 }
 
 export interface DynamicAttributeDef {
@@ -402,6 +419,7 @@ export interface VehicleListing {
     anomaly_warning_es: string;
   };
   quick_review_templates_es?: string[];
+  seller_traction?: SellerListingTraction;
   images?: ListingImage[];
   price_history?: ListingPriceHistoryItem[];
   price_evolution_summary?: PriceEvolutionSummary;

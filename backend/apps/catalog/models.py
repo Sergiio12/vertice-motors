@@ -309,3 +309,15 @@ class ListingAbuseReport(models.Model):
             models.Index(fields=["listing", "status"]),
         ]
 
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=VehicleListing)
+def _invalidate_metadata_on_listing_change(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:catalog_metadata:v2")
+
+

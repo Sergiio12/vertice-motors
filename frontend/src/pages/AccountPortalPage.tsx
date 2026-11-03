@@ -171,6 +171,10 @@ export const AccountPortalPage: React.FC = () => {
   }, [activeTab]);
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
+  const [requestsFilter, setRequestsFilter] = useState<
+    "all" | "published" | "pending_moderation" | "with_unanswered"
+  >("all");
+  const [requestsSearch, setRequestsSearch] = useState<string>("");
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
   const [favoritesPortfolio, setFavoritesPortfolio] = useState<{
     saved_count: number;
@@ -1448,7 +1452,94 @@ export const AccountPortalPage: React.FC = () => {
               </button>
             </div>
           ) : (
-            myListings.map((item) => {
+            <>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  minWidth: 0,
+                }}
+              >
+                <div
+                  data-testid="vm-seller-requests-filter-rail"
+                  role="region"
+                  aria-label="Filtrar mis solicitudes por estado"
+                  tabIndex={0}
+                  className="vm-pill-rail"
+                  style={{ flex: "1 1 auto", minWidth: 0 }}
+                >
+                  {(
+                    [
+                      { id: "all", label: `Todos (${myListings.length})` },
+                      {
+                        id: "published",
+                        label: `Publicados (${myListings.filter((l) => l.status === "published").length})`,
+                      },
+                      {
+                        id: "pending_moderation",
+                        label: `En revisión (${myListings.filter((l) => l.status === "pending_moderation").length})`,
+                      },
+                      {
+                        id: "with_unanswered",
+                        label: `Con consultas nuevas (${myListings.filter((l) => (l.seller_traction?.unanswered_inquiries_count ?? 0) > 0).length})`,
+                      },
+                    ] as const
+                  ).map((pill) => {
+                    const active = requestsFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        aria-pressed={active}
+                        className={`vm-btn vm-btn-sm ${active ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                        style={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                        onClick={() => setRequestsFilter(pill.id)}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <input
+                  type="search"
+                  aria-label="Filtrar mis solicitudes"
+                  className="vm-input"
+                  placeholder="Buscar por modelo o ciudad..."
+                  value={requestsSearch}
+                  onChange={(e) => setRequestsSearch(e.target.value)}
+                  style={{ flex: "1 1 220px", minWidth: "min(100%, 230px)", maxWidth: "320px" }}
+                />
+              </div>
+
+              {myListings
+                .filter((item) => {
+                  if (requestsFilter === "published" && item.status !== "published") return false;
+                  if (
+                    requestsFilter === "pending_moderation" &&
+                    item.status !== "pending_moderation"
+                  ) {
+                    return false;
+                  }
+                  if (
+                    requestsFilter === "with_unanswered" &&
+                    (item.seller_traction?.unanswered_inquiries_count ?? 0) <= 0
+                  ) {
+                    return false;
+                  }
+                  const q = requestsSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    item.title.toLowerCase().includes(q) ||
+                    item.brand_name.toLowerCase().includes(q) ||
+                    item.model_name.toLowerCase().includes(q) ||
+                    item.city.toLowerCase().includes(q)
+                  );
+                })
+                .map((item) => {
               const badge = STATUS_BADGES[item.status] ?? {
                 label: item.status,
                 color: "var(--vm-text-secondary)",
@@ -1512,6 +1603,46 @@ export const AccountPortalPage: React.FC = () => {
                       <div className="vm-mono" style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
                         {formatPrice(item.price_eur)} · {item.year} · {formatMileage(item.mileage_km)} · {item.city}
                       </div>
+                      {item.seller_traction && (
+                        <div
+                          data-testid="vm-seller-listing-traction"
+                          style={{
+                            marginTop: "6px",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: "8px",
+                            padding: "6px 10px",
+                            borderRadius: "var(--vm-radius-sm)",
+                            backgroundColor: "var(--vm-bg-elevated)",
+                            border: "1px solid var(--vm-border-subtle)",
+                            fontSize: "0.78rem",
+                            color: "var(--vm-text-primary)",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          <span>
+                            <strong>{item.seller_traction.favorites_count}</strong> en guardados ·{" "}
+                            <strong>{item.seller_traction.inquiries_count}</strong>{" "}
+                            {item.seller_traction.inquiries_count === 1 ? "consulta" : "consultas"} ·{" "}
+                            <strong>{item.seller_traction.appointments_count}</strong>{" "}
+                            {item.seller_traction.appointments_count === 1 ? "cita" : "citas"}
+                            {typeof item.seller_traction.days_on_market === "number"
+                              ? ` · ${item.seller_traction.days_on_market} días publicado`
+                              : ""}
+                          </span>
+                          {item.seller_traction.unanswered_inquiries_count > 0 && (
+                            <button
+                              type="button"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.75rem" }}
+                              onClick={() => setTab("inquiries")}
+                            >
+                              {item.seller_traction.unanswered_inquiries_count} sin responder
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {item.moderation_notes && (
                         <p style={{ margin: "6px 0 0", fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
                           Nota de revisión: {item.moderation_notes}
@@ -1877,7 +2008,8 @@ export const AccountPortalPage: React.FC = () => {
                   )}
                 </article>
               );
-            })
+            })}
+            </>
           )}
         </section>
       )}

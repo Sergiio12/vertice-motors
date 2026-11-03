@@ -79,6 +79,12 @@ class CatalogMetadataView(APIView):
         if isinstance(cached, dict):
             return Response(cached)
 
+        published_by_brand = {
+            row["brand_id"]: int(row["cnt"])
+            for row in VehicleListing.objects.filter(status="published")
+            .values("brand_id")
+            .annotate(cnt=Count("id"))
+        }
         categories = VehicleCategory.objects.filter(is_active=True)
         brands = Brand.objects.filter(is_active=True).prefetch_related("categories")
         models_qs = VehicleModel.objects.filter(is_active=True).select_related("brand", "category")
@@ -87,7 +93,11 @@ class CatalogMetadataView(APIView):
         )
         payload = {
             "categories": VehicleCategorySerializer(categories, many=True).data,
-            "brands": BrandSerializer(brands, many=True).data,
+            "brands": BrandSerializer(
+                brands,
+                many=True,
+                context={"published_by_brand": published_by_brand},
+            ).data,
             "models": VehicleModelSerializer(models_qs, many=True).data,
             "dynamicAttributes": DynamicAttributeDefinitionSerializer(attrs, many=True).data,
         }
@@ -428,15 +438,52 @@ class SellerListingListCreateView(APIView):
         else:
             qs = base_qs.filter(owner=request.user).exclude(status="draft").order_by("-updated_at")
 
-        return Response(
-            {
-                "results": VehicleListingDetailSerializer(
-                    qs,
-                    many=True,
-                    context={"request": request, "favorited_ids": _user_favorited_ids(request)},
-                ).data
+        items = list(qs)
+        serialized = VehicleListingDetailSerializer(
+            items,
+            many=True,
+            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+        ).data
+
+        if items:
+            listing_ids = [v.pk for v in items]
+            fav_map = {
+                row["listing_id"]: int(row["cnt"])
+                for row in Favorite.objects.filter(listing_id__in=listing_ids)
+                .values("listing_id")
+                .annotate(cnt=Count("id"))
             }
-        )
+            inq_map: dict[int, tuple[int, int]] = {
+                row["listing_id"]: (int(row["total"]), int(row["unanswered"]))
+                for row in SellerContactRequest.objects.filter(listing_id__in=listing_ids)
+                .values("listing_id")
+                .annotate(
+                    total=Count("id"),
+                    unanswered=Count("id", filter=Q(status__in=("new", "read"))),
+                )
+            }
+            appt_map = {
+                row["listing_id"]: int(row["cnt"])
+                for row in ViewingAppointment.objects.filter(listing_id__in=listing_ids)
+                .exclude(status="cancelled")
+                .values("listing_id")
+                .annotate(cnt=Count("id"))
+            }
+            now = timezone.now()
+            for raw_obj, row in zip(items, serialized, strict=False):
+                inq_total, inq_unanswered = inq_map.get(raw_obj.pk, (0, 0))
+                days_on_market: int | None = None
+                if raw_obj.status == "published" and raw_obj.published_at is not None:
+                    days_on_market = max(0, (now - raw_obj.published_at).days)
+                row["seller_traction"] = {
+                    "favorites_count": fav_map.get(raw_obj.pk, 0),
+                    "inquiries_count": inq_total,
+                    "unanswered_inquiries_count": inq_unanswered,
+                    "appointments_count": appt_map.get(raw_obj.pk, 0),
+                    "days_on_market": days_on_market,
+                }
+
+        return Response({"results": serialized})
 
     def post(self, request):
         if not request.user.has_platform_perm("marketplace.create_listings"):
@@ -1442,7 +1489,22 @@ class AdminBrandManageView(APIView):
     throttle_classes = [AdminActionThrottle]
 
     def get(self, request):
-        return Response({"results": BrandSerializer(Brand.objects.all(), many=True).data})
+        published_by_brand = {
+            row["brand_id"]: int(row["cnt"])
+            for row in VehicleListing.objects.filter(status="published")
+            .values("brand_id")
+            .annotate(cnt=Count("id"))
+        }
+        brands = Brand.objects.prefetch_related("categories").all()
+        return Response(
+            {
+                "results": BrandSerializer(
+                    brands,
+                    many=True,
+                    context={"published_by_brand": published_by_brand},
+                ).data
+            }
+        )
 
     def post(self, request):
         ser = BrandSerializer(data=request.data)
@@ -2248,7 +2310,14 @@ class PublicAppointmentCreateView(APIView):
                 target_type="ViewingAppointment",
                 target_id=str(appt.public_id),
             )
-            return Response(ViewingAppointmentReadSerializer(appt).data, status=status.HTTP_201_CREATED)
+            from apps.catalog.calculators import build_appointment_ics_payload
+
+            ics_info = build_appointment_ics_payload(appt)
+            resp_data = dict(ViewingAppointmentReadSerializer(appt).data)
+            resp_data["reference_code"] = f"VM-CITA-{str(appt.public_id).split('-')[0].upper()}"
+            resp_data["ics_filename"] = ics_info["filename"]
+            resp_data["ics_content"] = ics_info["ics_content"]
+            return Response(resp_data, status=status.HTTP_201_CREATED)
 
         return execute_with_idempotency(request, f"appointment:{listing.slug}", _book)
 

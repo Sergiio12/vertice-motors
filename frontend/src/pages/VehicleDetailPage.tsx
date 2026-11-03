@@ -158,6 +158,11 @@ export const VehicleDetailPage: React.FC = () => {
   });
   const [apptNotes, setApptNotes] = useState("");
   const [apptStatus, setApptStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [bookedPass, setBookedPass] = useState<{
+    reference_code: string;
+    ics_filename: string;
+    ics_content: string;
+  } | null>(null);
   const [bookingAppt, setBookingAppt] = useState(false);
 
   // Reporte discreto de incidencia sobre el anuncio
@@ -452,9 +457,14 @@ export const VehicleDetailPage: React.FC = () => {
     if (!vehicle) return;
     setBookingAppt(true);
     setApptStatus(null);
+    setBookedPass(null);
     try {
       const isoDate = scheduledFor.length === 16 ? `${scheduledFor}:00` : scheduledFor;
-      await apiRequest(`/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/appointments/`, {
+      const res = await apiRequest<{
+        reference_code?: string;
+        ics_filename?: string;
+        ics_content?: string;
+      }>(`/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/appointments/`, {
         method: "POST",
         body: {
           appointment_kind: appointmentKind,
@@ -466,9 +476,16 @@ export const VehicleDetailPage: React.FC = () => {
         },
       });
       setApptNotes("");
+      if (res && res.reference_code && res.ics_content) {
+        setBookedPass({
+          reference_code: res.reference_code,
+          ics_filename: res.ics_filename || `cita-${vehicle.slug}.ics`,
+          ics_content: res.ics_content,
+        });
+      }
       setApptStatus({
         ok: true,
-        text: "Solicitud de cita registrada. Puedes consultar su estado o cancelarla desde Mi cuenta.",
+        text: "Solicitud de cita registrada. Puedes añadirla ahora a tu calendario o consultarla desde Mi cuenta.",
       });
     } catch (err) {
       setApptStatus({
@@ -2002,6 +2019,52 @@ export const VehicleDetailPage: React.FC = () => {
                     }}
                   >
                     {apptStatus.text}
+                  </div>
+                )}
+
+                {bookedPass && (
+                  <div
+                    data-testid="vm-booked-appointment-pass"
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-emerald)",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={{ fontSize: "0.82rem", color: "var(--vm-text-primary)" }}>
+                      Referencia de reserva:{" "}
+                      <strong className="vm-mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {bookedPass.reference_code}
+                      </strong>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="vm-download-booked-ics-btn"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={() => {
+                        const blob = new Blob([bookedPass.ics_content], {
+                          type: "text/calendar;charset=utf-8",
+                        });
+                        const href = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = href;
+                        a.download = bookedPass.ics_filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(href);
+                      }}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>Añadir cita al calendario (.ics)</span>
+                    </button>
                   </div>
                 )}
 

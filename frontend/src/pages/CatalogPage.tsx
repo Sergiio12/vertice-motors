@@ -685,6 +685,9 @@ export const CatalogPage: React.FC = () => {
                 {availableBrands.map((b) => (
                   <option key={b.slug} value={b.slug}>
                     {b.name}
+                    {typeof b.published_listings_count === "number" && b.published_listings_count > 0
+                      ? ` (${b.published_listings_count})`
+                      : ""}
                   </option>
                 ))}
               </select>
