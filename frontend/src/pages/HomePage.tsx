@@ -49,6 +49,17 @@ interface HomeCuratedPayload {
     curatorial_headline_es?: string;
     curatorial_note_es?: string;
   } | null;
+  price_drop_highlights?: {
+    slug: string;
+    title: string;
+    brand_name: string;
+    city?: string;
+    previous_price_eur: number;
+    new_price_eur: number;
+    drop_eur: number;
+    drop_pct: number;
+    monthly_from_eur?: number;
+  }[];
 }
 
 type CuratedTabKey =
@@ -1265,6 +1276,152 @@ export const HomePage: React.FC = () => {
               </TiltShowcaseCard>
             </div>
           )}
+
+          {Array.isArray(curated?.price_drop_highlights) &&
+            curated.price_drop_highlights.length > 0 && (
+              <div
+                data-testid="home-price-drop-spotlight"
+                style={{
+                  marginBottom: "22px",
+                  display: "grid",
+                  gap: "12px",
+                  minWidth: 0,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                  }}
+                >
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                    <span className="vm-live-dot" aria-hidden="true" />
+                    <span
+                      style={{
+                        fontSize: "0.88rem",
+                        fontWeight: 700,
+                        color: "var(--vm-text-primary)",
+                      }}
+                    >
+                      Rebajas verificadas en escaparate
+                    </span>
+                  </div>
+                  <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                    Variaciones auditadas 100 % en servidor
+                  </span>
+                </div>
+
+                <div
+                  className="vm-stagger-grid"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+                    gap: "12px",
+                    minWidth: 0,
+                  }}
+                >
+                  {curated.price_drop_highlights.map((drop) => (
+                    <SpotlightSurface
+                      key={drop.slug}
+                      className="vm-card"
+                      style={{
+                        padding: "14px 16px",
+                        borderColor: "var(--vm-border-emerald)",
+                        display: "grid",
+                        gap: "8px",
+                        minWidth: 0,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                        }}
+                      >
+                        <span
+                          className="vm-badge vm-badge-accent vm-mono"
+                          style={{ fontSize: "0.75rem", fontWeight: 700 }}
+                        >
+                          -{formatPrice(drop.drop_eur)} · -
+                          {String(drop.drop_pct).replace(".", ",")} %
+                        </span>
+                        {drop.city && (
+                          <span style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)" }}>
+                            {drop.city}
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          fontSize: "0.96rem",
+                          color: "var(--vm-text-primary)",
+                        }}
+                      >
+                        {drop.title}
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "baseline",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                        }}
+                      >
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "8px" }}>
+                          <span
+                            className="vm-mono"
+                            style={{
+                              fontSize: "1.02rem",
+                              fontWeight: 700,
+                              color: "var(--vm-brand-accent)",
+                            }}
+                          >
+                            {formatPrice(drop.new_price_eur)}
+                          </span>
+                          <span
+                            className="vm-mono"
+                            style={{
+                              fontSize: "0.78rem",
+                              color: "var(--vm-text-secondary)",
+                              textDecoration: "line-through",
+                            }}
+                          >
+                            {formatPrice(drop.previous_price_eur)}
+                          </span>
+                        </div>
+
+                        {typeof drop.monthly_from_eur === "number" && drop.monthly_from_eur > 0 && (
+                          <span className="vm-mono" style={{ fontSize: "0.76rem", color: "var(--vm-text-primary)" }}>
+                            desde {formatPrice(drop.monthly_from_eur)}/mes
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ paddingTop: "4px" }}>
+                        <Link
+                          to={`/vehiculo/${drop.slug}`}
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                          style={{ width: "100%", justifyContent: "space-between" }}
+                        >
+                          <span>Ver ficha con rebaja</span>{" "}
+                          <ArrowRight size={14} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    </SpotlightSurface>
+                  ))}
+                </div>
+              </div>
+            )}
 
           {curatedCollections.length > 1 && (
             <div

@@ -963,8 +963,50 @@ class SellerInquiryListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = SellerContactRequest.objects.filter(listing__owner=request.user).select_related("listing")
-        return Response({"results": SellerContactRequestReadSerializer(qs, many=True).data})
+        items = list(
+            SellerContactRequest.objects.filter(listing__owner=request.user)
+            .select_related("listing")
+            .order_by("-created_at")[:150]
+        )
+        total_count = len(items)
+        answered_count = sum(
+            1 for item in items if item.replied_at is not None or item.status == "answered"
+        )
+        pending_count = sum(
+            1
+            for item in items
+            if item.replied_at is None and item.status in ("new", "read")
+        )
+        response_rate_pct = int(round((answered_count * 100) / total_count)) if total_count > 0 else 100
+        response_deltas = [
+            max(1, int(round((item.replied_at - item.created_at).total_seconds() / 60.0)))
+            for item in items
+            if item.replied_at is not None and item.created_at is not None and item.replied_at >= item.created_at
+        ]
+        avg_response_minutes = (
+            int(round(sum(response_deltas) / len(response_deltas))) if response_deltas else None
+        )
+        if total_count == 0:
+            status_label_es = "Sin consultas pendientes"
+        elif pending_count > 0:
+            unit = "consulta pendiente" if pending_count == 1 else "consultas pendientes"
+            status_label_es = f"{pending_count} {unit} · {response_rate_pct} % respondidas"
+        else:
+            status_label_es = f"Bandeja al día · {response_rate_pct} % respondidas"
+
+        return Response(
+            {
+                "summary": {
+                    "total_count": total_count,
+                    "pending_count": pending_count,
+                    "answered_count": answered_count,
+                    "response_rate_pct": response_rate_pct,
+                    "avg_response_minutes": avg_response_minutes,
+                    "status_label_es": status_label_es,
+                },
+                "results": SellerContactRequestReadSerializer(items, many=True).data,
+            }
+        )
 
 
 class SellerInquiryDetailView(APIView):
@@ -2182,8 +2224,16 @@ class MyAppointmentListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = ViewingAppointment.objects.filter(requester_user=request.user).select_related("listing")
-        return Response({"results": ViewingAppointmentReadSerializer(qs, many=True).data})
+        items = list(
+            ViewingAppointment.objects.filter(requester_user=request.user).select_related("listing")[:150]
+        )
+        summary = {
+            "total_count": len(items),
+            "pending_count": sum(1 for a in items if a.status == "pending"),
+            "confirmed_count": sum(1 for a in items if a.status == "confirmed"),
+            "cancelled_count": sum(1 for a in items if a.status == "cancelled"),
+        }
+        return Response({"summary": summary, "results": ViewingAppointmentReadSerializer(items, many=True).data})
 
 
 class MyAppointmentCancelView(APIView):
@@ -2230,20 +2280,36 @@ class MyInquiryListView(APIView):
         owner_filter = Q(sender_user=request.user)
         if request.user.email_verified and request.user.email:
             owner_filter |= Q(sender_user__isnull=True, sender_email__iexact=request.user.email)
-        qs = (
+        items = list(
             SellerContactRequest.objects.filter(owner_filter)
             .select_related("listing")
             .order_by("-created_at")[:100]
         )
-        return Response({"results": SellerContactRequestReadSerializer(qs, many=True).data})
+        answered_count = sum(
+            1 for item in items if item.replied_at is not None or item.status == "answered"
+        )
+        summary = {
+            "total_count": len(items),
+            "answered_count": answered_count,
+            "awaiting_reply_count": max(0, len(items) - answered_count),
+        }
+        return Response({"summary": summary, "results": SellerContactRequestReadSerializer(items, many=True).data})
 
 
 class SellerAppointmentListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = ViewingAppointment.objects.filter(listing__owner=request.user).select_related("listing")
-        return Response({"results": ViewingAppointmentReadSerializer(qs, many=True).data})
+        items = list(
+            ViewingAppointment.objects.filter(listing__owner=request.user).select_related("listing")[:150]
+        )
+        summary = {
+            "total_count": len(items),
+            "pending_count": sum(1 for a in items if a.status == "pending"),
+            "confirmed_count": sum(1 for a in items if a.status == "confirmed"),
+            "cancelled_count": sum(1 for a in items if a.status == "cancelled"),
+        }
+        return Response({"summary": summary, "results": ViewingAppointmentReadSerializer(items, many=True).data})
 
 
 class SellerAppointmentDetailView(APIView):
@@ -2310,7 +2376,7 @@ class PublicListingReportCreateView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        listing = get_object_or_404(VehicleListing, slug=slug)
+        listing = get_object_or_404(VehicleListing, slug=slug, status="published")
         ser = ListingAbuseReportCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
@@ -3160,6 +3226,43 @@ class PublicCatalogHomeCuratedView(APIView):
                 ),
             }
 
+        price_drop_highlights = []
+        seen_drop_ids: set[int] = set()
+        recent_drops_qs = (
+            ListingPriceHistory.objects.filter(
+                listing__status="published",
+                listing__category__is_active=True,
+                new_price_eur__lt=F("previous_price_eur"),
+            )
+            .select_related("listing", "listing__brand")
+            .order_by("-created_at", "-id")
+        )
+        for entry in recent_drops_qs[:15]:
+            if entry.listing_id in seen_drop_ids:
+                continue
+            seen_drop_ids.add(entry.listing_id)
+            prev_p = max(1, int(entry.previous_price_eur))
+            curr_p = int(entry.listing.price_eur)
+            effective_drop = max(int(prev_p - int(entry.new_price_eur)), int(prev_p - curr_p))
+            if effective_drop <= 0:
+                continue
+            drop_pct = round((effective_drop / prev_p) * 100.0, 1)
+            price_drop_highlights.append(
+                {
+                    "slug": entry.listing.slug,
+                    "title": entry.listing.title,
+                    "brand_name": entry.listing.brand.name,
+                    "city": entry.listing.city or entry.listing.province or "España",
+                    "previous_price_eur": prev_p,
+                    "new_price_eur": curr_p,
+                    "drop_eur": effective_drop,
+                    "drop_pct": drop_pct,
+                    "monthly_from_eur": compute_quick_monthly_from_eur(curr_p),
+                }
+            )
+            if len(price_drop_highlights) >= 3:
+                break
+
         return Response(
             {
                 "summary": {
@@ -3181,6 +3284,7 @@ class PublicCatalogHomeCuratedView(APIView):
                     hybrid_ev_list, many=True, context=ser_ctx
                 ).data,
                 "editorial_selection": editorial_selection,
+                "price_drop_highlights": price_drop_highlights,
             }
         )
 

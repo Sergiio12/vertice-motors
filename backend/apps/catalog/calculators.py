@@ -3391,6 +3391,105 @@ def calculate_target_installment_plan(
     }
 
 
+def compute_price_evolution_summary(
+    *,
+    current_price_eur: int,
+    history_entries: list[Any],
+) -> dict[str, Any]:
+    """Resume 100 % en servidor el historial verificado de variaciones de precio del vehículo."""
+    curr = max(0, int(current_price_eur or 0))
+    if not history_entries:
+        return {
+            "has_history": False,
+            "events_count": 0,
+            "initial_price_eur": curr,
+            "current_price_eur": curr,
+            "net_change_eur": 0,
+            "total_drop_eur": 0,
+            "total_drop_pct": 0.0,
+            "trend": "stable",
+            "headline_es": "Precio estable desde su publicación",
+            "events": [],
+        }
+
+    # history_entries llega ordenado de más reciente a más antiguo (Meta.ordering = ['-created_at', '-id'])
+    ordered = sorted(
+        list(history_entries),
+        key=lambda item: (
+            getattr(item, "created_at", None) or 0,
+            getattr(item, "id", 0) or 0,
+        ),
+        reverse=True,
+    )
+    oldest = ordered[-1]
+    initial_price = max(1, int(getattr(oldest, "previous_price_eur", curr) or curr))
+    net_change = curr - initial_price
+
+    if net_change < 0:
+        total_drop = abs(net_change)
+        total_drop_pct = round((total_drop / initial_price) * 100.0, 1)
+        trend = "dropped"
+        drop_fmt = f"{total_drop:,}".replace(",", ".")
+        pct_fmt = f"{total_drop_pct:.1f}".replace(".", ",")
+        headline_es = f"Rebaja acumulada verificada de {drop_fmt} € (-{pct_fmt} %)"
+    elif net_change > 0:
+        total_drop = 0
+        total_drop_pct = 0.0
+        trend = "increased"
+        inc_fmt = f"{net_change:,}".replace(",", ".")
+        headline_es = f"Actualización acumulada de +{inc_fmt} € sobre el importe inicial"
+    else:
+        total_drop = 0
+        total_drop_pct = 0.0
+        trend = "stable"
+        headline_es = "Importe equivalente al de salida tras revisiones previas"
+
+    events_out: list[dict[str, Any]] = []
+    for item in ordered[:5]:
+        prev_p = max(1, int(getattr(item, "previous_price_eur", curr) or curr))
+        new_p = max(0, int(getattr(item, "new_price_eur", curr) or curr))
+        delta = new_p - prev_p
+        delta_pct = round((delta / prev_p) * 100.0, 1)
+        pct_str = f"{delta_pct:.1f}".replace(".", ",")
+        if delta < 0:
+            direction = "down"
+            d_fmt = f"{abs(delta):,}".replace(",", ".")
+            label_es = f"-{d_fmt} € ({pct_str} %)"
+        elif delta > 0:
+            direction = "up"
+            d_fmt = f"{delta:,}".replace(",", ".")
+            label_es = f"+{d_fmt} € (+{pct_str} %)"
+        else:
+            direction = "flat"
+            label_es = "Sin variación"
+        created_val = getattr(item, "created_at", None)
+        events_out.append(
+            {
+                "previous_price_eur": prev_p,
+                "new_price_eur": new_p,
+                "delta_eur": delta,
+                "delta_pct": delta_pct,
+                "direction": direction,
+                "label_es": label_es,
+                "created_at": created_val.isoformat() if hasattr(created_val, "isoformat") else str(created_val or ""),
+            }
+        )
+
+    return {
+        "has_history": True,
+        "events_count": len(ordered),
+        "initial_price_eur": initial_price,
+        "current_price_eur": curr,
+        "net_change_eur": net_change,
+        "total_drop_eur": total_drop,
+        "total_drop_pct": total_drop_pct,
+        "trend": trend,
+        "headline_es": headline_es,
+        "events": events_out,
+    }
+
+
+
 
 
 

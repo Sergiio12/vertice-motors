@@ -331,6 +331,61 @@ export const HelpManualPage: React.FC = () => {
             })}
           </div>
         </div>
+
+        <div
+          data-testid="help-quick-search-chips"
+          style={{
+            marginTop: "14px",
+            paddingTop: "14px",
+            borderTop: "1px solid var(--vm-border-subtle)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            minWidth: 0,
+          }}
+        >
+          <div
+            role="group"
+            aria-label="Consultas frecuentes en un toque"
+            className="vm-pill-rail"
+            style={{ minWidth: 0 }}
+          >
+            {[
+              { label: "Cambio de nombre", term: "cambio de nombre" },
+              { label: "Reservar prueba", term: "horarios libres" },
+              { label: "Comparar vehículos", term: "comparador" },
+              { label: "Vender mi vehículo", term: "publicar" },
+              { label: "Código MFA", term: "seguridad" },
+            ].map((chip) => {
+              const isSelected = query.trim().toLowerCase() === chip.term.toLowerCase();
+              return (
+                <button
+                  key={chip.term}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedCategory("todos");
+                    setQuery(isSelected ? "" : chip.term);
+                  }}
+                  className={`vm-segment-pill${isSelected ? " is-active" : ""}`}
+                  style={{ fontSize: "0.78rem", padding: "5px 11px", flexShrink: 0 }}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <span
+            aria-live="polite"
+            className="vm-mono"
+            style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
+          >
+            Mostrando {filteredTopics.length} de {MANUAL_TOPICS.length} guías prácticas
+          </span>
+        </div>
       </section>
 
       {filteredTopics.length === 0 ? (

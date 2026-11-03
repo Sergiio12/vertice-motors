@@ -23,7 +23,12 @@ import { usePlatform } from "../context/PlatformContext";
 import { useCompare } from "../context/CompareContext";
 import { VehicleCard } from "../components/VehicleCard";
 import { ReauthModal } from "../components/ReauthModal";
-import type { VehicleListing } from "../types/domain";
+import type {
+  AppointmentsSummary,
+  BuyerInquiriesSummary,
+  SellerInquiriesSummary,
+  VehicleListing,
+} from "../types/domain";
 
 type PortalTab = "requests" | "publish" | "favorites" | "inquiries" | "profile";
 
@@ -181,6 +186,13 @@ export const AccountPortalPage: React.FC = () => {
   const [receivedInquiries, setReceivedInquiries] = useState<InquiryItem[]>([]);
   const [myAppointments, setMyAppointments] = useState<AppointmentItem[]>([]);
   const [receivedAppointments, setReceivedAppointments] = useState<AppointmentItem[]>([]);
+  const [sellerInqSummary, setSellerInqSummary] = useState<SellerInquiriesSummary | null>(null);
+  const [buyerInqSummary, setBuyerInqSummary] = useState<BuyerInquiriesSummary | null>(null);
+  const [sellerApptSummary, setSellerApptSummary] = useState<AppointmentsSummary | null>(null);
+  const [buyerApptSummary, setBuyerApptSummary] = useState<AppointmentsSummary | null>(null);
+  const [inquiriesViewFilter, setInquiriesViewFilter] = useState<
+    "all" | "pending" | "appointments" | "inquiries"
+  >("all");
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [smartReplyLoadingKey, setSmartReplyLoadingKey] = useState<string | null>(null);
   const [loadingTab, setLoadingTab] = useState(false);
@@ -426,24 +438,32 @@ export const AccountPortalPage: React.FC = () => {
     setLoadingTab(true);
     try {
       const [sentInq, myAppt, recvInq, recvAppt] = await Promise.all([
-        apiRequest<{ results?: InquiryItem[] }>("/api/v1/inquiries/mine/", { bypassCache: true }).catch(
-          () => ({ results: [] })
-        ),
-        apiRequest<{ results?: AppointmentItem[] }>("/api/v1/appointments/mine/", {
-          bypassCache: true,
-        }).catch(() => ({ results: [] })),
-        apiRequest<{ results?: InquiryItem[] }>("/api/v1/seller/inquiries/", { bypassCache: true }).catch(
-          () => ({ results: [] })
-        ),
-        apiRequest<{ results?: AppointmentItem[] }>("/api/v1/seller/appointments/", {
-          bypassCache: true,
-        }).catch(() => ({ results: [] })),
+        apiRequest<{ results?: InquiryItem[]; summary?: BuyerInquiriesSummary }>(
+          "/api/v1/inquiries/mine/",
+          { bypassCache: true }
+        ).catch(() => ({ results: [], summary: undefined })),
+        apiRequest<{ results?: AppointmentItem[]; summary?: AppointmentsSummary }>(
+          "/api/v1/appointments/mine/",
+          { bypassCache: true }
+        ).catch(() => ({ results: [], summary: undefined })),
+        apiRequest<{ results?: InquiryItem[]; summary?: SellerInquiriesSummary }>(
+          "/api/v1/seller/inquiries/",
+          { bypassCache: true }
+        ).catch(() => ({ results: [], summary: undefined })),
+        apiRequest<{ results?: AppointmentItem[]; summary?: AppointmentsSummary }>(
+          "/api/v1/seller/appointments/",
+          { bypassCache: true }
+        ).catch(() => ({ results: [], summary: undefined })),
         loadNotifications(),
       ]);
       setSentInquiries(Array.isArray(sentInq?.results) ? sentInq.results : []);
+      setBuyerInqSummary(sentInq?.summary ?? null);
       setMyAppointments(Array.isArray(myAppt?.results) ? myAppt.results : []);
+      setBuyerApptSummary(myAppt?.summary ?? null);
       setReceivedInquiries(Array.isArray(recvInq?.results) ? recvInq.results : []);
+      setSellerInqSummary(recvInq?.summary ?? null);
       setReceivedAppointments(Array.isArray(recvAppt?.results) ? recvAppt.results : []);
+      setSellerApptSummary(recvAppt?.summary ?? null);
     } finally {
       setLoadingTab(false);
     }
@@ -2887,8 +2907,200 @@ export const AccountPortalPage: React.FC = () => {
       )}
 
       {/* Pestaña 4: Bandeja de consultas, citas y avisos */}
-      {activeTab === "inquiries" && (
+      {activeTab === "inquiries" && (() => {
+        const showApptSections =
+          inquiriesViewFilter === "all" ||
+          inquiriesViewFilter === "pending" ||
+          inquiriesViewFilter === "appointments";
+        const showInquirySections =
+          inquiriesViewFilter === "all" ||
+          inquiriesViewFilter === "pending" ||
+          inquiriesViewFilter === "inquiries";
+
+        const filteredReceivedAppointments = showApptSections
+          ? inquiriesViewFilter === "pending"
+            ? receivedAppointments.filter((a) => a.status === "pending")
+            : receivedAppointments
+          : [];
+        const filteredReceivedInquiries = showInquirySections
+          ? inquiriesViewFilter === "pending"
+            ? receivedInquiries.filter((i) => !i.reply_message)
+            : receivedInquiries
+          : [];
+        const filteredMyAppointments = showApptSections
+          ? inquiriesViewFilter === "pending"
+            ? myAppointments.filter((a) => a.status === "pending")
+            : myAppointments
+          : [];
+        const filteredSentInquiries = showInquirySections
+          ? inquiriesViewFilter === "pending"
+            ? sentInquiries.filter((i) => !i.reply_message)
+            : sentInquiries
+          : [];
+
+        const hasExecutiveSummary = Boolean(
+          sellerInqSummary ||
+            buyerInqSummary ||
+            sellerApptSummary ||
+            buyerApptSummary ||
+            receivedInquiries.length > 0 ||
+            sentInquiries.length > 0 ||
+            myAppointments.length > 0 ||
+            receivedAppointments.length > 0
+        );
+
+        return (
         <div style={{ display: "grid", gap: "20px" }}>
+          {hasExecutiveSummary && (
+            <section
+              data-testid="vm-inquiries-executive-strip"
+              className="vm-card vm-surface-enter"
+              style={{
+                padding: "18px 20px",
+                borderColor: "var(--vm-border-emerald)",
+                display: "grid",
+                gap: "14px",
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <MessageSquare
+                    size={17}
+                    aria-hidden="true"
+                    style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }}
+                  />
+                  <h2 style={{ margin: 0, fontSize: "1.08rem" }}>
+                    Resumen de gestiones y agenda
+                  </h2>
+                </div>
+                {sellerInqSummary?.status_label_es && (
+                  <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.75rem" }}>
+                    {sellerInqSummary.status_label_es}
+                  </span>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 155px), 1fr))",
+                  gap: "10px",
+                  minWidth: 0,
+                }}
+              >
+                {sellerInqSummary && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-primary)" }}>
+                      Tasa de respuesta
+                    </span>
+                    <strong className="vm-mono" style={{ fontSize: "1rem", color: "var(--vm-brand-accent)" }}>
+                      {sellerInqSummary.response_rate_pct} %
+                    </strong>
+                    {typeof sellerInqSummary.avg_response_minutes === "number" && (
+                      <span
+                        className="vm-mono"
+                        style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-primary)" }}
+                      >
+                        Media: {sellerInqSummary.avg_response_minutes} min
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "var(--vm-bg-elevated)",
+                    border: "1px solid var(--vm-border-subtle)",
+                  }}
+                >
+                  <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-primary)" }}>
+                    Citas activas
+                  </span>
+                  <strong className="vm-mono" style={{ fontSize: "1rem", color: "var(--vm-text-primary)" }}>
+                    {(buyerApptSummary?.confirmed_count ?? 0) + (sellerApptSummary?.confirmed_count ?? 0)} confirmadas
+                  </strong>
+                  <span
+                    className="vm-mono"
+                    style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-primary)" }}
+                  >
+                    {(buyerApptSummary?.pending_count ?? 0) + (sellerApptSummary?.pending_count ?? 0)} pendientes
+                  </span>
+                </div>
+
+                {buyerInqSummary && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--vm-radius-sm)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                    }}
+                  >
+                    <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-primary)" }}>
+                      Seguimiento comprador
+                    </span>
+                    <strong className="vm-mono" style={{ fontSize: "1rem", color: "var(--vm-text-primary)" }}>
+                      {buyerInqSummary.answered_count} respondidas
+                    </strong>
+                    <span
+                      className="vm-mono"
+                      style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-primary)" }}
+                    >
+                      {buyerInqSummary.awaiting_reply_count} en espera
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Filtrar bandeja de consultas y citas"
+                className="vm-pill-rail"
+                style={{ minWidth: 0 }}
+              >
+                {(
+                  [
+                    { id: "all", label: "Todas las gestiones" },
+                    { id: "pending", label: "Pendientes de acción" },
+                    { id: "appointments", label: "Solo citas" },
+                    { id: "inquiries", label: "Solo consultas" },
+                  ] as const
+                ).map((pill) => {
+                  const active = inquiriesViewFilter === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setInquiriesViewFilter(pill.id)}
+                      className={`vm-segment-pill${active ? " is-active" : ""}`}
+                      style={{ fontSize: "0.78rem", padding: "5px 12px", flexShrink: 0 }}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           {isFeatureEnabled("notifications_center") && notifications.length > 0 && (
             <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
               <div
@@ -2969,11 +3181,11 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             </section>
           )}
-          {(receivedInquiries.length > 0 || receivedAppointments.length > 0) && (
+          {(filteredReceivedInquiries.length > 0 || filteredReceivedAppointments.length > 0) && (
             <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
               <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas y citas recibidas en mis anuncios</h2>
 
-              {receivedAppointments.map((appt) => (
+              {filteredReceivedAppointments.map((appt) => (
                 <div
                   key={appt.public_id}
                   style={{
@@ -3029,7 +3241,7 @@ export const AccountPortalPage: React.FC = () => {
                 </div>
               ))}
 
-              {receivedInquiries.map((inq) => (
+              {filteredReceivedInquiries.map((inq) => (
                 <div
                   key={inq.id}
                   style={{
@@ -3111,17 +3323,18 @@ export const AccountPortalPage: React.FC = () => {
             </section>
           )}
 
+          {showApptSections && (
           <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
             <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Mis citas programadas</h2>
             {loadingTab ? (
               <div className="vm-skeleton" style={{ height: "110px" }} />
-            ) : myAppointments.length === 0 ? (
+            ) : filteredMyAppointments.length === 0 ? (
               <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
                 No tienes citas programadas actualmente. Puedes reservar una desde la ficha de cualquier vehículo publicado.
               </p>
             ) : (
               <div style={{ display: "grid", gap: "10px" }}>
-                {myAppointments.map((appt) => {
+                {filteredMyAppointments.map((appt) => {
                   const st = APPOINTMENT_STATUS_LABELS[appt.status] ?? {
                     label: appt.status,
                     color: "var(--vm-text-secondary)",
@@ -3189,18 +3402,20 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             )}
           </section>
+          )}
 
+          {showInquirySections && (
           <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
             <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas enviadas</h2>
             {loadingTab ? (
               <div className="vm-skeleton" style={{ height: "110px" }} />
-            ) : sentInquiries.length === 0 ? (
+            ) : filteredSentInquiries.length === 0 ? (
               <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.9rem" }}>
                 Aún no has enviado consultas sobre vehículos del catálogo.
               </p>
             ) : (
               <div style={{ display: "grid", gap: "10px" }}>
-                {sentInquiries.map((inq) => (
+                {filteredSentInquiries.map((inq) => (
                   <div
                     key={inq.id}
                     style={{
@@ -3252,8 +3467,10 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             )}
           </section>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Pestaña 5: Perfil, sesiones y portabilidad RGPD */}
       {activeTab === "profile" && (

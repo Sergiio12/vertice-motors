@@ -256,6 +256,63 @@ export interface SellerDashboardSummaryResponse {
   action_tips_es: string[];
 }
 
+export interface PriceEvolutionEvent {
+  previous_price_eur: number;
+  new_price_eur: number;
+  delta_eur: number;
+  delta_pct: number;
+  direction: "down" | "up" | "flat";
+  label_es: string;
+  created_at: string;
+}
+
+export interface PriceEvolutionSummary {
+  has_history: boolean;
+  events_count: number;
+  initial_price_eur: number;
+  current_price_eur: number;
+  net_change_eur: number;
+  total_drop_eur: number;
+  total_drop_pct: number;
+  trend: "dropped" | "stable" | "increased";
+  headline_es: string;
+  events: PriceEvolutionEvent[];
+}
+
+export interface PriceDropHighlightItem {
+  slug: string;
+  title: string;
+  brand_name: string;
+  city?: string;
+  previous_price_eur: number;
+  new_price_eur: number;
+  drop_eur: number;
+  drop_pct: number;
+  monthly_from_eur?: number;
+}
+
+export interface SellerInquiriesSummary {
+  total_count: number;
+  pending_count: number;
+  answered_count: number;
+  response_rate_pct: number;
+  avg_response_minutes: number | null;
+  status_label_es: string;
+}
+
+export interface BuyerInquiriesSummary {
+  total_count: number;
+  answered_count: number;
+  awaiting_reply_count: number;
+}
+
+export interface AppointmentsSummary {
+  total_count: number;
+  pending_count: number;
+  confirmed_count: number;
+  cancelled_count: number;
+}
+
 export interface VehicleListing {
   public_id: string;
   slug: string;
@@ -318,6 +375,7 @@ export interface VehicleListing {
   quick_review_templates_es?: string[];
   images?: ListingImage[];
   price_history?: ListingPriceHistoryItem[];
+  price_evolution_summary?: PriceEvolutionSummary;
   is_featured: boolean;
   status: string;
   status_label?: string;

@@ -371,6 +371,7 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
 class VehicleListingDetailSerializer(VehicleListingListSerializer):
     images = ListingImageSerializer(many=True, read_only=True)
     price_history = ListingPriceHistorySerializer(many=True, read_only=True)
+    price_evolution_summary = serializers.SerializerMethodField()
     seller = PublicSellerSummarySerializer(source="owner", read_only=True)
     is_owner = serializers.SerializerMethodField()
     moderation_notes = serializers.SerializerMethodField()
@@ -381,12 +382,21 @@ class VehicleListingDetailSerializer(VehicleListingListSerializer):
             "description",
             "images",
             "price_history",
+            "price_evolution_summary",
             "seller",
             "is_owner",
             "moderation_notes",
             "created_at",
             "updated_at",
         ]
+
+    def get_price_evolution_summary(self, obj: VehicleListing) -> dict[str, Any]:
+        from apps.catalog.calculators import compute_price_evolution_summary
+
+        return compute_price_evolution_summary(
+            current_price_eur=obj.price_eur,
+            history_entries=list(obj.price_history.all()),
+        )
 
     def get_is_owner(self, obj: VehicleListing) -> bool:
         req = self.context.get("request")

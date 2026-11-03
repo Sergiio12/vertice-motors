@@ -940,6 +940,121 @@ export const VehicleDetailPage: React.FC = () => {
             </div>
           )}
 
+          {vehicle.price_evolution_summary?.has_history && (
+            <section
+              data-testid="vm-price-evolution-card"
+              className="vm-card vm-surface-enter"
+              style={{
+                padding: "18px 20px",
+                borderColor:
+                  vehicle.price_evolution_summary.trend === "dropped"
+                    ? "var(--vm-border-emerald)"
+                    : "var(--vm-border-subtle)",
+                display: "grid",
+                gap: "12px",
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <TrendingDown
+                    size={16}
+                    aria-hidden="true"
+                    style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }}
+                  />
+                  <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Evolución verificada de precio</h2>
+                </div>
+                <span className="vm-badge vm-badge-accent vm-mono" style={{ fontSize: "0.75rem" }}>
+                  {vehicle.price_evolution_summary.events_count}{" "}
+                  {vehicle.price_evolution_summary.events_count === 1 ? "ajuste" : "ajustes"}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  fontSize: "0.92rem",
+                  fontWeight: 700,
+                  color:
+                    vehicle.price_evolution_summary.trend === "dropped"
+                      ? "var(--vm-brand-accent)"
+                      : "var(--vm-text-primary)",
+                }}
+              >
+                {vehicle.price_evolution_summary.headline_es}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                  fontSize: "0.82rem",
+                  color: "var(--vm-text-secondary)",
+                }}
+              >
+                <span>
+                  Salida inicial:{" "}
+                  <strong className="vm-mono" style={{ color: "var(--vm-text-primary)" }}>
+                    {formatPrice(vehicle.price_evolution_summary.initial_price_eur)}
+                  </strong>
+                </span>
+                <span>
+                  Precio actual:{" "}
+                  <strong className="vm-mono" style={{ color: "var(--vm-brand-accent)" }}>
+                    {formatPrice(vehicle.price_evolution_summary.current_price_eur)}
+                  </strong>
+                </span>
+              </div>
+
+              {Array.isArray(vehicle.price_evolution_summary.events) &&
+                vehicle.price_evolution_summary.events.length > 0 && (
+                  <div style={{ display: "grid", gap: "6px" }}>
+                    {vehicle.price_evolution_summary.events.map((ev, idx) => (
+                      <div
+                        key={`${ev.created_at}-${idx}`}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          fontSize: "0.8rem",
+                        }}
+                      >
+                        <span className="vm-mono" style={{ color: "var(--vm-text-primary)" }}>
+                          {formatPrice(ev.previous_price_eur)} → {formatPrice(ev.new_price_eur)}
+                        </span>
+                        <span
+                          className="vm-mono"
+                          style={{
+                            fontWeight: 700,
+                            color:
+                              ev.direction === "down"
+                                ? "var(--vm-brand-accent)"
+                                : "var(--vm-text-primary)",
+                          }}
+                        >
+                          {ev.label_es}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+            </section>
+          )}
+
           {/* Descripción y equipamiento */}
           <section className="vm-card" style={{ padding: "22px", display: "grid", gap: "14px" }}>
             <h2 style={{ margin: 0, fontSize: "1.2rem" }}>Descripción y especificaciones</h2>
