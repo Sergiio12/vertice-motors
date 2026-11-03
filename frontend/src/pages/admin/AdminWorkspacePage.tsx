@@ -14,7 +14,14 @@ import {
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
-import type { FaqItem, PublicPageData, UserProfile, VehicleListing } from "../../types/domain";
+import type {
+  AdminReportsSummary,
+  AdminUsersGovernanceSummary,
+  FaqItem,
+  PublicPageData,
+  UserProfile,
+  VehicleListing,
+} from "../../types/domain";
 import { AdminConfigCenterTab } from "./AdminConfigCenterTab";
 import { AdminInternalNoticeTab } from "./AdminInternalNoticeTab";
 import { AdminAnalyticsTab } from "./AdminAnalyticsTab";
@@ -41,6 +48,9 @@ interface AbuseReportItem {
   reporter_identifier: string;
   reason: string;
   reason_label?: string;
+  severity_tier?: "high" | "standard";
+  severity_label_es?: string;
+  open_reports_on_listing?: number;
   details: string;
   status: string;
   status_label?: string;
@@ -260,11 +270,15 @@ export const AdminWorkspacePage: React.FC = () => {
 
   // Avisos de usuarios
   const [abuseReports, setAbuseReports] = useState<AbuseReportItem[]>([]);
+  const [abuseReportsSummary, setAbuseReportsSummary] = useState<AdminReportsSummary | null>(null);
   const [reportFilter, setReportFilter] = useState<string>("");
+  const [reportSearch, setReportSearch] = useState<string>("");
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
 
   // Cuentas de usuarios y roles
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [usersGovernanceSummary, setUsersGovernanceSummary] =
+    useState<AdminUsersGovernanceSummary | null>(null);
   const [userSearch, setUserSearch] = useState<string>("");
   const [userRoleFilter, setUserRoleFilter] = useState<string>("");
   const [sanctionNotes, setSanctionNotes] = useState<Record<string, string>>({});
@@ -333,17 +347,23 @@ export const AdminWorkspacePage: React.FC = () => {
 
   const loadAbuseReports = useCallback(async () => {
     if (!canModerate || mfaLocked) return;
-    const res = await apiRequest<{ results: AbuseReportItem[] }>("/api/v1/admin/moderation/reports/");
+    const res = await apiRequest<{ results: AbuseReportItem[]; summary?: AdminReportsSummary }>(
+      "/api/v1/admin/moderation/reports/"
+    );
     setAbuseReports(res?.results ?? []);
+    setAbuseReportsSummary(res?.summary ?? null);
   }, [canModerate, mfaLocked]);
 
   const loadUsersAndRoles = useCallback(async () => {
     if (!canUsers || mfaLocked) return;
     const [uRes, rRes] = await Promise.all([
-      apiRequest<{ results: UserProfile[] }>("/api/v1/admin/users/"),
+      apiRequest<{ results: UserProfile[]; summary?: AdminUsersGovernanceSummary }>(
+        "/api/v1/admin/users/"
+      ),
       apiRequest<{ roles: RoleItem[] }>("/api/v1/admin/roles/"),
     ]);
     setUsersList(uRes?.results ?? []);
+    setUsersGovernanceSummary(uRes?.summary ?? null);
     setRolesList(rRes?.roles ?? []);
   }, [canUsers, mfaLocked]);
 
@@ -440,10 +460,21 @@ export const AdminWorkspacePage: React.FC = () => {
   }, [modListings, modCategoryFilter, modReadinessFilter, modSearch]);
 
   const filteredAbuseReports = useMemo(() => {
-    if (!reportFilter) return abuseReports;
-    if (reportFilter === "open") return abuseReports.filter((r) => r.status === "open");
-    return abuseReports.filter((r) => r.status !== "open");
-  }, [abuseReports, reportFilter]);
+    const q = reportSearch.trim().toLowerCase();
+    return abuseReports.filter((r) => {
+      if (reportFilter === "open" && r.status !== "open") return false;
+      if (reportFilter === "resolved" && r.status === "open") return false;
+      if (reportFilter === "high" && r.severity_tier !== "high") return false;
+      if (!q) return true;
+      const reasonText = (r.reason_label ?? REPORT_REASON_ES[r.reason] ?? r.reason).toLowerCase();
+      return (
+        r.listing_title.toLowerCase().includes(q) ||
+        r.details.toLowerCase().includes(q) ||
+        r.reporter_identifier.toLowerCase().includes(q) ||
+        reasonText.includes(q)
+      );
+    });
+  }, [abuseReports, reportFilter, reportSearch]);
 
   const filteredUsers = useMemo(() => {
     return usersList.filter((u) => {
@@ -1480,15 +1511,22 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "reports" && canModerate && (
-            <section style={{ display: "grid", gap: "var(--vm-space-4)" }}>
-              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
-                <h2 style={{ margin: 0 }}>
+            <section style={{ display: "grid", gap: "var(--vm-space-4)", minWidth: 0, maxWidth: "100%" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                <h2 style={{ margin: 0, minWidth: 0 }}>
                   Avisos e incidencias comunicados por usuarios ({filteredAbuseReports.length})
                 </h2>
-                <div className="vm-pill-rail" style={{ minWidth: 0 }}>
+                <div
+                  className="vm-pill-rail"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Filtros de avisos e incidencias"
+                  style={{ minWidth: 0, maxWidth: "100%" }}
+                >
                   {[
                     ["", "Todos"],
                     ["open", "Pendientes"],
+                    ["high", "Prioridad alta"],
                     ["resolved", "Resueltos"],
                   ].map(([val, label]) => (
                     <button
@@ -1504,6 +1542,7 @@ export const AdminWorkspacePage: React.FC = () => {
                   {filteredAbuseReports.length > 0 && (
                     <button
                       type="button"
+                      style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                       className="vm-btn vm-btn-secondary vm-btn-sm"
                       onClick={() =>
                         downloadCsvFile(
@@ -1526,11 +1565,101 @@ export const AdminWorkspacePage: React.FC = () => {
                 </div>
               </div>
 
+              {abuseReportsSummary && (
+                <div
+                  data-testid="vm-admin-reports-triage-strip"
+                  className="vm-panel"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                    gap: "12px",
+                    padding: "14px 16px",
+                    borderColor: "var(--vm-border-emerald)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Avisos abiertos
+                    </div>
+                    <strong className="vm-mono" style={{ fontSize: "1.2rem" }}>
+                      {abuseReportsSummary.open_count}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Prioridad alta
+                    </div>
+                    <strong
+                      className="vm-mono"
+                      style={{
+                        fontSize: "1.2rem",
+                        color:
+                          abuseReportsSummary.high_priority_open_count > 0
+                            ? "var(--vm-status-danger)"
+                            : "var(--vm-text-primary)",
+                      }}
+                    >
+                      {abuseReportsSummary.high_priority_open_count}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Anuncios en cuarentena
+                    </div>
+                    <strong className="vm-mono" style={{ fontSize: "1.2rem", color: "var(--vm-brand-accent)" }}>
+                      {abuseReportsSummary.quarantined_listings_count}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                      Umbral auto-cuarentena
+                    </div>
+                    <strong className="vm-mono" style={{ fontSize: "1.2rem" }}>
+                      {abuseReportsSummary.auto_quarantine_threshold} avisos
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+                <div style={{ position: "relative", flex: "1 1 260px", minWidth: 0 }}>
+                  <Search
+                    size={15}
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      left: "12px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--vm-text-secondary)",
+                    }}
+                  />
+                  <input
+                    type="search"
+                    aria-label="Filtrar avisos e incidencias"
+                    className="vm-input"
+                    style={{ paddingLeft: "36px" }}
+                    placeholder="Buscar por título del vehículo, motivo, detalle o correo..."
+                    value={reportSearch}
+                    onChange={(e) => setReportSearch(e.target.value)}
+                  />
+                </div>
+                {reportSearch && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost vm-btn-sm"
+                    onClick={() => setReportSearch("")}
+                  >
+                    Limpiar búsqueda
+                  </button>
+                )}
+              </div>
+
               {filteredAbuseReports.length === 0 ? (
                 <div className="vm-panel">No existen avisos ni incidencias en esta vista.</div>
               ) : (
                 filteredAbuseReports.map((rep) => (
-                  <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px" }}>
+                  <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px", minWidth: 0 }}>
                     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
                       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
                         <strong>{rep.listing_title}</strong> ·{" "}
@@ -1546,6 +1675,20 @@ export const AdminWorkspacePage: React.FC = () => {
                         )}
                       </div>
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        {rep.severity_label_es && (
+                          <span
+                            className={`vm-badge ${
+                              rep.severity_tier === "high" ? "vm-badge-sold" : ""
+                            }`}
+                          >
+                            {rep.severity_label_es}
+                          </span>
+                        )}
+                        {typeof rep.open_reports_on_listing === "number" && rep.open_reports_on_listing > 1 && (
+                          <span className="vm-badge vm-mono">
+                            {rep.open_reports_on_listing} avisos abiertos
+                          </span>
+                        )}
                         <span className="vm-badge">
                           {rep.listing_status_label ?? LISTING_STATUS_ES[rep.listing_status] ?? "En revisión"}
                         </span>
@@ -3079,8 +3222,8 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "users" && canUsers && (
-            <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
-              <section className="vm-panel" style={{ display: "grid", gap: "16px" }}>
+            <div style={{ display: "grid", gap: "var(--vm-space-6)", minWidth: 0, maxWidth: "100%" }}>
+              <section className="vm-panel" style={{ display: "grid", gap: "16px", minWidth: 0, maxWidth: "100%" }}>
                 <div
                   style={{
                     display: "flex",
@@ -3088,16 +3231,17 @@ export const AdminWorkspacePage: React.FC = () => {
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: "12px",
+                    minWidth: 0,
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <h2 style={{ margin: 0 }}>Directorio de cuentas de usuarios ({filteredUsers.length})</h2>
                     <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
                       Gestione permisos, estado operativo y sesiones conectadas en tiempo real.
                     </p>
                   </div>
 
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
                     <input
                       type="search"
                       aria-label="Buscar cuenta de usuario"
@@ -3105,7 +3249,7 @@ export const AdminWorkspacePage: React.FC = () => {
                       placeholder="Filtrar por nombre o correo..."
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
-                      style={{ minWidth: "230px", minHeight: "38px" }}
+                      style={{ minWidth: "min(100%, 230px)", minHeight: "38px" }}
                     />
                     {filteredUsers.length > 0 && (
                       <button
@@ -3131,7 +3275,61 @@ export const AdminWorkspacePage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="vm-pill-rail" style={{ minWidth: 0 }}>
+                {usersGovernanceSummary && (
+                  <div
+                    data-testid="vm-admin-users-governance-strip"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                      gap: "12px",
+                      padding: "12px 14px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-emerald)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                        Cuentas registradas
+                      </div>
+                      <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
+                        {usersGovernanceSummary.total_accounts}
+                      </strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                        Adopción MFA
+                      </div>
+                      <strong className="vm-mono" style={{ fontSize: "1.15rem", color: "var(--vm-brand-accent)" }}>
+                        {usersGovernanceSummary.mfa_adoption_pct} %
+                      </strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                        Sesiones activas
+                      </div>
+                      <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
+                        {usersGovernanceSummary.active_sessions_count}
+                      </strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                        Suspendidas
+                      </div>
+                      <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
+                        {usersGovernanceSummary.suspended_count}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  className="vm-pill-rail"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Filtros del directorio de cuentas"
+                  style={{ minWidth: 0, maxWidth: "100%" }}
+                >
                   {[
                     ["", "Todas las cuentas"],
                     ["admin", "Administradores"],
@@ -3189,6 +3387,12 @@ export const AdminWorkspacePage: React.FC = () => {
                             <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
                               Rol: <strong>{u.role_slug === "admin" ? "Administrador" : "Usuario"}</strong> · Doble
                               verificación: <strong>{u.mfa_enabled ? "Activa" : "No configurada"}</strong>
+                              {typeof u.published_listings_count === "number"
+                                ? ` · ${u.published_listings_count} publicados`
+                                : ""}
+                              {typeof u.active_sessions_count === "number"
+                                ? ` · ${u.active_sessions_count} sesiones activas`
+                                : ""}
                               {u.sanction_reason ? ` · Motivo sanción: ${u.sanction_reason}` : ""}
                             </div>
                           </div>

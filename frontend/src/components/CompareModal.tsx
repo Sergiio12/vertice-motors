@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import { Check, Copy, Download, Plus, Scale, Search, Trash2, X } from "lucide-react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Check, Copy, Download, Link2, Plus, Scale, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useCompare } from "../context/CompareContext";
 import { usePlatform } from "../context/PlatformContext";
@@ -42,6 +42,7 @@ interface CompareHighlights {
 
 interface CompareApiPayload {
   vehicles: ComparedVehicleItem[];
+  share_relative_url?: string;
   highlights?: CompareHighlights;
   decision_summary_es?: string[];
 }
@@ -192,14 +193,33 @@ export const CompareComparisonSurface: React.FC<{
 }> = ({ embeddedInPage = false, onCloseModal }) => {
   const { compared, addToCompare, removeFromCompare, clearCompare } = useCompare();
   const { config, formatPrice, formatMileage, uiLabel } = usePlatform();
+  const [searchParams] = useSearchParams();
 
   const regions = Object.keys(config.sections.regional.transfer_tax_rates_by_region ?? { Madrid: 4.0 });
-  const [region, setRegion] = useState<string>(regions[0] ?? "Madrid");
-  const [annualKm, setAnnualKm] = useState<number>(15000);
-  const [horizonYears, setHorizonYears] = useState<number>(5);
+  const initialUrlRegion = searchParams.get("region") ?? "";
+  const initialUrlKm = Number(searchParams.get("km") ?? "");
+  const initialUrlYears = Number(searchParams.get("years") ?? "");
+  const initialUrlPriority = searchParams.get("priority") ?? "";
+  const urlSlugsParam = (searchParams.get("slugs") ?? "").trim();
+
+  const [region, setRegion] = useState<string>(() =>
+    initialUrlRegion && regions.includes(initialUrlRegion) ? initialUrlRegion : regions[0] ?? "Madrid"
+  );
+  const [annualKm, setAnnualKm] = useState<number>(() =>
+    [10000, 15000, 25000, 35000].includes(initialUrlKm) ? initialUrlKm : 15000
+  );
+  const [horizonYears, setHorizonYears] = useState<number>(() =>
+    [3, 5, 8].includes(initialUrlYears) ? initialUrlYears : 5
+  );
   const [priorityProfile, setPriorityProfile] = useState<
     "balanced" | "economy" | "performance" | "urban_eco"
-  >("balanced");
+  >(() =>
+    initialUrlPriority === "economy" ||
+    initialUrlPriority === "performance" ||
+    initialUrlPriority === "urban_eco"
+      ? initialUrlPriority
+      : "balanced"
+  );
   const [onlyDifferences, setOnlyDifferences] = useState(false);
   const [serverCompare, setServerCompare] = useState<CompareApiPayload | null>(null);
   const [loadingCompare, setLoadingCompare] = useState(false);
@@ -210,13 +230,59 @@ export const CompareComparisonSurface: React.FC<{
   const [pickerResults, setPickerResults] = useState<VehicleListing[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [compareCopied, setCompareCopied] = useState(false);
+  const [shareLinkCopied, setShareLinkCopied] = useState(false);
+  const hydratedDeepLinkRef = useRef<string>("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const idsKey = compared.map((v) => v.public_id).join(",");
 
   useEffect(() => {
+    if (!embeddedInPage || compared.length > 0 || !urlSlugsParam) return;
+    if (hydratedDeepLinkRef.current === urlSlugsParam) return;
+    const parsedSlugs = urlSlugsParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    if (parsedSlugs.length === 0) return;
+
+    let cancelled = false;
+    setLoadingCompare(true);
+    apiRequest<CompareApiPayload>("/api/v1/catalog/compare/", {
+      method: "POST",
+      body: {
+        slugs: parsedSlugs,
+        region,
+        annual_km: annualKm,
+        horizon_years: horizonYears,
+        priority_profile: priorityProfile,
+      },
+    })
+      .then((res) => {
+        if (!cancelled) {
+          hydratedDeepLinkRef.current = urlSlugsParam;
+          if (res && Array.isArray(res.vehicles) && res.vehicles.length > 0) {
+            setServerCompare(res);
+            res.vehicles.forEach((veh) => addToCompare(veh));
+          }
+        }
+      })
+      .catch(() => {
+        // Silencioso si algún slug ya no está publicado
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCompare(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [embeddedInPage, compared.length, urlSlugsParam, region, annualKm, horizonYears, priorityProfile, addToCompare]);
+
+  useEffect(() => {
     if (compared.length === 0) {
-      setServerCompare(null);
+      if (!urlSlugsParam) {
+        setServerCompare(null);
+      }
       return;
     }
     let cancelled = false;
@@ -790,6 +856,31 @@ export const CompareComparisonSurface: React.FC<{
                 </div>
               )}
             </div>
+          )}
+
+          {(compared.length > 0 || items.length > 0) && (
+            <button
+              type="button"
+              data-testid="vm-compare-share-link-btn"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              style={{ minHeight: "44px", padding: "6px 12px", fontSize: "0.84rem" }}
+              onClick={async () => {
+                const relPath =
+                  serverCompare?.share_relative_url ||
+                  `/comparar?slugs=${items.map((v) => v.slug).join(",")}`;
+                const fullUrl =
+                  typeof window !== "undefined" ? `${window.location.origin}${relPath}` : relPath;
+                try {
+                  await navigator.clipboard?.writeText(fullUrl);
+                } catch {
+                  // silencioso en entornos sin portapapeles
+                }
+                setShareLinkCopied(true);
+              }}
+            >
+              {shareLinkCopied ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+              <span>{shareLinkCopied ? "Enlace copiado" : "Compartir enlace"}</span>
+            </button>
           )}
 
           {compared.length > 0 && (

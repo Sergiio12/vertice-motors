@@ -824,17 +824,59 @@ class AdminUserListView(APIView):
     permission_classes = [make_permission_class("users.view_directory")]
 
     def get(self, request):
+        from django.db.models import Count
+
+        from apps.catalog.models import VehicleListing
+
         search = str(request.query_params.get("q", "")).strip()
         role_filter = str(request.query_params.get("role", "")).strip()
-        qs = User.objects.exclude(account_status="deleted")
+        base_qs = User.objects.exclude(account_status="deleted")
+
+        all_users = list(base_qs.only("id", "role_slug", "account_status", "mfa_enabled")[:500])
+        total_accounts = len(all_users)
+        admin_count = sum(1 for u in all_users if u.role_slug == "admin")
+        user_count = sum(1 for u in all_users if u.role_slug != "admin")
+        suspended_count = sum(1 for u in all_users if u.account_status == "suspended")
+        mfa_enabled_count = sum(1 for u in all_users if u.mfa_enabled)
+        mfa_adoption_pct = (
+            int(round((mfa_enabled_count * 100) / total_accounts)) if total_accounts > 0 else 0
+        )
+
+        now = timezone.now()
+        sessions_by_user = dict(
+            UserSession.objects.filter(is_revoked=False, expires_at__gt=now)
+            .values_list("user_id")
+            .annotate(cnt=Count("id"))
+        )
+        published_by_owner = dict(
+            VehicleListing.objects.filter(status="published")
+            .values_list("owner_id")
+            .annotate(cnt=Count("id"))
+        )
+
+        qs = base_qs
         if search:
             qs = qs.filter(models_q_user_search(search))
         if role_filter:
             qs = qs.filter(role_slug=role_filter)
-        users = qs[:100]
+        users = list(qs[:100])
+        serialized = UserProfileSerializer(users, many=True).data
+        for raw_u, row in zip(users, serialized, strict=False):
+            row["active_sessions_count"] = int(sessions_by_user.get(raw_u.id, 0))
+            row["published_listings_count"] = int(published_by_owner.get(raw_u.id, 0))
+
         return Response(
             {
-                "results": UserProfileSerializer(users, many=True).data,
+                "summary": {
+                    "total_accounts": total_accounts,
+                    "admin_count": admin_count,
+                    "user_count": user_count,
+                    "suspended_count": suspended_count,
+                    "mfa_enabled_count": mfa_enabled_count,
+                    "mfa_adoption_pct": mfa_adoption_pct,
+                    "active_sessions_count": int(sum(sessions_by_user.values())),
+                },
+                "results": serialized,
                 "availablePermissions": [
                     {"code": code, **meta} for code, meta in ALL_PERMISSIONS.items()
                 ],

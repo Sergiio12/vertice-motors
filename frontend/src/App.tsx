@@ -97,6 +97,7 @@ export const AppShell: React.FC = () => {
             <Route path="/acceso" element={<AuthPage />} />
             <Route path="/ayuda" element={<HelpManualPage />} />
             <Route path="/p/:slug" element={<PublicContentPage />} />
+            <Route path="/pagina/:slug" element={<PublicContentPage />} />
             <Route
               path="/mi-cuenta"
               element={

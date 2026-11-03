@@ -590,6 +590,8 @@ class ListingAbuseReportCreateSerializer(serializers.Serializer):
 
 
 class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
+    HIGH_SEVERITY_REASONS = {"suplantacion", "kilometraje_manipulado", "precio_enganoso"}
+
     listing_title = serializers.CharField(source="listing.title", read_only=True)
     listing_slug = serializers.CharField(source="listing.slug", read_only=True)
     listing_status = serializers.CharField(source="listing.status", read_only=True)
@@ -597,6 +599,9 @@ class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
     reason_label = serializers.CharField(source="get_reason_display", read_only=True)
     status_label = serializers.SerializerMethodField()
     reporter_identifier = serializers.SerializerMethodField()
+    severity_tier = serializers.SerializerMethodField()
+    severity_label_es = serializers.SerializerMethodField()
+    open_reports_on_listing = serializers.SerializerMethodField()
 
     class Meta:
         model = ListingAbuseReport
@@ -609,6 +614,9 @@ class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
             "reporter_identifier",
             "reason",
             "reason_label",
+            "severity_tier",
+            "severity_label_es",
+            "open_reports_on_listing",
             "details",
             "status",
             "status_label",
@@ -624,4 +632,20 @@ class ListingAbuseReportReadSerializer(serializers.ModelSerializer):
         if obj.reporter_user_id and obj.reporter_user:
             return obj.reporter_user.email
         return "visitante"
+
+    def get_severity_tier(self, obj: ListingAbuseReport) -> str:
+        return "high" if obj.reason in self.HIGH_SEVERITY_REASONS else "standard"
+
+    def get_severity_label_es(self, obj: ListingAbuseReport) -> str:
+        if obj.reason in self.HIGH_SEVERITY_REASONS:
+            return "Prioridad alta"
+        return "Revisión estándar"
+
+    def get_open_reports_on_listing(self, obj: ListingAbuseReport) -> int:
+        open_map = self.context.get("open_counts_by_listing")
+        if isinstance(open_map, dict) and obj.listing_id is not None:
+            return int(open_map.get(obj.listing_id, 0))
+        if obj.listing_id is not None:
+            return ListingAbuseReport.objects.filter(listing_id=obj.listing_id, status="open").count()
+        return 0
 

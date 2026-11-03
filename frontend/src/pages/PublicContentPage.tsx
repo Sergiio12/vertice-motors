@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowRight, BookOpen, CheckCircle2, Clock, Phone, ShieldCheck } from "lucide-react";
+import { ArrowRight, BookOpen, Check, CheckCircle2, Clock, Link2, Phone, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { SpotlightSurface } from "../components/MotionPrimitives";
@@ -64,8 +64,10 @@ export const PublicContentPage: React.FC = () => {
   const { config } = usePlatform();
   const [page, setPage] = useState<PublicPageData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
+    setLinkCopied(false);
     if (!slug) return;
     setLoading(true);
     void (async () => {
@@ -263,6 +265,24 @@ export const PublicContentPage: React.FC = () => {
               ¿Deseas consultar los vehículos disponibles ahora mismo?
             </span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+              <button
+                type="button"
+                data-testid="vm-cms-copy-link-btn"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={async () => {
+                  const fullUrl =
+                    typeof window !== "undefined" ? window.location.href : `/p/${page.slug}`;
+                  try {
+                    await navigator.clipboard?.writeText(fullUrl);
+                  } catch {
+                    // Silencioso en entornos sin portapapeles
+                  }
+                  setLinkCopied(true);
+                }}
+              >
+                {linkCopied ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+                <span>{linkCopied ? "Enlace copiado" : "Copiar enlace oficial"}</span>
+              </button>
               <Link to="/catalogo" className="vm-btn vm-btn-primary vm-btn-sm">
                 <span>Explorar catálogo</span>
                 <ArrowRight size={15} aria-hidden="true" />

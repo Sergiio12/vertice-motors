@@ -2436,11 +2436,51 @@ class AdminAbuseReportQueueView(APIView):
     permission_classes = [make_permission_class("moderation.review_listings")]
 
     def get(self, request):
+        from django.db.models import Count
+
         status_filter = str(request.query_params.get("status", "")).strip()
-        qs = ListingAbuseReport.objects.select_related("listing", "reporter_user")
-        if status_filter:
-            qs = qs.filter(status=status_filter)
-        return Response({"results": ListingAbuseReportReadSerializer(qs[:100], many=True).data})
+        base_all = list(ListingAbuseReport.objects.select_related("listing", "reporter_user")[:200])
+        open_counts_by_listing = dict(
+            ListingAbuseReport.objects.filter(status="open")
+            .values_list("listing_id")
+            .annotate(cnt=Count("id"))
+        )
+        high_reasons = ListingAbuseReportReadSerializer.HIGH_SEVERITY_REASONS
+        open_items = [r for r in base_all if r.status == "open"]
+        resolved_items = [r for r in base_all if r.status in ("upheld", "dismissed")]
+        quarantined_ids = {
+            r.listing_id
+            for r in open_items
+            if r.listing_id and r.listing and r.listing.status == "pending_moderation"
+        }
+        up_cfg = get_published_section("users_permissions")
+        quarantine_threshold = max(2, int(up_cfg.get("auto_quarantine_reports_threshold", 3)))
+
+        if status_filter == "resolved":
+            visible = resolved_items[:100]
+        elif status_filter:
+            visible = [r for r in base_all if r.status == status_filter][:100]
+        else:
+            visible = base_all[:100]
+
+        summary = {
+            "total_count": len(base_all),
+            "open_count": len(open_items),
+            "high_priority_open_count": sum(1 for r in open_items if r.reason in high_reasons),
+            "resolved_count": len(resolved_items),
+            "quarantined_listings_count": len(quarantined_ids),
+            "auto_quarantine_threshold": quarantine_threshold,
+        }
+        return Response(
+            {
+                "summary": summary,
+                "results": ListingAbuseReportReadSerializer(
+                    visible,
+                    many=True,
+                    context={"open_counts_by_listing": open_counts_by_listing},
+                ).data,
+            }
+        )
 
 
 class AdminAbuseReportDetailView(APIView):
@@ -2697,31 +2737,21 @@ class PublicVehicleCompareView(APIView):
         rates_map = reg_cfg.get("transfer_tax_rates_by_region") or {"Madrid": 4.0}
         clean_region = region if region in rates_map else ("Madrid" if "Madrid" in rates_map else next(iter(rates_map)))
 
-        if raw_public_ids is not None:
-            if not isinstance(raw_public_ids, list):
-                return Response(
-                    {"error": {"code": "invalid_public_ids", "message": "Envíe una lista válida de identificadores."}},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            clean_ids = [str(i).strip() for i in raw_public_ids if str(i).strip()][:3]
-            if not clean_ids:
-                return Response(
-                    {
-                        "vehicles": [],
-                        "remaining_slots": 3,
-                        "profile": {
-                            "region": clean_region,
-                            "annual_km": annual_km,
-                            "horizon_years": horizon_years,
-                        },
-                        "highlights": compute_comparison_highlights(
-                            [],
-                            region=clean_region,
-                            annual_km=annual_km,
-                            horizon_years=horizon_years,
-                        ),
-                    }
-                )
+        if raw_public_ids is not None and not isinstance(raw_public_ids, list):
+            return Response(
+                {"error": {"code": "invalid_public_ids", "message": "Envíe una lista válida de identificadores."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if raw_slugs is not None and not isinstance(raw_slugs, list):
+            return Response(
+                {"error": {"code": "invalid_slugs", "message": "Envíe una lista de identificadores de vehículos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        clean_ids = [str(i).strip() for i in (raw_public_ids or []) if str(i).strip()][:3]
+        clean_slugs = [str(s).strip() for s in (raw_slugs or []) if str(s).strip()][:3]
+
+        if clean_ids:
             qs = (
                 VehicleListing.objects.filter(public_id__in=clean_ids, status="published")
                 .select_related("category", "brand", "owner")
@@ -2729,32 +2759,7 @@ class PublicVehicleCompareView(APIView):
             )
             by_pid = {str(v.public_id): v for v in qs}
             ordered = [by_pid[pid] for pid in clean_ids if pid in by_pid]
-        else:
-            raw_slugs = raw_slugs or []
-            if not isinstance(raw_slugs, list):
-                return Response(
-                    {"error": {"code": "invalid_slugs", "message": "Envíe una lista de identificadores de vehículos."}},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            clean_slugs = [str(s).strip() for s in raw_slugs if str(s).strip()][:3]
-            if not clean_slugs:
-                return Response(
-                    {
-                        "vehicles": [],
-                        "remaining_slots": 3,
-                        "profile": {
-                            "region": clean_region,
-                            "annual_km": annual_km,
-                            "horizon_years": horizon_years,
-                        },
-                        "highlights": compute_comparison_highlights(
-                            [],
-                            region=clean_region,
-                            annual_km=annual_km,
-                            horizon_years=horizon_years,
-                        ),
-                    }
-                )
+        elif clean_slugs:
             qs = (
                 VehicleListing.objects.filter(slug__in=clean_slugs, status="published")
                 .select_related("category", "brand", "owner")
@@ -2762,6 +2767,49 @@ class PublicVehicleCompareView(APIView):
             )
             by_slug = {v.slug: v for v in qs}
             ordered = [by_slug[s] for s in clean_slugs if s in by_slug]
+        else:
+            return Response(
+                {
+                    "vehicles": [],
+                    "remaining_slots": 3,
+                    "share_relative_url": "/comparar",
+                    "profile": {
+                        "region": clean_region,
+                        "annual_km": annual_km,
+                        "horizon_years": horizon_years,
+                    },
+                    "highlights": compute_comparison_highlights(
+                        [],
+                        region=clean_region,
+                        annual_km=annual_km,
+                        horizon_years=horizon_years,
+                        priority_profile=priority_profile,
+                    ),
+                }
+            )
+
+        from urllib.parse import urlencode
+
+        published_slugs = ",".join(v.slug for v in ordered)
+        clean_priority = (
+            priority_profile
+            if priority_profile in ("balanced", "economy", "performance", "urban_eco")
+            else "balanced"
+        )
+        if published_slugs:
+            qs_str = urlencode(
+                {
+                    "slugs": published_slugs,
+                    "region": clean_region,
+                    "km": annual_km,
+                    "years": horizon_years,
+                    "priority": clean_priority,
+                },
+                safe=",",
+            )
+            share_relative_url = f"/comparar?{qs_str}"
+        else:
+            share_relative_url = "/comparar"
 
         serialized = VehicleListingDetailSerializer(
             ordered,
@@ -2772,6 +2820,7 @@ class PublicVehicleCompareView(APIView):
             {
                 "vehicles": serialized,
                 "remaining_slots": max(0, 3 - len(ordered)),
+                "share_relative_url": share_relative_url,
                 "profile": {
                     "region": clean_region,
                     "annual_km": annual_km,

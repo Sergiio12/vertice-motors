@@ -146,7 +146,28 @@ export interface UserProfile {
   requires_mfa: boolean;
   marketing_opt_in: boolean;
   permissions: string[];
+  active_sessions_count?: number;
+  published_listings_count?: number;
   created_at: string;
+}
+
+export interface AdminReportsSummary {
+  total_count: number;
+  open_count: number;
+  high_priority_open_count: number;
+  resolved_count: number;
+  quarantined_listings_count: number;
+  auto_quarantine_threshold: number;
+}
+
+export interface AdminUsersGovernanceSummary {
+  total_accounts: number;
+  admin_count: number;
+  user_count: number;
+  suspended_count: number;
+  mfa_enabled_count: number;
+  mfa_adoption_pct: number;
+  active_sessions_count: number;
 }
 
 export interface VehicleCategory {
