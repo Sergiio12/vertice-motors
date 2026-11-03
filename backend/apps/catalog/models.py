@@ -310,6 +310,61 @@ class ListingAbuseReport(models.Model):
         ]
 
 
+class ValuationReviewRequest(models.Model):
+    STATUS_CHOICES = [
+        ("pending", "Pendiente de revisión"),
+        ("reviewed", "Revisada"),
+        ("archived", "Archivada"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    requester_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="valuation_requests",
+    )
+    category_slug = models.CharField(max_length=32, default="coches")
+    brand_name = models.CharField(max_length=80)
+    brand_slug = models.CharField(max_length=80, blank=True, default="")
+    model_name = models.CharField(max_length=120)
+    year = models.PositiveSmallIntegerField()
+    mileage_km = models.PositiveIntegerField(default=0)
+    power_cv = models.PositiveSmallIntegerField(default=150)
+    fuel_type = models.CharField(max_length=32, default="gasolina")
+    transmission = models.CharField(max_length=32, default="automatico")
+    estimated_min_eur = models.PositiveIntegerField()
+    estimated_ideal_eur = models.PositiveIntegerField()
+    estimated_max_eur = models.PositiveIntegerField()
+    requester_name = models.CharField(max_length=120)
+    requester_email = models.EmailField()
+    requester_phone = EncryptedTextField(blank=True, default="", crypto_context="valuation_phone")
+    notes = EncryptedTextField(blank=True, default="", crypto_context="valuation_notes")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
+    admin_appraised_eur = models.PositiveIntegerField(null=True, blank=True)
+    admin_notes = EncryptedTextField(blank=True, default="", crypto_context="valuation_admin_notes")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_valuations",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    @property
+    def reference_code(self) -> str:
+        return f"VM-TAS-{str(self.public_id).split('-')[0].upper()}"
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+
 from django.db.models.signals import post_delete, post_save  # noqa: E402
 from django.dispatch import receiver  # noqa: E402
 

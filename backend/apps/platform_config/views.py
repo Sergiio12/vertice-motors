@@ -511,6 +511,7 @@ class AdminStatusRibbonView(APIView):
         from apps.catalog.models import (
             ListingAbuseReport,
             SellerContactRequest,
+            ValuationReviewRequest,
             VehicleListing,
             ViewingAppointment,
         )
@@ -526,6 +527,7 @@ class AdminStatusRibbonView(APIView):
         user_status_map = dict(
             User.objects.values_list("account_status").annotate(total=Count("id"))
         )
+        pending_valuations = ValuationReviewRequest.objects.filter(status="pending").count()
         open_reports = ListingAbuseReport.objects.filter(status="open").count()
         unread_inquiries = SellerContactRequest.objects.filter(status="new").count()
         pending_appointments = ViewingAppointment.objects.filter(status="pending").count()
@@ -552,6 +554,7 @@ class AdminStatusRibbonView(APIView):
                     "published_listings": int(status_map.get("published", 0)),
                     "draft_listings": int(status_map.get("draft", 0)),
                     "pending_requests": int(status_map.get("pending_moderation", 0)),
+                    "pending_valuations": pending_valuations,
                     "active_users": int(user_status_map.get("active", 0)),
                     "sanctioned_users": int(user_status_map.get("suspended", 0)),
                     "open_reports": open_reports,

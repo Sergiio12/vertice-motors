@@ -27,6 +27,7 @@ from apps.catalog.models import (
     ListingImage,
     ListingPriceHistory,
     SellerContactRequest,
+    ValuationReviewRequest,
     VehicleCategory,
     VehicleListing,
     VehicleModel,
@@ -3013,6 +3014,250 @@ class PublicValuationEstimateView(APIView):
             transmission=transmission,
         )
         return Response(result, status=status.HTTP_200_OK)
+
+
+def _serialize_valuation_request(item: ValuationReviewRequest) -> dict:
+    status_labels = {
+        "pending": "Pendiente de revisión",
+        "reviewed": "Revisada",
+        "archived": "Archivada",
+    }
+    return {
+        "public_id": str(item.public_id),
+        "reference_code": item.reference_code,
+        "category_slug": item.category_slug,
+        "brand_name": item.brand_name,
+        "brand_slug": item.brand_slug,
+        "model_name": item.model_name,
+        "year": item.year,
+        "mileage_km": item.mileage_km,
+        "power_cv": item.power_cv,
+        "fuel_type": item.fuel_type,
+        "transmission": item.transmission,
+        "estimated_min_eur": item.estimated_min_eur,
+        "estimated_ideal_eur": item.estimated_ideal_eur,
+        "estimated_max_eur": item.estimated_max_eur,
+        "requester_name": item.requester_name,
+        "requester_email": item.requester_email,
+        "requester_phone": item.requester_phone or "",
+        "notes": item.notes or "",
+        "status": item.status,
+        "status_label_es": status_labels.get(item.status, item.status),
+        "admin_appraised_eur": item.admin_appraised_eur,
+        "admin_notes": item.admin_notes or "",
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+        "reviewed_at": item.reviewed_at.isoformat() if item.reviewed_at else None,
+    }
+
+
+class PublicValuationRequestCreateView(APIView):
+    """Registra una solicitud real de revisión de tasación calculando la horquilla oficial 100 % en servidor."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from django.core.exceptions import ValidationError
+        from django.core.validators import validate_email
+        from apps.catalog.calculators import estimate_seller_vehicle_valuation
+
+        ops = get_published_section("operational")
+        if ops.get("read_only_marketplace", False):
+            return Response(
+                {
+                    "error": {
+                        "code": "read_only_mode",
+                        "message": "La plataforma se encuentra temporalmente en modo solo lectura.",
+                    }
+                },
+                status=status.HTTP_423_LOCKED,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        cat_slug = str(data.get("category_slug") or "coches").strip()[:32]
+        if cat_slug not in ("coches", "motos"):
+            cat_slug = "coches"
+        brand_slug = str(data.get("brand_slug") or "").strip()[:80]
+        model_name = str(data.get("model_name") or "").strip()[:120]
+        fuel_type = str(data.get("fuel_type") or "gasolina").strip()[:32]
+        transmission = str(data.get("transmission") or "automatico").strip()[:32]
+        requester_name = str(data.get("requester_name") or "").strip()[:120]
+        requester_email = str(data.get("requester_email") or "").strip().lower()[:254]
+        requester_phone = str(data.get("requester_phone") or "").strip()[:40]
+        notes = str(data.get("notes") or "").strip()[:1500]
+
+        if not model_name or not requester_name or not requester_email:
+            return Response(
+                {
+                    "error": {
+                        "code": "missing_valuation_fields",
+                        "message": "Indica modelo, nombre de contacto y correo electrónico.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            validate_email(requester_email)
+        except ValidationError:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_email",
+                        "message": "Introduce un correo electrónico válido.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            year = max(1960, min(2028, int(data.get("year", 2023))))
+            mileage_km = max(0, min(1_500_000, int(data.get("mileage_km", 25000))))
+            power_cv = max(5, min(2500, int(data.get("power_cv", 150))))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_valuation_input", "message": "Revisa año, kilómetros y potencia."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        brand_obj = Brand.objects.filter(slug=brand_slug).first() if brand_slug else None
+        brand_name = brand_obj.name if brand_obj is not None else (brand_slug.capitalize() or "Vehículo")
+
+        est = estimate_seller_vehicle_valuation(
+            category_slug=cat_slug,
+            brand_name=brand_name,
+            brand_slug=brand_slug,
+            model_name=model_name,
+            year=year,
+            mileage_km=mileage_km,
+            power_cv=power_cv,
+            fuel_type=fuel_type,
+            transmission=transmission,
+        )
+
+        req_user = request.user if getattr(request, "user", None) and request.user.is_authenticated else None
+        item = ValuationReviewRequest.objects.create(
+            requester_user=req_user,
+            category_slug=cat_slug,
+            brand_name=brand_name,
+            brand_slug=brand_slug,
+            model_name=model_name,
+            year=year,
+            mileage_km=mileage_km,
+            power_cv=power_cv,
+            fuel_type=fuel_type,
+            transmission=transmission,
+            estimated_min_eur=int(est["min_recommended_eur"]),
+            estimated_ideal_eur=int(est["ideal_recommended_eur"]),
+            estimated_max_eur=int(est["max_recommended_eur"]),
+            requester_name=requester_name,
+            requester_email=requester_email,
+            requester_phone=requester_phone,
+            notes=notes,
+            status="pending",
+        )
+        return Response(_serialize_valuation_request(item), status=status.HTTP_201_CREATED)
+
+
+class AdminValuationQueueView(APIView):
+    """Bandeja administrativa de tasaciones recibidas pendientes de revisión."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def get(self, request):
+        status_filter = str(request.query_params.get("status", "")).strip()
+        all_items = list(ValuationReviewRequest.objects.select_related("requester_user", "reviewed_by")[:200])
+        pending_count = sum(1 for v in all_items if v.status == "pending")
+        reviewed_count = sum(1 for v in all_items if v.status == "reviewed")
+
+        if status_filter in ("pending", "reviewed", "archived"):
+            visible = [v for v in all_items if v.status == status_filter][:100]
+        else:
+            visible = all_items[:100]
+
+        resp = Response(
+            {
+                "summary": {
+                    "pending_count": pending_count,
+                    "reviewed_count": reviewed_count,
+                    "total_count": len(all_items),
+                },
+                "results": [_serialize_valuation_request(v) for v in visible],
+            }
+        )
+        resp["Cache-Control"] = "no-store, private"
+        return resp
+
+
+class AdminValuationReviewView(APIView):
+    """Resolución auditada de una solicitud de revisión de tasación por parte de administración."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def post(self, request, public_id):
+        from apps.notifications.models import InAppNotification
+
+        item = get_object_or_404(ValuationReviewRequest, public_id=public_id)
+        data = request.data if isinstance(request.data, dict) else {}
+        decision = str(data.get("decision") or "review").strip()
+        if decision not in ("review", "archive"):
+            return Response(
+                {"error": {"code": "invalid_decision", "message": "La acción debe ser 'review' o 'archive'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_amount = data.get("admin_appraised_eur")
+        appraised_eur = item.estimated_ideal_eur
+        if raw_amount not in (None, ""):
+            try:
+                appraised_eur = max(300, min(10_000_000, int(raw_amount)))
+            except (TypeError, ValueError):
+                return Response(
+                    {"error": {"code": "invalid_amount", "message": "Importe de tasación no válido."}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        admin_notes = str(data.get("admin_notes") or "").strip()[:1500]
+        with transaction.atomic():
+            item.status = "reviewed" if decision == "review" else "archived"
+            item.admin_appraised_eur = appraised_eur if decision == "review" else item.admin_appraised_eur
+            item.admin_notes = admin_notes
+            item.reviewed_by = request.user
+            item.reviewed_at = timezone.now()
+            item.save(
+                update_fields=[
+                    "status",
+                    "admin_appraised_eur",
+                    "admin_notes",
+                    "reviewed_by",
+                    "reviewed_at",
+                ]
+            )
+
+            if decision == "review" and item.requester_user_id:
+                InAppNotification.objects.create(
+                    recipient_id=item.requester_user_id,
+                    category="moderation",
+                    title=f"Tasación revisada: {item.brand_name} {item.model_name}",
+                    body=(
+                        f"Administración ha revisado tu solicitud ({item.reference_code}) con una valoración "
+                        f"orientativa de {appraised_eur:,} €.".replace(",", ".")
+                    ),
+                    action_url="/mi-cuenta?tab=publish",
+                )
+
+            record_audit_event(
+                domain="moderation",
+                action=f"valuation_{item.status}",
+                summary=f"Solicitud de tasación '{item.reference_code}' marcada como '{item.status}'.",
+                actor=request.user,
+                request=request,
+                target_type="ValuationReviewRequest",
+                target_id=str(item.public_id),
+                metadata={"admin_appraised_eur": item.admin_appraised_eur},
+            )
+
+        resp = Response(_serialize_valuation_request(item))
+        resp["Cache-Control"] = "no-store, private"
+        return resp
 
 
 class PublicListingSafeDossierView(APIView):

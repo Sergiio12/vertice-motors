@@ -295,11 +295,10 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
     const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon");
     expect(ribbon).toBeInTheDocument();
     await waitFor(() => {
-      expect(ribbon.textContent).toContain("12 publicados");
+      expect(within(ribbon).getByTestId("admin-sq-pending-requests")).toHaveTextContent("3");
     });
-    expect(ribbon.textContent).toContain("Operativa");
-    expect(ribbon.textContent).toContain("3 pendientes");
-    expect(ribbon.textContent).toContain("19 activos");
+    expect(ribbon.textContent).toContain("Anuncios por revisar");
+    expect(ribbon.textContent).toContain("Tasaciones por revisar");
 
     // Cero detalles técnicos en el header negro
     for (const techWord of ["Django", "DRF", "SQLITE", "ECDH", "AES-256", "SHA-256", "Config v"]) {

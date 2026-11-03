@@ -162,7 +162,7 @@ describe("Tier 51 — Sober Grey AdminStatusRibbon with Red/Grey Square Counter 
     expect(pendingSq).toHaveAttribute("data-unread", "true");
     expect(pendingSq.classList.contains("is-unread")).toBe(true);
 
-    expect(unreadSq).toHaveTextContent("4");
+    expect(unreadSq).toHaveTextContent("3");
     expect(unreadSq).toHaveAttribute("data-unread", "true");
     expect(unreadSq.classList.contains("is-unread")).toBe(true);
 

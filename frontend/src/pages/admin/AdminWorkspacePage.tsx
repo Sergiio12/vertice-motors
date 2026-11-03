@@ -61,6 +61,33 @@ interface AbuseReportItem {
   created_at: string;
 }
 
+interface ValuationQueueItem {
+  public_id: string;
+  reference_code: string;
+  category_slug: string;
+  brand_name: string;
+  brand_slug?: string;
+  model_name: string;
+  year: number;
+  mileage_km: number;
+  power_cv: number;
+  fuel_type: string;
+  transmission: string;
+  estimated_min_eur: number;
+  estimated_ideal_eur: number;
+  estimated_max_eur: number;
+  requester_name: string;
+  requester_email: string;
+  requester_phone: string;
+  notes: string;
+  status: "pending" | "reviewed" | "archived";
+  status_label_es: string;
+  admin_appraised_eur: number | null;
+  admin_notes: string;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
 const LISTING_STATUS_ES: Record<string, string> = {
   draft: "Borrador",
   pending_moderation: "Pendiente de revisión",
@@ -278,6 +305,17 @@ export const AdminWorkspacePage: React.FC = () => {
   const [reportSearch, setReportSearch] = useState<string>("");
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
 
+  // Tasaciones recibidas por revisar
+  const [valuationsList, setValuationsList] = useState<ValuationQueueItem[]>([]);
+  const [valuationsSummary, setValuationsSummary] = useState<{
+    pending_count: number;
+    reviewed_count: number;
+    total_count: number;
+  } | null>(null);
+  const [valFilterStatus, setValFilterStatus] = useState<"pending" | "reviewed" | "">("");
+  const [valAmountDrafts, setValAmountDrafts] = useState<Record<string, string>>({});
+  const [valNotesDrafts, setValNotesDrafts] = useState<Record<string, string>>({});
+
   // Cuentas de usuarios y roles
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [usersGovernanceSummary, setUsersGovernanceSummary] =
@@ -387,6 +425,17 @@ export const AdminWorkspacePage: React.FC = () => {
     setCmsFaqs(fRes?.results ?? []);
   }, [canCms, mfaLocked]);
 
+  const loadValuations = useCallback(async () => {
+    if (!canModerate || mfaLocked) return;
+    const qs = valFilterStatus ? `?status=${encodeURIComponent(valFilterStatus)}` : "";
+    const res = await apiRequest<{
+      summary: { pending_count: number; reviewed_count: number; total_count: number };
+      results: ValuationQueueItem[];
+    }>(`/api/v1/admin/valuations/${qs}`);
+    setValuationsList(res?.results ?? []);
+    setValuationsSummary(res?.summary ?? null);
+  }, [canModerate, mfaLocked, valFilterStatus]);
+
   useEffect(() => {
     if (!user || !anyAdminAccess || mfaLocked) return;
     const handleLoadError = (err: unknown) => {
@@ -399,10 +448,21 @@ export const AdminWorkspacePage: React.FC = () => {
       });
     };
     if (activeTab === "moderation") void loadModeration().catch(handleLoadError);
+    if (activeTab === "valuations") void loadValuations().catch(handleLoadError);
     if (activeTab === "reports") void loadAbuseReports().catch(handleLoadError);
     if (activeTab === "users") void loadUsersAndRoles().catch(handleLoadError);
     if (activeTab === "cms") void loadCms().catch(handleLoadError);
-  }, [user, anyAdminAccess, mfaLocked, activeTab, loadModeration, loadAbuseReports, loadUsersAndRoles, loadCms]);
+  }, [
+    user,
+    anyAdminAccess,
+    mfaLocked,
+    activeTab,
+    loadModeration,
+    loadValuations,
+    loadAbuseReports,
+    loadUsersAndRoles,
+    loadCms,
+  ]);
 
   // Atajo global Ctrl+K / Cmd+K para abrir la paleta rápida de administración
   useEffect(() => {
@@ -1431,6 +1491,18 @@ export const AdminWorkspacePage: React.FC = () => {
               {canModerate && (
                 <button
                   type="button"
+                  className={`vm-admin-nav-btn ${activeTab === "valuations" ? "vm-admin-nav-btn--active" : ""}`}
+                  onClick={() => setTab("valuations")}
+                >
+                  <span>Tasaciones por revisar</span>
+                  {(valuationsSummary?.pending_count ?? 0) > 0 && (
+                    <span className="vm-admin-nav-count">{valuationsSummary?.pending_count}</span>
+                  )}
+                </button>
+              )}
+              {canModerate && (
+                <button
+                  type="button"
                   className={`vm-admin-nav-btn ${activeTab === "reports" ? "vm-admin-nav-btn--active" : ""}`}
                   onClick={() => setTab("reports")}
                 >
@@ -1521,6 +1593,272 @@ export const AdminWorkspacePage: React.FC = () => {
                 setReauthOpen(true);
               }}
             />
+          )}
+
+          {activeTab === "valuations" && canModerate && (
+            <section style={{ display: "grid", gap: "var(--vm-space-4)", minWidth: 0, maxWidth: "100%" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  minWidth: 0,
+                }}
+              >
+                <h2 style={{ margin: 0, minWidth: 0 }}>
+                  Tasaciones solicitadas por revisar ({valuationsList.length})
+                </h2>
+                <div
+                  className="vm-pill-rail"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Filtros de tasaciones"
+                  style={{ minWidth: 0, maxWidth: "100%" }}
+                >
+                  {(
+                    [
+                      { k: "", label: "Todas" },
+                      { k: "pending", label: "Pendientes" },
+                      { k: "reviewed", label: "Revisadas" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.k || "all"}
+                      type="button"
+                      className={`vm-segment-pill ${valFilterStatus === opt.k ? "is-active" : ""}`}
+                      aria-pressed={valFilterStatus === opt.k}
+                      onClick={() => setValFilterStatus(opt.k)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {valuationsSummary && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                    gap: "12px",
+                  }}
+                >
+                  <div className="vm-card" style={{ padding: "14px 16px" }}>
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                      Pendientes por revisar
+                    </div>
+                    <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700, marginTop: "4px" }}>
+                      {valuationsSummary.pending_count}
+                    </div>
+                  </div>
+                  <div className="vm-card" style={{ padding: "14px 16px" }}>
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                      Tasaciones revisadas
+                    </div>
+                    <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700, marginTop: "4px" }}>
+                      {valuationsSummary.reviewed_count}
+                    </div>
+                  </div>
+                  <div className="vm-card" style={{ padding: "14px 16px" }}>
+                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                      Total recibidas
+                    </div>
+                    <div className="vm-mono" style={{ fontSize: "1.35rem", fontWeight: 700, marginTop: "4px" }}>
+                      {valuationsSummary.total_count}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {valuationsList.length === 0 ? (
+                <div className="vm-card" style={{ padding: "24px", color: "var(--vm-text-secondary)" }}>
+                  No hay solicitudes de tasación en esta bandeja.
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: "12px" }}>
+                  {valuationsList.map((val) => {
+                    const draftAmt =
+                      valAmountDrafts[val.public_id] ??
+                      String(val.admin_appraised_eur ?? val.estimated_ideal_eur);
+                    const draftNotes = valNotesDrafts[val.public_id] ?? val.admin_notes ?? "";
+                    const handleDecide = async (decision: "review" | "archive") => {
+                      setFeedback(null);
+                      try {
+                        await apiRequest(`/api/v1/admin/valuations/${val.public_id}/review/`, {
+                          method: "POST",
+                          body: {
+                            decision,
+                            admin_appraised_eur: Number(draftAmt) || val.estimated_ideal_eur,
+                            admin_notes: draftNotes,
+                          },
+                        });
+                        await loadValuations();
+                        if (typeof window !== "undefined") {
+                          window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                        }
+                        setFeedback({
+                          ok: true,
+                          text:
+                            decision === "review"
+                              ? `Tasación ${val.reference_code} confirmada.`
+                              : `Tasación ${val.reference_code} archivada.`,
+                        });
+                      } catch (err) {
+                        setFeedback({
+                          ok: false,
+                          text:
+                            err instanceof ApiRequestError
+                              ? err.message
+                              : "No se pudo actualizar la tasación.",
+                        });
+                      }
+                    };
+
+                    return (
+                      <article
+                        key={val.public_id}
+                        className="vm-card"
+                        style={{ padding: "16px", display: "grid", gap: "12px", minWidth: 0 }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "8px",
+                          }}
+                        >
+                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                            <span className="vm-badge">{val.reference_code}</span>
+                            <strong style={{ fontSize: "1rem" }}>
+                              {val.brand_name} {val.model_name} ({val.year})
+                            </strong>
+                            <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                              {formatMileage(val.mileage_km)} · {val.power_cv} CV · {val.fuel_type}
+                            </span>
+                          </div>
+                          <span className="vm-badge">{val.status_label_es}</span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "14px",
+                            fontSize: "0.84rem",
+                            color: "var(--vm-text-secondary)",
+                          }}
+                        >
+                          <span>
+                            Solicitante:{" "}
+                            <strong style={{ color: "var(--vm-text-primary)" }}>{val.requester_name}</strong>
+                          </span>
+                          <span>{val.requester_email}</span>
+                          {val.requester_phone && <span>{val.requester_phone}</span>}
+                        </div>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "14px",
+                            fontSize: "0.84rem",
+                            padding: "10px 12px",
+                            borderRadius: "var(--vm-radius-sm)",
+                            backgroundColor: "var(--vm-bg-primary)",
+                            border: "1px solid var(--vm-border-subtle)",
+                          }}
+                        >
+                          <span>Mínimo: <strong>{formatPrice(val.estimated_min_eur)}</strong></span>
+                          <span style={{ color: "var(--vm-brand-accent)" }}>
+                            Punto óptimo: <strong>{formatPrice(val.estimated_ideal_eur)}</strong>
+                          </span>
+                          <span>Máximo: <strong>{formatPrice(val.estimated_max_eur)}</strong></span>
+                        </div>
+
+                        {val.notes && (
+                          <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                            Notas del propietario: {val.notes}
+                          </p>
+                        )}
+
+                        {val.status === "pending" && (
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                              gap: "10px",
+                              alignItems: "end",
+                            }}
+                          >
+                            <div style={{ display: "grid", gap: "4px" }}>
+                              <label
+                                htmlFor={`val-amt-${val.public_id}`}
+                                style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
+                              >
+                                Importe tasado (€)
+                              </label>
+                              <input
+                                id={`val-amt-${val.public_id}`}
+                                type="number"
+                                className="vm-input"
+                                value={draftAmt}
+                                onChange={(e) =>
+                                  setValAmountDrafts((prev) => ({
+                                    ...prev,
+                                    [val.public_id]: e.target.value,
+                                  }))
+                                }
+                              />
+                            </div>
+                            <div style={{ display: "grid", gap: "4px" }}>
+                              <label
+                                htmlFor={`val-note-${val.public_id}`}
+                                style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
+                              >
+                                Observaciones de tasación
+                              </label>
+                              <input
+                                id={`val-note-${val.public_id}`}
+                                type="text"
+                                className="vm-input"
+                                value={draftNotes}
+                                placeholder="Nota interna o valoración revisada"
+                                onChange={(e) =>
+                                  setValNotesDrafts((prev) => ({
+                                    ...prev,
+                                    [val.public_id]: e.target.value,
+                                  }))
+                                }
+                              />
+                            </div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                              <button
+                                type="button"
+                                className="vm-btn vm-btn-primary"
+                                onClick={() => void handleDecide("review")}
+                              >
+                                Confirmar tasación
+                              </button>
+                              <button
+                                type="button"
+                                className="vm-btn vm-btn-secondary"
+                                onClick={() => void handleDecide("archive")}
+                              >
+                                Archivar
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
 
           {activeTab === "reports" && canModerate && (

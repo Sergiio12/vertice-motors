@@ -72,12 +72,12 @@ def test_channel_proof_of_possession_mac_and_38_aead_columns_with_sql_privilege_
     assert _raw_col(OutboxEvent, outbox.pk, "recipient").startswith("enc:v1:")
     assert _raw_col(OutboxEvent, outbox.pk, "last_error").startswith("enc:v1:")
 
-    # Verificar que el comando de rotación gestiona ya 38 columnas AEAD
+    # Verificar que el comando de rotación gestiona ya 41 columnas AEAD (incluidas las 3 de ValuationReviewRequest)
     from io import StringIO
 
     buf = StringIO()
     call_command("rotate_encrypted_fields", "--dry-run", stdout=buf)
-    assert "38 campos" in buf.getvalue()
+    assert "41 campos" in buf.getvalue()
 
     # 2. Ataque directo SQL de escalada de privilegios sin DJANGO_FIELD_ENCRYPTION_KEY:
     # Un atacante inyecta texto JSON plano en accounts_user.custom_permissions intentando leer el aviso interno.

@@ -139,8 +139,10 @@ describe("Tier 32 — Permanent sticky AdminStatusRibbon & mobile-first UX", () 
     expect(stickyChrome!.lastElementChild).toBe(header);
 
     await waitFor(() => {
-      expect(ribbon.textContent).toContain("14 publicados");
+      expect(within(ribbon).getByTestId("admin-sq-pending-requests")).toHaveTextContent("1");
     });
+    expect(ribbon.textContent).toContain("Anuncios por revisar");
+    expect(ribbon.textContent).toContain("Tasaciones por revisar");
 
     const adminBtn = within(ribbon).getByRole("link", { name: /Administración/i });
     expect(adminBtn.classList.contains("vm-admin-independent-btn")).toBe(true);
