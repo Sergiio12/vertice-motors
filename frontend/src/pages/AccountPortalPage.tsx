@@ -226,6 +226,10 @@ export const AccountPortalPage: React.FC = () => {
         grade_label_es: string;
         completed_strengths_es: string[];
         next_improvements_es: string[];
+        matching_saved_alerts_count?: number;
+        inquiries_count?: number;
+        ideal_market_price_eur?: number;
+        estimated_sale_window_label_es?: string;
       }
     >
   >({});
@@ -728,6 +732,10 @@ export const AccountPortalPage: React.FC = () => {
         grade_label_es: string;
         completed_strengths_es: string[];
         next_improvements_es: string[];
+        matching_saved_alerts_count?: number;
+        inquiries_count?: number;
+        ideal_market_price_eur?: number;
+        estimated_sale_window_label_es?: string;
       }>(`/api/v1/seller/listings/${publicId}/quality-score/`);
       setQualityReports((prev) => ({ ...prev, [publicId]: res }));
     } catch (err) {
@@ -1536,19 +1544,108 @@ export const AccountPortalPage: React.FC = () => {
 
                   {qualityReports[item.public_id] && (
                     <div
+                      data-testid="vm-seller-quality-card"
+                      className="vm-surface-enter"
                       style={{
                         padding: "12px 14px",
                         borderRadius: "var(--vm-radius-md)",
                         backgroundColor: "var(--vm-bg-elevated)",
-                        border: "1px solid var(--vm-border-subtle)",
+                        border: "1px solid var(--vm-border-emerald)",
                         display: "grid",
-                        gap: "6px",
+                        gap: "8px",
+                        minWidth: 0,
                       }}
                     >
-                      <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--vm-brand-accent)" }}>
-                        {qualityReports[item.public_id].score_pct}/100 ·{" "}
-                        {qualityReports[item.public_id].grade_label_es}
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--vm-brand-accent)" }}>
+                          {qualityReports[item.public_id].score_pct}/100 ·{" "}
+                          {qualityReports[item.public_id].grade_label_es}
+                        </div>
+                        {qualityReports[item.public_id].estimated_sale_window_label_es && (
+                          <span className="vm-badge vm-badge-accent">
+                            {qualityReports[item.public_id].estimated_sale_window_label_es}
+                          </span>
+                        )}
                       </div>
+
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          height: "6px",
+                          borderRadius: "999px",
+                          backgroundColor: "var(--vm-bg-surface)",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            backgroundColor: "var(--vm-brand-accent)",
+                            transform: `scaleX(${Math.max(0.08, Math.min(1, qualityReports[item.public_id].score_pct / 100))})`,
+                            transformOrigin: "left",
+                            transition: "transform 280ms var(--ease-out)",
+                          }}
+                        />
+                      </div>
+
+                      {(typeof qualityReports[item.public_id].matching_saved_alerts_count === "number" ||
+                        typeof qualityReports[item.public_id].ideal_market_price_eur === "number") && (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "8px",
+                            paddingTop: "2px",
+                          }}
+                        >
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", fontSize: "0.8rem" }}>
+                            {typeof qualityReports[item.public_id].matching_saved_alerts_count === "number" && (
+                              <span style={{ color: "var(--vm-text-primary)", fontWeight: 600 }}>
+                                {qualityReports[item.public_id].matching_saved_alerts_count}{" "}
+                                {qualityReports[item.public_id].matching_saved_alerts_count === 1
+                                  ? "alerta activa compatible"
+                                  : "alertas activas compatibles"}
+                              </span>
+                            )}
+                            {typeof qualityReports[item.public_id].ideal_market_price_eur === "number" &&
+                              qualityReports[item.public_id].ideal_market_price_eur! > 0 && (
+                                <span className="vm-mono" style={{ color: "var(--vm-text-secondary)" }}>
+                                  Precio óptimo est.:{" "}
+                                  {formatPrice(qualityReports[item.public_id].ideal_market_price_eur!)}
+                                </span>
+                              )}
+                          </div>
+
+                          {typeof qualityReports[item.public_id].ideal_market_price_eur === "number" &&
+                            qualityReports[item.public_id].ideal_market_price_eur! > 0 &&
+                            item.status !== "sold" &&
+                            item.status !== "withdrawn" && (
+                              <button
+                                type="button"
+                                className="vm-btn vm-btn-secondary vm-btn-sm"
+                                onClick={() => {
+                                  const opt = qualityReports[item.public_id].ideal_market_price_eur!;
+                                  openOwnerEdit(item);
+                                  setEditPriceEur(String(opt));
+                                }}
+                              >
+                                Aplicar precio óptimo
+                              </button>
+                            )}
+                        </div>
+                      )}
+
                       {(qualityReports[item.public_id].completed_strengths_es ?? []).length > 0 && (
                         <div style={{ fontSize: "0.82rem", color: "var(--vm-text-primary)" }}>
                           Puntos fuertes: {qualityReports[item.public_id].completed_strengths_es.join(" · ")}

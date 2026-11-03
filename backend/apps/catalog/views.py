@@ -1704,10 +1704,77 @@ class AdminAnalyticsOverviewView(APIView):
                     "activeBrands": Brand.objects.filter(is_active=True).count(),
                     "dynamicAttributes": DynamicAttributeDefinition.objects.filter(is_active=True).count(),
                 },
+                "marketMix": self._compute_market_mix(published_total=published_total),
                 "priorityQueue": priority_queue,
                 "recentActivity": recent_activity,
             }
         )
+
+    @staticmethod
+    def _compute_market_mix(*, published_total: int) -> dict[str, Any]:
+        from apps.catalog.calculators import compute_dgt_environmental_badge
+
+        fuel_labels = {
+            "gasolina": "Gasolina",
+            "diesel": "Diésel",
+            "hibrido": "Híbrido",
+            "hibrido_enchufable": "Híbrido enchufable",
+            "electrico": "Eléctrico",
+        }
+        pub_items = list(
+            VehicleListing.objects.filter(status="published")
+            .select_related("category")
+            .only("id", "title", "slug", "fuel_type", "year", "category__slug")
+        )
+        eco_zero = 0
+        counts_by_fuel: dict[str, int] = {}
+        for item in pub_items:
+            f_key = str(item.fuel_type or "gasolina").strip().lower()
+            counts_by_fuel[f_key] = counts_by_fuel.get(f_key, 0) + 1
+            badge = compute_dgt_environmental_badge(
+                category_slug=item.category.slug,
+                fuel_type=f_key,
+                year=item.year,
+            )
+            if badge.get("code") in ("0", "ECO"):
+                eco_zero += 1
+
+        by_fuel = []
+        for f_key, cnt in sorted(counts_by_fuel.items(), key=lambda r: (-r[1], r[0])):
+            sh = int(round((cnt * 100) / published_total)) if published_total > 0 else 0
+            by_fuel.append(
+                {
+                    "fuel_type": f_key,
+                    "label": fuel_labels.get(f_key, f_key.capitalize()),
+                    "published_count": cnt,
+                    "share_pct": sh,
+                    "bar_width_pct": max(6, min(100, sh)),
+                }
+            )
+
+        top_row = (
+            VehicleListing.objects.filter(status="published")
+            .annotate(inq_cnt=Count("inquiries"))
+            .filter(inq_cnt__gt=0)
+            .order_by("-inq_cnt", "-published_at")
+            .first()
+        )
+        top_inquired = (
+            {
+                "title": top_row.title,
+                "slug": top_row.slug,
+                "inquiries_count": int(top_row.inq_cnt),
+            }
+            if top_row
+            else None
+        )
+
+        return {
+            "ecoAndZeroPublished": eco_zero,
+            "ecoAndZeroSharePct": int(round((eco_zero * 100) / published_total)) if published_total > 0 else 0,
+            "byFuelType": by_fuel,
+            "topInquiredListing": top_inquired,
+        }
 
 
 class AdminOperationsCommunicationsView(APIView):

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Check, Plus, Scale, Search, Trash2, X } from "lucide-react";
+import { Check, Copy, Download, Plus, Scale, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useCompare } from "../context/CompareContext";
 import { usePlatform } from "../context/PlatformContext";
@@ -30,9 +30,13 @@ interface CompareHighlights {
   highest_power_public_id?: string | null;
   lowest_tco_public_id?: string | null;
   best_horizon_outlay_public_id?: string | null;
+  price_per_cv_eur?: Record<string, number>;
   turnkey_price_eur?: Record<string, number>;
   annual_tco_eur?: Record<string, number>;
   horizon_total_outlay_eur?: Record<string, number>;
+  horizon_saving_vs_max_eur?: number;
+  plain_text_comparison_es?: string;
+  comparison_filename?: string;
   verdict_es?: string;
 }
 
@@ -205,6 +209,7 @@ export const CompareComparisonSurface: React.FC<{
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerResults, setPickerResults] = useState<VehicleListing[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
+  const [compareCopied, setCompareCopied] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const idsKey = compared.map((v) => v.public_id).join(",");
@@ -417,16 +422,19 @@ export const CompareComparisonSurface: React.FC<{
           },
         ]
       : []),
-    ...(items.some((v) => typeof v.price_per_cv_eur === "number" || v.power_cv > 0)
+    ...(items.some(
+      (v) =>
+        typeof hl?.price_per_cv_eur?.[v.public_id] === "number" ||
+        typeof v.price_per_cv_eur === "number"
+    )
       ? [
           {
             key: "price_per_cv",
             label: "Relación €/CV",
             rawValue: (v: ComparedVehicleItem) =>
-              v.price_per_cv_eur ?? (v.power_cv > 0 ? Math.round(v.price_eur / v.power_cv) : 0),
+              hl?.price_per_cv_eur?.[v.public_id] ?? v.price_per_cv_eur ?? 0,
             render: (v: ComparedVehicleItem) => {
-              const ratio =
-                v.price_per_cv_eur ?? (v.power_cv > 0 ? Math.round(v.price_eur / v.power_cv) : 0);
+              const ratio = hl?.price_per_cv_eur?.[v.public_id] ?? v.price_per_cv_eur ?? 0;
               return <span className="vm-mono">{ratio ? `${formatPrice(ratio)}/CV` : "—"}</span>;
             },
           },
@@ -812,10 +820,10 @@ export const CompareComparisonSurface: React.FC<{
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: "8px 14px",
+            gap: "10px 14px",
           }}
         >
-          <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
+          <div style={{ display: "grid", gap: "4px", minWidth: 0 }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
               <span className="vm-badge vm-badge-accent">
                 Opción recomendada · {hl.priority_label_es || "Equilibrio global"}
@@ -823,6 +831,22 @@ export const CompareComparisonSurface: React.FC<{
               <strong style={{ fontSize: "0.95rem", color: "var(--vm-text-primary)" }}>
                 {hl.recommended_winner_title}
               </strong>
+              {typeof hl.horizon_saving_vs_max_eur === "number" && hl.horizon_saving_vs_max_eur > 0 && (
+                <span
+                  className="vm-mono"
+                  style={{
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    padding: "2px 8px",
+                    borderRadius: "var(--vm-radius-sm)",
+                    backgroundColor: "rgba(5, 7, 6, 0.72)",
+                    border: "1px solid var(--vm-border-emerald)",
+                    color: "var(--vm-brand-accent)",
+                  }}
+                >
+                  Ahorro a {horizonYears} años: {formatPrice(hl.horizon_saving_vs_max_eur)}
+                </span>
+              )}
             </div>
             {hl.recommended_reason_es && (
               <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
@@ -830,6 +854,47 @@ export const CompareComparisonSurface: React.FC<{
               </div>
             )}
           </div>
+
+          {hl.plain_text_comparison_es && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard?.writeText(hl.plain_text_comparison_es ?? "");
+                  } catch {
+                    // silencioso en entornos sin portapapeles
+                  }
+                  setCompareCopied(true);
+                }}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>{compareCopied ? "Comparativa copiada" : "Copiar comparativa"}</span>
+              </button>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => {
+                  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+                  const blob = new Blob([hl.plain_text_comparison_es ?? ""], {
+                    type: "text/plain;charset=utf-8",
+                  });
+                  const href = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = href;
+                  a.download = hl.comparison_filename || "comparativa-vertice-motors.txt";
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(href);
+                }}
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>Descargar (.txt)</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 

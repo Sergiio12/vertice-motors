@@ -1299,23 +1299,77 @@ export const HomePage: React.FC = () => {
           )}
 
           {topBrands.length > 0 && (
-            <div style={{ marginTop: "24px", display: "grid", gap: "8px" }}>
-              <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--vm-text-secondary)" }}>
-                Marcas activas en inventario:
+            <div
+              data-testid="vm-home-brand-atelier"
+              style={{ marginTop: "24px", display: "grid", gap: "10px", minWidth: 0 }}
+            >
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--vm-text-secondary)" }}>
+                Marcas activas en escaparate:
               </span>
-              <div className="vm-pill-rail" aria-label="Marcas más buscadas">
+              <div
+                aria-label="Marcas más buscadas"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))",
+                  gap: "10px",
+                  minWidth: 0,
+                }}
+              >
                 {topBrands.map((b) => (
-                  <Link
-                    key={b.slug}
-                    to={`/catalogo?brand=${encodeURIComponent(b.slug)}`}
-                    className="vm-segment-pill"
-                    style={{ textDecoration: "none", fontSize: "0.78rem" }}
-                  >
-                    <span style={{ fontWeight: 700, color: "var(--vm-text-primary)" }}>{b.name}</span>
-                    <span className="vm-mono" style={{ color: "var(--vm-text-secondary)", marginLeft: "6px" }}>
-                      ({b.published_count}) · desde {formatPrice(b.min_price_eur)}
-                    </span>
-                  </Link>
+                  <TiltShowcaseCard key={b.slug} maxTiltDeg={2.2} style={{ minWidth: 0 }}>
+                    <SpotlightSurface
+                      className="vm-card"
+                      style={{ padding: 0, minWidth: 0, borderColor: "var(--vm-border-subtle)" }}
+                    >
+                      <Link
+                        to={`/catalogo?brand=${encodeURIComponent(b.slug)}`}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                          padding: "12px 14px",
+                          textDecoration: "none",
+                          color: "inherit",
+                          minWidth: 0,
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: "0.92rem", color: "var(--vm-text-primary)" }}>
+                              {b.name}
+                            </strong>
+                            {b.country_origin && (
+                              <span
+                                className="vm-mono"
+                                style={{
+                                  fontSize: "0.75rem",
+                                  padding: "1px 6px",
+                                  borderRadius: "var(--vm-radius-sm)",
+                                  backgroundColor: "var(--vm-bg-elevated)",
+                                  border: "1px solid var(--vm-border-subtle)",
+                                  color: "var(--vm-text-secondary)",
+                                }}
+                              >
+                                {b.country_origin}
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="vm-mono"
+                            style={{ fontSize: "0.76rem", color: "var(--vm-text-secondary)", marginTop: "3px" }}
+                          >
+                            {b.published_count} disp. · desde {formatPrice(b.min_price_eur)}
+                          </div>
+                        </div>
+                        <ArrowRight
+                          size={15}
+                          aria-hidden="true"
+                          style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }}
+                        />
+                      </Link>
+                    </SpotlightSurface>
+                  </TiltShowcaseCard>
                 ))}
               </div>
             </div>

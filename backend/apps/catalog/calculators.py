@@ -217,6 +217,9 @@ def compute_comparison_highlights(
             "turnkey_price_eur": {},
             "annual_tco_eur": {},
             "horizon_total_outlay_eur": {},
+            "horizon_saving_vs_max_eur": 0,
+            "plain_text_comparison_es": "",
+            "comparison_filename": "comparativa-vertice-motors.txt",
             "differential_equipment": {},
             "verdict_es": "",
         }
@@ -383,6 +386,30 @@ def compute_comparison_highlights(
             f"({profile_scores_pct[str(winner.public_id)]}/100) combinando coste llave en mano, {winner.power_cv} CV y {winner_badge}."
         )
 
+    horizon_saving_vs_max_eur = max(0, max_outlay - min_outlay) if len(listings) >= 2 else 0
+    km_fmt = f"{clean_annual_km:,}".replace(",", ".")
+    lines_es = [
+        f"COMPARATIVA VÉRTICE MOTORS — {clean_region} ({clean_horizon} años · {km_fmt} km/año)",
+        f"Prioridad seleccionada: {priority_label_es}",
+    ]
+    if winner_pid:
+        lines_es.append(f"Opción recomendada: {winner.title} ({profile_scores_pct[winner_pid]}/100)")
+        if horizon_saving_vs_max_eur > 0:
+            sav_fmt = f"{horizon_saving_vs_max_eur:,}".replace(",", ".")
+            lines_es.append(f"Diferencia máxima de desembolso a {clean_horizon} años: {sav_fmt} €")
+    lines_es.append("-" * 64)
+    for v in listings:
+        pid = str(v.public_id)
+        p_fmt = f"{v.price_eur:,}".replace(",", ".")
+        tk_fmt = f"{turnkey_by_id[pid]:,}".replace(",", ".")
+        mo_fmt = f"{monthly_by_id[pid]:,}".replace(",", ".")
+        ho_fmt = f"{horizon_outlay_by_id[pid]:,}".replace(",", ".")
+        lines_es.append(
+            f"• {v.title} ({v.year} · {v.power_cv} CV): Contado {p_fmt} € | Llave en mano {tk_fmt} € | "
+            f"Cuota desde {mo_fmt} €/mes | Total {clean_horizon} años {ho_fmt} € | {price_per_cv[pid]} €/CV"
+        )
+    plain_text_comparison_es = "\n".join(lines_es)
+
     return {
         "priority_profile": clean_profile,
         "priority_label_es": priority_label_es,
@@ -402,6 +429,9 @@ def compute_comparison_highlights(
         "turnkey_price_eur": turnkey_by_id,
         "annual_tco_eur": annual_tco_by_id,
         "horizon_total_outlay_eur": horizon_outlay_by_id,
+        "horizon_saving_vs_max_eur": horizon_saving_vs_max_eur,
+        "plain_text_comparison_es": plain_text_comparison_es,
+        "comparison_filename": "comparativa-vertice-motors.txt",
         "differential_equipment": differential_equipment,
         "verdict_es": verdict_es,
     }
@@ -1746,6 +1776,52 @@ def compute_seller_listing_quality_score(listing: Any) -> dict[str, Any]:
     else:
         grade = "Anuncio con margen de mejora comercial"
 
+    from django.db.models import Q
+    from apps.catalog.models import SellerContactRequest
+    from apps.notifications.models import SavedSearchAlert
+
+    cat_slug = getattr(listing.category, "slug", "")
+    brand_slug = getattr(listing.brand, "slug", "")
+    brand_name = getattr(listing.brand, "name", "")
+    matching_saved_alerts_count = (
+        SavedSearchAlert.objects.filter(is_active=True)
+        .exclude(user_id=getattr(listing, "owner_id", None))
+        .filter(Q(category_slug="") | Q(category_slug=cat_slug))
+        .filter(Q(brand_slug="") | Q(brand_slug=brand_slug))
+        .filter(Q(fuel_type="") | Q(fuel_type__iexact=listing.fuel_type))
+        .filter(Q(transmission="") | Q(transmission__iexact=listing.transmission))
+        .filter(Q(province="") | Q(province__iexact=listing.province))
+        .filter(Q(min_price__isnull=True) | Q(min_price__lte=listing.price_eur))
+        .filter(Q(max_price__isnull=True) | Q(max_price__gte=listing.price_eur))
+        .filter(Q(min_year__isnull=True) | Q(min_year__lte=listing.year))
+        .filter(Q(max_mileage__isnull=True) | Q(max_mileage__gte=listing.mileage_km))
+        .count()
+    )
+    inquiries_count = (
+        SellerContactRequest.objects.filter(listing_id=listing.pk).count()
+        if getattr(listing, "pk", None)
+        else 0
+    )
+    val_est = estimate_seller_vehicle_valuation(
+        category_slug=cat_slug,
+        brand_name=brand_name,
+        brand_slug=brand_slug,
+        model_name=listing.model_name,
+        year=listing.year,
+        mileage_km=listing.mileage_km,
+        power_cv=listing.power_cv,
+        fuel_type=listing.fuel_type,
+        transmission=listing.transmission,
+    )
+    ideal_market_price_eur = int(val_est["ideal_recommended_eur"])
+
+    if score >= 80 and ind["tier"] in ("great_deal", "good_price"):
+        sale_window = "Rotación ágil estimada (15–30 días)"
+    elif score >= 65 and ind["tier"] in ("great_deal", "good_price", "fair_price"):
+        sale_window = "Rotación equilibrada estimada (30–55 días)"
+    else:
+        sale_window = "Venta selecta (conviene reforzar fotos o precio)"
+
     return {
         "listing_public_id": str(listing.public_id),
         "listing_title": listing.title,
@@ -1753,6 +1829,10 @@ def compute_seller_listing_quality_score(listing: Any) -> dict[str, Any]:
         "grade_label_es": grade,
         "completed_strengths_es": strengths,
         "next_improvements_es": improvements,
+        "matching_saved_alerts_count": matching_saved_alerts_count,
+        "inquiries_count": inquiries_count,
+        "ideal_market_price_eur": ideal_market_price_eur,
+        "estimated_sale_window_label_es": sale_window,
     }
 
 

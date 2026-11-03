@@ -62,6 +62,22 @@ interface AnalyticsOverview {
     activeBrands: number;
     dynamicAttributes: number;
   };
+  marketMix?: {
+    ecoAndZeroPublished: number;
+    ecoAndZeroSharePct: number;
+    byFuelType: Array<{
+      fuel_type: string;
+      label: string;
+      published_count: number;
+      share_pct: number;
+      bar_width_pct: number;
+    }>;
+    topInquiredListing?: {
+      title: string;
+      slug: string;
+      inquiries_count: number;
+    } | null;
+  };
   priorityQueue?: PriorityQueueItem[];
   recentActivity?: RecentActivityItem[];
 }
@@ -422,6 +438,109 @@ export const AdminAnalyticsTab: React.FC = () => {
               </strong>
             </div>
           </div>
+        </section>
+      )}
+
+      {data.marketMix && (
+        <section
+          data-testid="vm-admin-market-mix"
+          className="vm-panel vm-surface-enter"
+          style={{ display: "grid", gap: "12px", minWidth: 0 }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
+                Mix energético y tracción comercial en escaparate
+              </h2>
+              <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                Reparto real por motorización y peso de etiquetas ambientales ECO / 0 Emisiones.
+              </p>
+            </div>
+            <span className="vm-badge vm-badge-accent">
+              {data.marketMix.ecoAndZeroSharePct} % ECO / 0 ({data.marketMix.ecoAndZeroPublished} uds.)
+            </span>
+          </div>
+
+          {data.marketMix.byFuelType.length > 0 && (
+            <div style={{ display: "grid", gap: "8px" }}>
+              {data.marketMix.byFuelType.map((row) => (
+                <div key={row.fuel_type} style={{ display: "grid", gap: "4px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{row.label}</span>
+                    <span className="vm-mono" style={{ color: "var(--vm-text-secondary)" }}>
+                      {row.published_count} ({row.share_pct} %)
+                    </span>
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      height: "6px",
+                      borderRadius: "999px",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        backgroundColor: "var(--vm-brand-accent)",
+                        transform: `scaleX(${Math.max(0.06, Math.min(1, row.bar_width_pct / 100))})`,
+                        transformOrigin: "left",
+                        transition: "transform 280ms var(--ease-out)",
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {data.marketMix.topInquiredListing && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: "var(--vm-radius-md)",
+                backgroundColor: "var(--vm-bg-elevated)",
+                border: "1px solid var(--vm-border-subtle)",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+              }}
+            >
+              <div style={{ fontSize: "0.84rem" }}>
+                <span style={{ color: "var(--vm-text-secondary)" }}>Unidad con mayor interés: </span>
+                <strong>{data.marketMix.topInquiredListing.title}</strong>{" "}
+                <span className="vm-mono" style={{ color: "var(--vm-brand-accent)" }}>
+                  ({data.marketMix.topInquiredListing.inquiries_count} consultas)
+                </span>
+              </div>
+              <Link
+                to={`/vehiculo/${data.marketMix.topInquiredListing.slug}`}
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+              >
+                <span>Ver ficha pública</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          )}
         </section>
       )}
 
