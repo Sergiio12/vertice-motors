@@ -272,6 +272,11 @@ export interface VehicleListing {
   monthly_from_eur?: number;
   price_indicator?: MarketPriceIndicator;
   affinity_reason_es?: string;
+  comparison_delta?: {
+    price_diff_eur: number;
+    monthly_diff_eur: number;
+    delta_badge_es: string;
+  };
   match_score_pct?: number;
   match_reasons_es?: string[];
   mileage_km: number;
@@ -369,7 +374,7 @@ export interface PaginatedResponse<T> {
     by_fuel_type: Record<string, number>;
     by_transmission: Record<string, number>;
     by_province: Record<string, number>;
-    price_range: { min_eur: number; max_eur: number };
+    price_range: { min_eur: number; avg_eur?: number; max_eur: number };
   };
 }
 

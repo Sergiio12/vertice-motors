@@ -215,6 +215,8 @@ class PublicListingCollectionView(APIView):
             ("max_power", "power_cv__lte"),
         ):
             raw_val = request.query_params.get(param)
+            if raw_val in (None, "") and param == "max_mileage":
+                raw_val = request.query_params.get("max_km")
             if raw_val not in (None, ""):
                 try:
                     qs = qs.filter(**{lookup: int(raw_val)})
@@ -231,7 +233,11 @@ class PublicListingCollectionView(APIView):
             except ValueError:
                 pass
 
-        raw_badge = str(request.query_params.get("environmental_badge", "")).strip()
+        raw_badge = str(
+            request.query_params.get("environmental_badge")
+            or request.query_params.get("dgt_badge")
+            or ""
+        ).strip()
         if raw_badge:
             from apps.catalog.calculators import build_dgt_badge_q
 
@@ -270,7 +276,20 @@ class PublicListingCollectionView(APIView):
             "year_desc": ["-year", "-published_at"],
             "power_desc": ["-power_cv", "-published_at"],
         }
-        requested_sort = str(request.query_params.get("sort", cat_cfg.get("default_sort", "-published_at")))
+        ordering_alias = {
+            "-power_cv": "power_desc",
+            "price_eur": "price_asc",
+            "-price_eur": "price_desc",
+            "mileage_km": "mileage_asc",
+            "-year": "year_desc",
+        }
+        raw_ordering = str(request.query_params.get("ordering", "")).strip()
+        requested_sort = str(
+            request.query_params.get(
+                "sort",
+                ordering_alias.get(raw_ordering, cat_cfg.get("default_sort", "-published_at")),
+            )
+        )
         qs = qs.order_by(*sort_map.get(requested_sort, sort_map["-published_at"]))
 
         paginator = SafePageNumberPagination()
@@ -299,14 +318,23 @@ class PublicListingCollectionView(APIView):
             by_prov: dict[str, int] = {}
             min_eur: int | None = None
             max_eur: int | None = None
+            total_sum_eur = 0
+            total_cnt = 0
 
             grouped = (
                 qs.order_by()
                 .values("category__slug", "fuel_type", "transmission", "province")
-                .annotate(cnt=Count("id"), min_p=Min("price_eur"), max_p=Max("price_eur"))
+                .annotate(
+                    cnt=Count("id"),
+                    min_p=Min("price_eur"),
+                    max_p=Max("price_eur"),
+                    sum_p=Sum("price_eur"),
+                )
             )
             for row in grouped:
                 cnt = int(row["cnt"])
+                total_cnt += cnt
+                total_sum_eur += int(row["sum_p"] or 0)
                 c_slug = row["category__slug"]
                 by_cat[c_slug] = by_cat.get(c_slug, 0) + cnt
                 f_val = row["fuel_type"]
@@ -320,12 +348,18 @@ class PublicListingCollectionView(APIView):
                 if row["max_p"] is not None:
                     max_eur = row["max_p"] if max_eur is None else max(max_eur, row["max_p"])
 
+            avg_eur = int(round(total_sum_eur / total_cnt)) if total_cnt > 0 else 0
+
             paginated_resp.data["facets"] = {
                 "by_category": by_cat,
                 "by_fuel_type": by_fuel,
                 "by_transmission": by_trans,
                 "by_province": by_prov,
-                "price_range": {"min_eur": min_eur or 0, "max_eur": max_eur or 0},
+                "price_range": {
+                    "min_eur": min_eur or 0,
+                    "avg_eur": avg_eur,
+                    "max_eur": max_eur or 0,
+                },
             }
 
         return paginated_resp
@@ -771,7 +805,7 @@ class FavoriteListToggleView(APIView):
         if not mods.get("favorites", True):
             return Response({"results": [], "disabled": True})
 
-        fav_listings = (
+        fav_listings = list(
             VehicleListing.objects.filter(
                 favorited_by__user=request.user,
                 status__in=["published", "sold"],
@@ -784,7 +818,64 @@ class FavoriteListToggleView(APIView):
             many=True,
             context={"request": request, "favorited_ids": _user_favorited_ids(request)},
         )
-        return Response({"results": ser.data})
+        ser_data = list(ser.data)
+
+        from django.db.models import F
+        from apps.catalog.calculators import compute_quick_monthly_from_eur
+
+        saved_count = len(fav_listings)
+        prices = [int(v.price_eur) for v in fav_listings]
+        monthlies = [compute_quick_monthly_from_eur(v.price_eur) for v in fav_listings]
+        eco_zero_count = sum(
+            1
+            for row in ser_data
+            if str((row.get("environmental_badge") or {}).get("code") or "") in ("0", "ECO")
+        )
+
+        listing_ids = [v.id for v in fav_listings]
+        drops_qs = ListingPriceHistory.objects.filter(
+            listing_id__in=listing_ids,
+            new_price_eur__lt=F("previous_price_eur"),
+        )
+        dropped_listing_ids: set[int] = set()
+        max_drop_eur = 0
+        for h_row in drops_qs.values("listing_id", "previous_price_eur", "new_price_eur"):
+            dropped_listing_ids.add(int(h_row["listing_id"]))
+            diff = int(h_row["previous_price_eur"]) - int(h_row["new_price_eur"])
+            if diff > max_drop_eur:
+                max_drop_eur = diff
+
+        price_drops_count = len(dropped_listing_ids)
+        if saved_count == 0:
+            headline_es = "Aún no tienes unidades guardadas en tu selección."
+        elif price_drops_count > 0:
+            drop_fmt = f"{max_drop_eur:,}".replace(",", ".")
+            drop_word = "rebaja reciente verificada" if price_drops_count == 1 else "rebajas recientes verificadas"
+            headline_es = (
+                f"{saved_count} {'unidad guardada' if saved_count == 1 else 'unidades guardadas'} · "
+                f"{price_drops_count} {drop_word} de hasta {drop_fmt} €."
+            )
+        else:
+            headline_es = (
+                f"{saved_count} {'unidad guardada' if saved_count == 1 else 'unidades guardadas'} "
+                f"listas para comparar o consultar."
+            )
+
+        return Response(
+            {
+                "results": ser_data,
+                "portfolio_summary": {
+                    "saved_count": saved_count,
+                    "min_price_eur": min(prices) if prices else 0,
+                    "max_price_eur": max(prices) if prices else 0,
+                    "min_monthly_from_eur": min(monthlies) if monthlies else 0,
+                    "eco_zero_count": eco_zero_count,
+                    "price_drops_count": price_drops_count,
+                    "max_price_drop_eur": max_drop_eur,
+                    "headline_es": headline_es,
+                },
+            }
+        )
 
     def post(self, request):
         mods = get_published_section("modules_features")
@@ -2890,12 +2981,24 @@ class PublicListingSimilarView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
-        from apps.catalog.calculators import recommend_similar_listings
+        from apps.catalog.calculators import (
+            compute_quick_monthly_from_eur,
+            recommend_similar_listings,
+        )
 
         listing = get_object_or_404(
             VehicleListing.objects.select_related("owner", "category", "brand"),
             slug=slug,
         )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        base_monthly = compute_quick_monthly_from_eur(listing.price_eur)
         pairs = recommend_similar_listings(listing=listing, limit=3)
         fav_ids = _user_favorited_ids(request)
         results = []
@@ -2907,6 +3010,22 @@ class PublicListingSimilarView(APIView):
                 ).data
             )
             serialized["affinity_reason_es"] = reason_es
+            price_diff = int(cand.price_eur - listing.price_eur)
+            cand_monthly = compute_quick_monthly_from_eur(cand.price_eur)
+            monthly_diff = int(cand_monthly - base_monthly)
+            if price_diff < 0:
+                diff_fmt = f"{abs(price_diff):,}".replace(",", ".")
+                delta_badge_es = f"{diff_fmt} € menos que esta unidad"
+            elif price_diff > 0:
+                diff_fmt = f"{price_diff:,}".replace(",", ".")
+                delta_badge_es = f"{diff_fmt} € más que esta unidad"
+            else:
+                delta_badge_es = "Mismo nivel de precio"
+            serialized["comparison_delta"] = {
+                "price_diff_eur": price_diff,
+                "monthly_diff_eur": monthly_diff,
+                "delta_badge_es": delta_badge_es,
+            }
             results.append(serialized)
         return Response({"results": results}, status=status.HTTP_200_OK)
 

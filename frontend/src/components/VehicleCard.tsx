@@ -392,7 +392,7 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
                       vehicle.price_indicator.tier === "great_deal" ||
                       vehicle.price_indicator.tier === "good_price"
                         ? "var(--vm-brand-accent)"
-                        : "var(--vm-text-secondary)",
+                        : "var(--vm-text-primary)",
                     fontSize: "0.75rem",
                     fontWeight: 700,
                   }}

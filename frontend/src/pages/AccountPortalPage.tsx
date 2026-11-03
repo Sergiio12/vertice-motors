@@ -161,6 +161,16 @@ export const AccountPortalPage: React.FC = () => {
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
+  const [favoritesPortfolio, setFavoritesPortfolio] = useState<{
+    saved_count: number;
+    min_price_eur: number;
+    max_price_eur: number;
+    min_monthly_from_eur: number;
+    eco_zero_count: number;
+    price_drops_count: number;
+    max_price_drop_eur: number;
+    headline_es: string;
+  } | null>(null);
   const [savedAlerts, setSavedAlerts] = useState<SavedSearchAlertItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -365,9 +375,21 @@ export const AccountPortalPage: React.FC = () => {
     setLoadingTab(true);
     try {
       const [favRes, alertsRes] = await Promise.all([
-        apiRequest<{ results: VehicleListing[] }>("/api/v1/favorites/", {
+        apiRequest<{
+          results: VehicleListing[];
+          portfolio_summary?: {
+            saved_count: number;
+            min_price_eur: number;
+            max_price_eur: number;
+            min_monthly_from_eur: number;
+            eco_zero_count: number;
+            price_drops_count: number;
+            max_price_drop_eur: number;
+            headline_es: string;
+          };
+        }>("/api/v1/favorites/", {
           bypassCache: true,
-        }).catch(() => ({ results: [] })),
+        }).catch(() => ({ results: [], portfolio_summary: undefined })),
         isFeatureEnabled("saved_search_alerts")
           ? apiRequest<{ results?: SavedSearchAlertItem[] }>("/api/v1/alerts/saved-searches/", {
               bypassCache: true,
@@ -375,6 +397,7 @@ export const AccountPortalPage: React.FC = () => {
           : Promise.resolve({ results: [] }),
       ]);
       setFavorites(Array.isArray(favRes?.results) ? favRes.results : []);
+      setFavoritesPortfolio(favRes?.portfolio_summary ?? null);
       setSavedAlerts(Array.isArray(alertsRes?.results) ? alertsRes.results : []);
     } finally {
       setLoadingTab(false);
@@ -2649,6 +2672,101 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             ) : (
               <div style={{ display: "grid", gap: "14px" }}>
+                {favoritesPortfolio && (
+                  <div
+                    data-testid="vm-favorites-portfolio-summary"
+                    className="vm-card"
+                    style={{
+                      padding: "16px 18px",
+                      display: "grid",
+                      gap: "12px",
+                      borderColor: "var(--vm-border-emerald)",
+                      minWidth: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
+                          Resumen de tu selección guardada
+                        </strong>
+                        <span style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                          {favoritesPortfolio.headline_es}
+                        </span>
+                      </div>
+
+                      {favoritesPortfolio.price_drops_count > 0 && (
+                        <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.76rem" }}>
+                          Hasta −{formatPrice(favoritesPortfolio.max_price_drop_eur)} en rebajas
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+                        gap: "10px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          Desde contado
+                        </span>
+                        <strong className="vm-mono" style={{ fontSize: "0.96rem", color: "var(--vm-brand-accent)" }}>
+                          {formatPrice(favoritesPortfolio.min_price_eur)}
+                        </strong>
+                      </div>
+
+                      <div
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          Cuota mínima
+                        </span>
+                        <strong className="vm-mono" style={{ fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
+                          {formatPrice(favoritesPortfolio.min_monthly_from_eur)}/mes
+                        </strong>
+                      </div>
+
+                      <div
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: "var(--vm-radius-sm)",
+                          backgroundColor: "var(--vm-bg-elevated)",
+                          border: "1px solid var(--vm-border-subtle)",
+                        }}
+                      >
+                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                          Etiqueta ECO / 0
+                        </span>
+                        <strong className="vm-mono" style={{ fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
+                          {favoritesPortfolio.eco_zero_count} de {favoritesPortfolio.saved_count}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
                   <div
                     style={{

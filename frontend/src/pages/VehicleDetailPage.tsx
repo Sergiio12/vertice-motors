@@ -90,7 +90,14 @@ export const VehicleDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
-  const { compared: comparedItems, toggleCompare, isCompared, openCompareModal } = useCompare();
+  const {
+    compared: comparedItems,
+    toggleCompare,
+    addToCompare,
+    clearCompare,
+    isCompared,
+    openCompareModal,
+  } = useCompare();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -2443,17 +2450,67 @@ export const VehicleDetailPage: React.FC = () => {
       {/* Vehículos similares calculados en servidor */}
       {similarVehicles.length > 0 && (
         <section
+          data-testid="vm-similar-vehicles-section"
           aria-label="Vehículos similares disponibles"
           style={{ marginTop: "clamp(2.5rem, 5vw, 3.75rem)" }}
         >
           <h2 style={{ margin: "0 0 18px", fontSize: "1.35rem" }}>Vehículos similares disponibles</h2>
           <div className="vm-catalog-grid vm-stagger-grid">
             {similarVehicles.slice(0, 3).map((sim) => (
-              <VehicleCard
-                key={sim.public_id}
-                vehicle={sim}
-                onToggleFavorite={(pubId) => void handleToggleFavorite(pubId)}
-              />
+              <div key={sim.public_id} style={{ display: "grid", gap: "8px", alignContent: "start", minWidth: 0 }}>
+                <VehicleCard
+                  vehicle={sim}
+                  onToggleFavorite={(pubId) => void handleToggleFavorite(pubId)}
+                />
+                {(sim.comparison_delta?.delta_badge_es || isFeatureEnabled("vehicle_comparison")) && (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      padding: "8px 12px",
+                      borderRadius: "var(--vm-radius-md)",
+                      backgroundColor: "var(--vm-bg-elevated)",
+                      border: "1px solid var(--vm-border-subtle)",
+                      minWidth: 0,
+                    }}
+                  >
+                    {sim.comparison_delta?.delta_badge_es && (
+                      <span
+                        className="vm-mono"
+                        style={{
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          color:
+                            sim.comparison_delta.price_diff_eur < 0
+                              ? "var(--vm-brand-accent)"
+                              : "var(--vm-text-secondary)",
+                        }}
+                      >
+                        {sim.comparison_delta.delta_badge_es}
+                      </span>
+                    )}
+                    {isFeatureEnabled("vehicle_comparison") && (
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                        style={{ fontSize: "0.78rem", minHeight: "34px", padding: "4px 10px" }}
+                        onClick={() => {
+                          clearCompare();
+                          addToCompare(vehicle);
+                          addToCompare(sim);
+                          openCompareModal();
+                        }}
+                      >
+                        <Scale size={14} aria-hidden="true" />
+                        <span>Comparar frente a esta unidad</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </section>

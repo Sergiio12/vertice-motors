@@ -93,7 +93,9 @@ export const CatalogPage: React.FC = () => {
   const maxPrice = searchParams.get("max_price") ?? "";
   const maxMonthlyEur = searchParams.get("max_monthly_eur") ?? "";
   const minYear = searchParams.get("min_year") ?? "";
-  const maxMileage = searchParams.get("max_mileage") ?? "";
+  const maxMileage = searchParams.get("max_mileage") ?? searchParams.get("max_km") ?? "";
+  const minPower = searchParams.get("min_power") ?? "";
+  const bodyStyle = searchParams.get("body_style") ?? "";
   const originCity = searchParams.get("origin_city") ?? "";
   const distanceKm = searchParams.get("distance_km") ?? "";
   const sort = searchParams.get("sort") ?? config.sections.catalog_schema.default_sort;
@@ -330,6 +332,27 @@ export const CatalogPage: React.FC = () => {
     activeFilterChips.push({
       key: "max_mileage",
       label: `Máx.: ${formatMileage(Number(maxMileage))}`,
+    });
+  }
+  if (minPower && Number(minPower) > 0) {
+    activeFilterChips.push({
+      key: "min_power",
+      label: `Potencia mín.: ${Number(minPower)} CV`,
+    });
+  }
+  if (bodyStyle) {
+    const bodyLabels: Record<string, string> = {
+      suv: "SUV",
+      berlina: "Berlina",
+      coupe: "Coupé",
+      compacto: "Compacto",
+      deportivo: "Deportivo",
+      naked: "Naked",
+      superbike: "Superbike",
+    };
+    activeFilterChips.push({
+      key: "body_style",
+      label: `Estilo: ${bodyLabels[bodyStyle.toLowerCase()] ?? bodyStyle}`,
     });
   }
   if (originCity) {
@@ -880,6 +903,43 @@ export const CatalogPage: React.FC = () => {
                 value={maxMonthlyEur}
                 onChange={(e) => updateFilter("max_monthly_eur", e.target.value)}
               />
+            </div>
+
+            <div>
+              <label htmlFor="flt-min-power" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Potencia mín. (CV)
+              </label>
+              <input
+                id="flt-min-power"
+                type="number"
+                min="0"
+                step="20"
+                className="vm-input"
+                placeholder="Ej. 260"
+                value={minPower}
+                onChange={(e) => updateFilter("min_power", e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="flt-body-style" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
+                Carrocería / Estilo
+              </label>
+              <select
+                id="flt-body-style"
+                className="vm-select"
+                value={bodyStyle}
+                onChange={(e) => updateFilter("body_style", e.target.value)}
+              >
+                <option value="">Cualquier estilo</option>
+                <option value="suv">SUV / Todocamino</option>
+                <option value="berlina">Berlina</option>
+                <option value="coupe">Coupé / Gran Turismo</option>
+                <option value="compacto">Compacto</option>
+                <option value="deportivo">Deportivo</option>
+                <option value="naked">Naked (Moto)</option>
+                <option value="superbike">Superbike (Moto)</option>
+              </select>
             </div>
 
             {filterableDynamicAttrs.map((attr) => {
@@ -1532,11 +1592,43 @@ export const CatalogPage: React.FC = () => {
           style={{
             fontSize: "0.86rem",
             color: "var(--vm-text-secondary)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "8px 14px",
           }}
         >
-          {isInitialLoading
-            ? "Cargando inventario..."
-            : `${data?.count ?? data?.results?.length ?? 0} vehículos disponibles${loading ? " · actualizando..." : ""}`}
+          <span>
+            {isInitialLoading
+              ? "Cargando inventario..."
+              : `${data?.count ?? data?.results?.length ?? 0} vehículos disponibles${loading ? " · actualizando..." : ""}`}
+          </span>
+          {data?.facets?.price_range && data.facets.price_range.max_eur > 0 && (
+            <span
+              data-testid="vm-catalog-market-range"
+              className="vm-mono"
+              style={{
+                display: "inline-flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "8px",
+                fontSize: "0.78rem",
+                padding: "4px 10px",
+                borderRadius: "var(--vm-radius-sm)",
+                backgroundColor: "var(--vm-bg-elevated)",
+                border: "1px solid var(--vm-border-subtle)",
+                color: "var(--vm-text-primary)",
+              }}
+            >
+              <span>Desde {formatPrice(data.facets.price_range.min_eur)}</span>
+              {typeof data.facets.price_range.avg_eur === "number" && data.facets.price_range.avg_eur > 0 && (
+                <span style={{ color: "var(--vm-brand-accent)", fontWeight: 700 }}>
+                  · Media {formatPrice(data.facets.price_range.avg_eur)}
+                </span>
+              )}
+              <span>· Hasta {formatPrice(data.facets.price_range.max_eur)}</span>
+            </span>
+          )}
         </div>
 
         <div

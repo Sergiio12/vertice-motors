@@ -1505,19 +1505,19 @@ export const HomePage: React.FC = () => {
                 badge: "260+ CV",
                 title: "Gran Turismo y Deportivos",
                 subtitle: "Respuesta dinámica, chasis afinado y emoción pura",
-                to: "/catalogo?min_power=260&ordering=-power_cv",
+                to: "/catalogo?min_power=260&sort=power_desc",
               },
               {
                 badge: "ZBE CERO · ECO",
                 title: "Movilidad Urbana sin Restricciones",
                 subtitle: "Híbridos y eléctricos con libre acceso al centro",
-                to: "/catalogo?dgt_badge=ECO",
+                to: "/catalogo?environmental_badge=ECO",
               },
               {
                 badge: "Confort",
                 title: "Gran Viaje Automático",
                 subtitle: "Transmisión automática y kilometraje contenido",
-                to: "/catalogo?transmission=automatico&max_km=45000",
+                to: "/catalogo?transmission=automatico&max_mileage=45000",
               },
             ].map((curator) => (
               <TiltShowcaseCard key={curator.title} maxTiltDeg={2.4} style={{ minWidth: 0 }}>
@@ -1570,10 +1570,10 @@ export const HomePage: React.FC = () => {
           >
             {[
               { label: "Hasta 35.000 €", to: "/catalogo?max_price=35000" },
-              { label: "Menos de 15.000 km", to: "/catalogo?max_km=15000" },
+              { label: "Menos de 15.000 km", to: "/catalogo?max_mileage=15000" },
               { label: "Híbridos y Eléctricos", to: "/catalogo?fuel_type=electrico" },
               { label: "Cambio automático", to: "/catalogo?transmission=automatico" },
-              { label: "Mayor potencia", to: "/catalogo?ordering=-power_cv" },
+              { label: "Mayor potencia", to: "/catalogo?sort=power_desc" },
             ].map((shortcut) => (
               <Link
                 key={shortcut.to}
