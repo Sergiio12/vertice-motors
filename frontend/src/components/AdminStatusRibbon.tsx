@@ -16,14 +16,19 @@ interface StatusRibbonPayload {
     active_users: number;
     sanctioned_users: number;
     open_reports: number;
+    unread_inquiries?: number;
+    pending_appointments?: number;
+    unread_notifications?: number;
+    unread_total?: number;
     has_unpublished_draft?: boolean;
   };
 }
 
 /**
  * Barra superior negra inspirada en XenForo, visible exclusivamente para el rol Administrador.
- * Muestra únicamente información funcional desplazada a la izquierda (sin detalles técnicos)
- * y sitúa a la derecha el botón independiente de Administración (siempre caja roja transparente con texto blanco).
+ * Toda la tipografía e información contextual se presenta en gris sobrio de alto contraste;
+ * los elementos sin leer o pendientes de revisión muestran un cuadradito rojo (> 0) o gris (0),
+ * manteniendo a la derecha el botón independiente de Administración (caja roja transparente + texto blanco).
  */
 export const AdminStatusRibbon: React.FC = () => {
   const { user } = useAuth();
@@ -61,6 +66,14 @@ export const AdminStatusRibbon: React.FC = () => {
   const adminLabel = uiLabel("nav_admin", "Administración") || "Administración";
   const inAdminPanel = location.pathname.startsWith("/panel-admin");
 
+  const pendingCount = fn?.pending_requests ?? 0;
+  const reportsCount = fn?.open_reports ?? 0;
+  const unreadTotal =
+    typeof fn?.unread_total === "number"
+      ? fn.unread_total
+      : (fn?.unread_inquiries ?? 0) + (fn?.unread_notifications ?? 0);
+  const pendingApptsCount = fn?.pending_appointments ?? 0;
+
   return (
     <div
       data-testid="xenforo-admin-status-ribbon"
@@ -70,13 +83,13 @@ export const AdminStatusRibbon: React.FC = () => {
       style={{
         width: "100%",
         backgroundColor: "#000000",
-        color: "#D8E4DD",
-        borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
+        color: "#9CA3AF",
+        borderBottom: "1px solid #1C2026",
         fontSize: "0.78rem",
         lineHeight: 1.4,
       }}
     >
-      {/* Bloque funcional alineado al extremo izquierdo, sin ningún detalle técnico */}
+      {/* Bloque funcional en gris sobrio alineado a la izquierda: primero cuadraditos por revisar / sin leer */}
       <div
         data-testid="xenforo-admin-functional-info"
         role="group"
@@ -84,48 +97,82 @@ export const AdminStatusRibbon: React.FC = () => {
         tabIndex={0}
         className="vm-admin-ribbon-metrics"
       >
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            color: fn?.maintenance_active ? "#E5B24A" : "#35C879",
-            fontWeight: 700,
-          }}
-        >
-          <span
-            aria-hidden="true"
-            style={{
-              width: "7px",
-              height: "7px",
-              borderRadius: "999px",
-              backgroundColor: fn?.maintenance_active ? "#E5B24A" : "#35C879",
-            }}
-          />
-          Estado: {fn?.platform_mode ?? "Operativa"}
+        {fn && (
+          <>
+            <span className="vm-admin-ribbon-item">
+              <span className="vm-admin-ribbon-label">Solicitudes</span>{" "}
+              <span
+                data-testid="admin-sq-pending-requests"
+                data-unread={pendingCount > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${pendingCount > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {pendingCount}
+              </span>{" "}
+              <span className="vm-admin-ribbon-muted">pendientes</span>
+            </span>
+
+            <span className="vm-admin-ribbon-item">
+              <span className="vm-admin-ribbon-label">Avisos</span>{" "}
+              <span
+                data-testid="admin-sq-open-reports"
+                data-unread={reportsCount > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${reportsCount > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {reportsCount}
+              </span>
+            </span>
+
+            <span className="vm-admin-ribbon-item">
+              <span className="vm-admin-ribbon-label">Sin leer</span>{" "}
+              <span
+                data-testid="admin-sq-unread-items"
+                data-unread={unreadTotal > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${unreadTotal > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {unreadTotal}
+              </span>
+            </span>
+
+            <span className="vm-admin-ribbon-item">
+              <span className="vm-admin-ribbon-label">Citas</span>{" "}
+              <span
+                data-testid="admin-sq-pending-appointments"
+                data-unread={pendingApptsCount > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${pendingApptsCount > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {pendingApptsCount}
+              </span>
+            </span>
+
+            <span aria-hidden="true" className="vm-admin-ribbon-sep" />
+          </>
+        )}
+
+        <span className="vm-admin-ribbon-item">
+          <span aria-hidden="true" className="vm-admin-ribbon-dot" />
+          <span className="vm-admin-ribbon-label">Estado:</span>{" "}
+          <span className="vm-admin-ribbon-value">{fn?.platform_mode ?? "Operativa"}</span>
         </span>
 
         {fn && (
           <>
-            <span>
-              Inventario: <strong style={{ color: "#EDF3EF" }}>{fn.published_listings} publicados</strong> ·{" "}
-              {fn.draft_listings} borradores
+            <span aria-hidden="true" className="vm-admin-ribbon-sep" />
+
+            <span className="vm-admin-ribbon-item">
+              <span className="vm-admin-ribbon-label">Inventario:</span>{" "}
+              <span className="vm-admin-ribbon-value">{fn.published_listings} publicados</span>
+              <span className="vm-admin-ribbon-muted"> · {fn.draft_listings} borradores</span>
             </span>
-            <span>
-              Solicitudes:{" "}
-              <strong style={{ color: fn.pending_requests > 0 ? "#E5B24A" : "#EDF3EF" }}>
-                {fn.pending_requests} pendientes
-              </strong>
+
+            <span aria-hidden="true" className="vm-admin-ribbon-sep" />
+
+            <span className="vm-admin-ribbon-item">
+              <span className="vm-admin-ribbon-label">Usuarios:</span>{" "}
+              <span className="vm-admin-ribbon-value">{fn.active_users} activos</span>
+              {fn.sanctioned_users > 0 && (
+                <span className="vm-admin-ribbon-muted"> · {fn.sanctioned_users} sancionados</span>
+              )}
             </span>
-            <span>
-              Usuarios: <strong style={{ color: "#EDF3EF" }}>{fn.active_users} activos</strong>
-              {fn.sanctioned_users > 0 ? ` · ${fn.sanctioned_users} sancionados` : ""}
-            </span>
-            {fn.open_reports > 0 && (
-              <span>
-                Avisos: <strong style={{ color: "#E5B24A" }}>{fn.open_reports} abiertos</strong>
-              </span>
-            )}
           </>
         )}
       </div>

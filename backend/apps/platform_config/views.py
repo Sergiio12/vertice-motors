@@ -508,7 +508,13 @@ class AdminStatusRibbonView(APIView):
         from django.db.models import Count
 
         from apps.accounts.models import User
-        from apps.catalog.models import ListingAbuseReport, VehicleListing
+        from apps.catalog.models import (
+            ListingAbuseReport,
+            SellerContactRequest,
+            VehicleListing,
+            ViewingAppointment,
+        )
+        from apps.notifications.models import InAppNotification
 
         state = get_or_bootstrap_state()
         published_cfg = deep_merge_with_defaults(state.published_config)
@@ -521,6 +527,12 @@ class AdminStatusRibbonView(APIView):
             User.objects.values_list("account_status").annotate(total=Count("id"))
         )
         open_reports = ListingAbuseReport.objects.filter(status="open").count()
+        unread_inquiries = SellerContactRequest.objects.filter(status="new").count()
+        pending_appointments = ViewingAppointment.objects.filter(status="pending").count()
+        unread_notifications = InAppNotification.objects.filter(
+            recipient=request.user,
+            is_read=False,
+        ).count()
 
         read_only = bool(ops_cfg.get("read_only_marketplace", False))
         maintenance = bool(ops_cfg.get("maintenance_banner_active", False))
@@ -543,6 +555,10 @@ class AdminStatusRibbonView(APIView):
                     "active_users": int(user_status_map.get("active", 0)),
                     "sanctioned_users": int(user_status_map.get("suspended", 0)),
                     "open_reports": open_reports,
+                    "unread_inquiries": unread_inquiries,
+                    "pending_appointments": pending_appointments,
+                    "unread_notifications": unread_notifications,
+                    "unread_total": unread_inquiries + unread_notifications,
                     "has_unpublished_draft": state.has_unpublished_changes,
                 },
             }

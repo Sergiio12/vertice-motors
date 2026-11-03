@@ -84,6 +84,7 @@ export const Header: React.FC = () => {
   const accountLabel = uiLabel("nav_account", "Mi cuenta");
   const publishLabel = uiLabel("cta_publish", "Solicitar publicación");
   const showHelpShortcut = Boolean(helpLabel) && !seenHrefs.has("/ayuda");
+  const hasUtilityControls = Boolean(vis.allow_user_theme_toggle || showHelpShortcut);
 
   const userFirstName = user?.full_name ? user.full_name.trim().split(/\s+/)[0] : accountLabel;
   const userInitial = (userFirstName || "U").slice(0, 1).toUpperCase();
@@ -146,8 +147,8 @@ export const Header: React.FC = () => {
         </div>
       )}
 
-      <div className="vm-container vm-luxury-header-inner">
-        {/* Ala izquierda (1fr): emblema + identidad corporativa */}
+      <div className="vm-luxury-header-inner">
+        {/* Ala izquierda (1fr): emblema arquitectónico + firma de marca */}
         <Link
           to="/"
           aria-label={vis.brand_name ? undefined : "Inicio"}
@@ -157,21 +158,37 @@ export const Header: React.FC = () => {
             <img
               src={vis.logo_primary_url}
               alt={vis.brand_name || "Logo"}
-              style={{ height: "40px", width: "auto", objectFit: "contain" }}
+              style={{ height: "36px", width: "auto", objectFit: "contain" }}
             />
           ) : (
             <span aria-hidden="true" className="vm-brand-emblem">
               {vis.brand_monogram || "VM"}
             </span>
           )}
-          {vis.brand_name && (
-            <div className="vm-brand-lockup">
-              <span className="vm-brand-wordmark">{vis.brand_name}</span>
-            </div>
-          )}
+          {vis.brand_name && (() => {
+            const parts = vis.brand_name.trim().split(/\s+/);
+            const primaryWord = parts[0] || "";
+            const secondaryWords = parts.slice(1).join(" ");
+            return (
+              <>
+                <span aria-hidden="true" className="vm-brand-divider" />
+                <div className="vm-brand-lockup">
+                  <span className="vm-brand-wordmark">
+                    <span className="vm-brand-wordmark-primary">{primaryWord}</span>
+                    {secondaryWords && (
+                      <>
+                        {" "}
+                        <span className="vm-brand-wordmark-secondary">{secondaryWords}</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              </>
+            );
+          })()}
         </Link>
 
-        {/* Eje central simétrico (auto): cápsula de navegación y comparador */}
+        {/* Eje central simétrico (auto): riel arquitectónico de navegación y comparador */}
         <nav aria-label="Navegación principal" className="vm-desktop-nav">
           <div className="vm-nav-dock">
             {navLinks.map((item) => {
@@ -194,9 +211,9 @@ export const Header: React.FC = () => {
                 <button
                   type="button"
                   onClick={openCompareModal}
-                  className="vm-nav-link"
+                  className={`vm-nav-link${compared.length > 0 ? " has-selection" : ""}`}
                 >
-                  <Scale size={15} aria-hidden="true" />
+                  <Scale size={14} aria-hidden="true" />
                   <span>{compareLabel}</span>
                   {compared.length > 0 && (
                     <>
@@ -210,36 +227,48 @@ export const Header: React.FC = () => {
           </div>
         </nav>
 
-        {/* Ala derecha (1fr): controles ejecutivos de ayuda y sesión */}
+        {/* Ala derecha (1fr): clúster unificado de utilidades y sesión */}
         <div className="vm-desktop-actions">
-          {vis.allow_user_theme_toggle && (
-            <button
-              type="button"
-              className="vm-btn vm-btn-ghost"
-              onClick={() => {
-                const current = userThemeOverride ?? vis.theme_mode;
-                setUserThemeOverride(current === "dark" ? "light" : "dark");
-              }}
-              aria-label={
-                (userThemeOverride ?? vis.theme_mode) === "dark"
-                  ? "Cambiar a variante esmeralda"
-                  : "Cambiar a variante negro profundo"
-              }
-              style={{ padding: "0.5rem 0.7rem" }}
-            >
-              <SunMoon size={18} aria-hidden="true" />
-            </button>
-          )}
+          {hasUtilityControls && (
+            <div className="vm-header-utility-cluster">
+              {vis.allow_user_theme_toggle && (
+                <button
+                  type="button"
+                  className="vm-header-icon-btn"
+                  onClick={() => {
+                    const current = userThemeOverride ?? vis.theme_mode;
+                    setUserThemeOverride(current === "dark" ? "light" : "dark");
+                  }}
+                  aria-label={
+                    (userThemeOverride ?? vis.theme_mode) === "dark"
+                      ? "Cambiar a variante esmeralda"
+                      : "Cambiar a variante negro profundo"
+                  }
+                  title={
+                    (userThemeOverride ?? vis.theme_mode) === "dark"
+                      ? "Cambiar a variante esmeralda"
+                      : "Cambiar a variante negro profundo"
+                  }
+                >
+                  <SunMoon size={16} aria-hidden="true" />
+                </button>
+              )}
 
-          {showHelpShortcut && (
-            <Link
-              to="/ayuda"
-              aria-current={location.pathname === "/ayuda" ? "page" : undefined}
-              className={`vm-header-utility-link${location.pathname === "/ayuda" ? " is-active" : ""}`}
-            >
-              <CircleHelp size={15} aria-hidden="true" />
-              <span>{helpLabel}</span>
-            </Link>
+              {vis.allow_user_theme_toggle && showHelpShortcut && (
+                <span aria-hidden="true" className="vm-session-divider" />
+              )}
+
+              {showHelpShortcut && (
+                <Link
+                  to="/ayuda"
+                  aria-current={location.pathname === "/ayuda" ? "page" : undefined}
+                  className={`vm-header-utility-link${location.pathname === "/ayuda" ? " is-active" : ""}`}
+                >
+                  <CircleHelp size={14} aria-hidden="true" />
+                  <span>{helpLabel}</span>
+                </Link>
+              )}
+            </div>
           )}
 
           {user ? (
@@ -257,6 +286,8 @@ export const Header: React.FC = () => {
                 </Link>
               )}
 
+              {accountLabel && <span aria-hidden="true" className="vm-session-divider" />}
+
               <button
                 type="button"
                 className="vm-logout-btn"
@@ -264,34 +295,34 @@ export const Header: React.FC = () => {
                 aria-label="Cerrar sesión"
                 title="Cerrar sesión"
               >
-                <LogOut size={16} aria-hidden="true" />
+                <LogOut size={15} aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <>
+            <div className="vm-guest-actions">
               {accessLabel && (
-                <Link to="/acceso" className="vm-btn vm-btn-secondary">
+                <Link to="/acceso" className="vm-header-guest-link">
                   {accessLabel}
                 </Link>
               )}
               {isFeatureEnabled("user_listing_publication") && publishLabel && (
-                <Link to="/acceso?next=/mi-cuenta" className="vm-btn vm-btn-primary">
+                <Link to="/acceso?next=/mi-cuenta" className="vm-header-cta-btn">
                   {publishLabel}
                 </Link>
               )}
-            </>
+            </div>
           )}
         </div>
 
         <button
           type="button"
-          className="vm-btn vm-btn-secondary vm-mobile-menu-toggle"
+          className="vm-mobile-menu-toggle"
           aria-expanded={mobileOpen}
           aria-controls="vm-mobile-drawer"
           aria-label={mobileOpen ? "Cerrar menú" : "Abrir menú"}
           onClick={() => setMobileOpen((prev) => !prev)}
         >
-          {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+          {mobileOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
         </button>
       </div>
 
@@ -305,97 +336,121 @@ export const Header: React.FC = () => {
           />
           <div id="vm-mobile-drawer" className="vm-mobile-drawer">
             <div className="vm-container" style={{ display: "grid", gap: "8px" }}>
-            {navLinks.map((item) => {
-              const active = isNavItemActive(item.href, location.pathname, location.search);
-              return (
-                <Link
-                  key={item.href}
-                  to={item.href}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setMobileOpen(false)}
-                  className={`vm-mobile-drawer-link${active ? " is-active" : ""}`}
+              {navLinks.map((item) => {
+                const active = isNavItemActive(item.href, location.pathname, location.search);
+                return (
+                  <Link
+                    key={item.href}
+                    to={item.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={`vm-mobile-drawer-link${active ? " is-active" : ""}`}
+                  >
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+
+              {isFeatureEnabled("vehicle_comparison") && compareLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    openCompareModal();
+                  }}
+                  className="vm-mobile-drawer-link"
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    fontFamily: "inherit",
+                    cursor: "pointer",
+                  }}
                 >
-                  <span>{item.label}</span>
+                  <span>
+                    {compareLabel} ({compared.length}/3)
+                  </span>
+                </button>
+              )}
+
+              {showHelpShortcut && (
+                <Link
+                  to="/ayuda"
+                  onClick={() => setMobileOpen(false)}
+                  className={`vm-mobile-drawer-link${location.pathname === "/ayuda" ? " is-active" : ""}`}
+                >
+                  <span>{helpLabel}</span>
                 </Link>
-              );
-            })}
+              )}
 
-            {isFeatureEnabled("vehicle_comparison") && compareLabel && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  openCompareModal();
-                }}
-                className="vm-mobile-drawer-link"
+              {vis.allow_user_theme_toggle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = userThemeOverride ?? vis.theme_mode;
+                    setUserThemeOverride(current === "dark" ? "light" : "dark");
+                  }}
+                  className="vm-mobile-drawer-link"
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    fontFamily: "inherit",
+                    cursor: "pointer",
+                  }}
+                >
+                  <span>
+                    {(userThemeOverride ?? vis.theme_mode) === "dark"
+                      ? "Cambiar a variante esmeralda"
+                      : "Cambiar a variante negro profundo"}
+                  </span>
+                  <SunMoon size={16} aria-hidden="true" />
+                </button>
+              )}
+
+              <div
                 style={{
-                  width: "100%",
-                  textAlign: "left",
-                  fontFamily: "inherit",
-                  cursor: "pointer",
+                  borderTop: "1px solid var(--vm-border-subtle)",
+                  paddingTop: "12px",
+                  marginTop: "4px",
+                  display: "grid",
+                  gap: "10px",
                 }}
               >
-                <span>
-                  {compareLabel} ({compared.length}/3)
-                </span>
-              </button>
-            )}
-
-            {showHelpShortcut && (
-              <Link
-                to="/ayuda"
-                onClick={() => setMobileOpen(false)}
-                className={`vm-mobile-drawer-link${location.pathname === "/ayuda" ? " is-active" : ""}`}
-              >
-                <span>{helpLabel}</span>
-              </Link>
-            )}
-
-            <div
-              style={{
-                borderTop: "1px solid var(--vm-border-subtle)",
-                paddingTop: "12px",
-                marginTop: "4px",
-                display: "grid",
-                gap: "10px",
-              }}
-            >
-              {user ? (
-                <>
-                  <Link
-                    to="/mi-cuenta"
-                    onClick={() => setMobileOpen(false)}
-                    className="vm-btn vm-btn-primary"
-                  >
-                    {accountLabel || "Mi cuenta"}
-                  </Link>
-                  <button type="button" onClick={handleLogout} className="vm-btn vm-btn-ghost">
-                    Cerrar sesión
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Link
-                    to="/acceso"
-                    onClick={() => setMobileOpen(false)}
-                    className="vm-btn vm-btn-secondary"
-                  >
-                    {accessLabel || "Acceder"}
-                  </Link>
-                  {isFeatureEnabled("user_listing_publication") && publishLabel && (
+                {user ? (
+                  <>
                     <Link
-                      to="/acceso?next=/mi-cuenta"
+                      to="/mi-cuenta"
                       onClick={() => setMobileOpen(false)}
                       className="vm-btn vm-btn-primary"
                     >
-                      {publishLabel}
+                      {accountLabel || "Mi cuenta"}
                     </Link>
-                  )}
-                </>
-              )}
+                    <button type="button" onClick={handleLogout} className="vm-btn vm-btn-ghost">
+                      Cerrar sesión
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      to="/acceso"
+                      onClick={() => setMobileOpen(false)}
+                      className="vm-btn vm-btn-secondary"
+                    >
+                      {accessLabel || "Acceder"}
+                    </Link>
+                    {isFeatureEnabled("user_listing_publication") && publishLabel && (
+                      <Link
+                        to="/acceso?next=/mi-cuenta"
+                        onClick={() => setMobileOpen(false)}
+                        className="vm-btn vm-btn-primary"
+                      >
+                        {publishLabel}
+                      </Link>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
-        </div>
         </>
       )}
     </header>
