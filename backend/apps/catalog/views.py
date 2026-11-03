@@ -1003,6 +1003,65 @@ class AdminModerationQueueView(APIView):
             )
             row["moderation_hints_es"] = hints
 
+            from apps.catalog.calculators import compute_market_price_indicator
+
+            ind = compute_market_price_indicator(
+                category_slug=raw_obj.category.slug,
+                year=raw_obj.year,
+                mileage_km=raw_obj.mileage_km,
+                power_cv=raw_obj.power_cv,
+                fuel_type=raw_obj.fuel_type,
+                transmission=raw_obj.transmission,
+                price_eur=raw_obj.price_eur,
+            )
+            dev_pct = float(ind.get("deviation_pct", 0.0) or 0.0)
+            ref_eur = int(ind.get("reference_eur", 0) or 0)
+            is_anom = abs(dev_pct) >= 32.0
+            if dev_pct <= -32.0:
+                p_fmt = f"{raw_obj.price_eur:,}".replace(",", ".")
+                r_fmt = f"{ref_eur:,}".replace(",", ".")
+                anomaly_warn = (
+                    f"Atención: el importe solicitado ({p_fmt} €) está un {abs(int(round(dev_pct)))} % por debajo "
+                    f"de la referencia estimada ({r_fmt} €). Verifique posible error tipográfico o señal antifraude."
+                )
+            elif dev_pct >= 32.0:
+                p_fmt = f"{raw_obj.price_eur:,}".replace(",", ".")
+                r_fmt = f"{ref_eur:,}".replace(",", ".")
+                anomaly_warn = (
+                    f"Nota comercial: el precio solicitado ({p_fmt} €) supera en un {int(round(dev_pct))} % "
+                    f"la referencia orientativa ({r_fmt} €). Confirme equipamiento especial o edición limitada."
+                )
+            else:
+                anomaly_warn = ""
+
+            row["price_triage"] = {
+                "tier": ind.get("tier", "fair_price"),
+                "label_es": ind.get("label", "Precio en mercado"),
+                "reference_eur": ref_eur,
+                "deviation_pct": round(dev_pct, 1),
+                "is_anomalous": is_anom,
+                "anomaly_warning_es": anomaly_warn,
+            }
+
+            templates: list[str] = []
+            if photo_count < 3:
+                templates.append(
+                    "Por favor, incorpore al menos 3 fotografías reales y luminosas (exterior, interior y cuadro)."
+                )
+            if desc_len < 60:
+                templates.append(
+                    "Amplíe la descripción indicando historial de mantenimiento, estado general y número de llaves."
+                )
+            if is_anom:
+                templates.append(
+                    "Por favor, confirme que el precio de venta indicado es correcto y detalle equipamiento o estado."
+                )
+            if not templates:
+                templates.append(
+                    "Ficha revisada: agradeceríamos confirmar disponibilidad actual antes de su publicación."
+                )
+            row["quick_review_templates_es"] = templates
+
         return Response(
             {
                 "results": serialized,
@@ -2413,6 +2472,46 @@ class PublicListingTripEnergyEstimateView(APIView):
         return Response(payload, status=status.HTTP_200_OK)
 
 
+class PublicListingTargetInstallmentView(APIView):
+    """Calcula en servidor la entrada necesaria para una cuota objetivo y el ahorro por amortización anticipada."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, slug: str):
+        from apps.catalog.calculators import calculate_target_installment_plan
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner"),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            target_monthly = int(data.get("target_monthly_eur", 450) or 450)
+            months = int(data.get("months", 60) or 60)
+            extra_prepay = int(data.get("extra_prepayment_eur", 0) or 0)
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_target_params", "message": "Importes numéricos no válidos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = calculate_target_installment_plan(
+            price_eur=listing.price_eur,
+            target_monthly_eur=target_monthly,
+            months=months,
+            extra_prepayment_eur=extra_prepay,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 class PublicVehicleCompareView(APIView):
     """Genera matriz comparativa en servidor con destacados objetivos (mejor precio, menor km, mayor potencia)."""
 
@@ -3380,7 +3479,12 @@ class PublicListingEconomyCheckView(APIView):
         body = request.data if isinstance(request.data, dict) else {}
         try:
             income = int(body.get("monthly_net_income_eur", 2400))
-            dp = int(body.get("down_payment_eur", 4000))
+            if "down_payment_eur" in body and body.get("down_payment_eur") is not None:
+                dp = int(body.get("down_payment_eur", 4000))
+            elif "down_payment_pct" in body and body.get("down_payment_pct") is not None:
+                dp = int(round(listing.price_eur * (float(body.get("down_payment_pct", 20.0)) / 100.0)))
+            else:
+                dp = 4000
             months = int(body.get("months", 60))
             annual_km = int(body.get("annual_km", 15000))
         except (TypeError, ValueError):

@@ -41,6 +41,8 @@ interface HomeCuratedPayload {
   exclusive_opportunities?: VehicleListing[];
   most_searched_brands?: CuratedBrandHighlight[];
   sports_vehicles?: VehicleListing[];
+  premium_suvs?: VehicleListing[];
+  executive_sedans?: VehicleListing[];
   hybrid_electric_vehicles?: VehicleListing[];
   editorial_selection?: {
     vehicle: VehicleListing;
@@ -49,7 +51,14 @@ interface HomeCuratedPayload {
   } | null;
 }
 
-type CuratedTabKey = "featured" | "arrivals" | "opportunities" | "sports" | "electrified";
+type CuratedTabKey =
+  | "featured"
+  | "arrivals"
+  | "opportunities"
+  | "sports"
+  | "suvs"
+  | "sedans"
+  | "electrified";
 
 function resolveSectionText(configuredValue: string | undefined, fallback: string): string {
   if (configuredValue !== undefined) {
@@ -1035,6 +1044,16 @@ export const HomePage: React.FC = () => {
                   items: curated.sports_vehicles ?? [],
                 },
                 {
+                  key: "suvs" as const,
+                  label: "SUV de referencia",
+                  items: curated.premium_suvs ?? [],
+                },
+                {
+                  key: "sedans" as const,
+                  label: "Berlinas ejecutivas",
+                  items: curated.executive_sedans ?? [],
+                },
+                {
                   key: "electrified" as const,
                   label: "Híbridos y eléctricos",
                   items: curated.hybrid_electric_vehicles ?? [],
@@ -1264,7 +1283,10 @@ export const HomePage: React.FC = () => {
                     onClick={() => setCuratedTab(col.key)}
                     className={`vm-segment-pill${isSelected ? " is-active" : ""}`}
                   >
-                    {col.label}
+                    <span>{col.label}</span>{" "}
+                    <span className="vm-mono" style={{ fontSize: "0.75rem", opacity: 0.84 }}>
+                      ({col.items.length})
+                    </span>
                   </button>
                 );
               })}
@@ -1465,6 +1487,80 @@ export const HomePage: React.FC = () => {
                 </Link>
               </TiltShowcaseCard>
             )}
+          </div>
+
+          <div
+            data-testid="vm-home-lifestyle-curators"
+            aria-label="Selecciones por estilo de conducción"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 235px), 1fr))",
+              gap: "12px",
+              marginTop: "16px",
+              minWidth: 0,
+            }}
+          >
+            {[
+              {
+                badge: "260+ CV",
+                title: "Gran Turismo y Deportivos",
+                subtitle: "Respuesta dinámica, chasis afinado y emoción pura",
+                to: "/catalogo?min_power=260&ordering=-power_cv",
+              },
+              {
+                badge: "ZBE CERO · ECO",
+                title: "Movilidad Urbana sin Restricciones",
+                subtitle: "Híbridos y eléctricos con libre acceso al centro",
+                to: "/catalogo?dgt_badge=ECO",
+              },
+              {
+                badge: "Confort",
+                title: "Gran Viaje Automático",
+                subtitle: "Transmisión automática y kilometraje contenido",
+                to: "/catalogo?transmission=automatico&max_km=45000",
+              },
+            ].map((curator) => (
+              <TiltShowcaseCard key={curator.title} maxTiltDeg={2.4} style={{ minWidth: 0 }}>
+                <SpotlightSurface
+                  className="vm-card"
+                  style={{ padding: 0, minWidth: 0, height: "100%", borderColor: "var(--vm-border-subtle)" }}
+                >
+                  <Link
+                    to={curator.to}
+                    style={{
+                      display: "grid",
+                      gap: "6px",
+                      padding: "14px 16px",
+                      textDecoration: "none",
+                      color: "inherit",
+                      height: "100%",
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <span
+                        className="vm-mono"
+                        style={{
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          color: "var(--vm-brand-accent)",
+                          letterSpacing: "0.04em",
+                        }}
+                      >
+                        {curator.badge}
+                      </span>
+                      <ArrowRight size={15} aria-hidden="true" style={{ color: "var(--vm-brand-accent)", flexShrink: 0 }} />
+                    </div>
+                    <strong style={{ fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
+                      {curator.title}
+                    </strong>
+                    <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)", lineHeight: 1.45 }}>
+                      {curator.subtitle}
+                    </span>
+                  </Link>
+                </SpotlightSurface>
+              </TiltShowcaseCard>
+            ))}
           </div>
 
           <div

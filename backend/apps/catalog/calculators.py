@@ -3291,6 +3291,107 @@ def calculate_trip_and_energy_cost(
     }
 
 
+def calculate_target_installment_plan(
+    *,
+    price_eur: int,
+    target_monthly_eur: int,
+    months: int = 60,
+    extra_prepayment_eur: int = 0,
+) -> dict[str, Any]:
+    """
+    Resuelve en servidor la entrada necesaria para alcanzar una cuota mensual objetivo
+    y el ahorro real en intereses / meses al amortizar anticipadamente en el mes 12.
+    """
+    regional_cfg = get_published_section("regional")
+    max_months = int(regional_cfg.get("max_financing_months", 96))
+    clean_price = max(500, int(price_eur or 500))
+    clean_target = max(50, int(target_monthly_eur or 350))
+    clean_months = max(12, min(max_months, int(months or 60)))
+    clean_prepay = max(0, min(clean_price, int(extra_prepayment_eur or 0)))
+
+    tin_pct = float(regional_cfg.get("reference_tin_pct", 6.45))
+    monthly_rate = (tin_pct / 100.0) / 12.0
+
+    if monthly_rate <= 0:
+        factor = 1.0 / clean_months
+    else:
+        factor = (monthly_rate * ((1.0 + monthly_rate) ** clean_months)) / (
+            ((1.0 + monthly_rate) ** clean_months) - 1.0
+        )
+
+    affordable_principal = clean_target / factor
+    required_down_payment_eur = max(0, min(clean_price, int(round(clean_price - affordable_principal))))
+    required_down_payment_pct = round((required_down_payment_eur / clean_price) * 100.0, 1)
+    recommended_slider_pct = max(0, min(70, int(round(required_down_payment_pct / 5.0) * 5)))
+    feasible = required_down_payment_pct <= 70.0
+
+    sim_quote = calculate_vehicle_quote(
+        price_eur=clean_price,
+        down_payment_pct=recommended_slider_pct,
+        months=clean_months,
+    )
+    resulting_monthly_eur = int(sim_quote["financing"]["monthly_installment_eur"])
+    base_principal = float(sim_quote["financing"]["principal_eur"])
+    base_installment = max(1.0, float(resulting_monthly_eur))
+
+    interest_saved = 0
+    months_reduced = 0
+    if clean_prepay > 0 and base_principal > 0 and resulting_monthly_eur > 0:
+        # Simulación mes a mes sin amortización extra vs. amortizando en el mes 12 reduciendo plazo
+        bal_std = base_principal
+        int_std = 0.0
+        m_std = 0
+        while bal_std > 0.5 and m_std < clean_months + 12:
+            m_std += 1
+            i_m = bal_std * monthly_rate
+            int_std += i_m
+            pay = min(bal_std + i_m, base_installment)
+            bal_std = max(0.0, bal_std + i_m - pay)
+
+        bal_pre = base_principal
+        int_pre = 0.0
+        m_pre = 0
+        while bal_pre > 0.5 and m_pre < clean_months + 12:
+            m_pre += 1
+            i_m = bal_pre * monthly_rate
+            int_pre += i_m
+            pay = min(bal_pre + i_m, base_installment)
+            bal_pre = max(0.0, bal_pre + i_m - pay)
+            if m_pre == 12 and bal_pre > 0:
+                bal_pre = max(0.0, bal_pre - float(clean_prepay))
+
+        interest_saved = max(0, int(round(int_std - int_pre)))
+        months_reduced = max(0, m_std - m_pre)
+
+    req_fmt = f"{required_down_payment_eur:,}".replace(",", ".")
+    tgt_fmt = f"{clean_target:,}".replace(",", ".")
+    if feasible:
+        summary_es = (
+            f"Para situar tu cuota en torno a {tgt_fmt} €/mes a {clean_months} meses necesitas una entrada "
+            f"aproximada de {req_fmt} € ({recommended_slider_pct} % en el selector)."
+        )
+    else:
+        summary_es = (
+            f"Alcanzar {tgt_fmt} €/mes exigiría aportar {req_fmt} € ({required_down_payment_pct} % del precio). "
+            f"Prueba a ampliar el plazo de financiación o ajustar la cuota objetivo."
+        )
+
+    return {
+        "feasible": feasible,
+        "target_monthly_eur": clean_target,
+        "months": clean_months,
+        "required_down_payment_eur": required_down_payment_eur,
+        "required_down_payment_pct": required_down_payment_pct,
+        "recommended_slider_pct": recommended_slider_pct,
+        "resulting_monthly_eur": resulting_monthly_eur,
+        "extra_prepayment_eur": clean_prepay,
+        "interest_saved_with_prepayment_eur": interest_saved,
+        "months_reduced_with_prepayment": months_reduced,
+        "summary_es": summary_es,
+    }
+
+
+
 
 
 

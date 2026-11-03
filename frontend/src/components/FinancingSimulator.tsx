@@ -60,6 +60,23 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
     recommended_down_payment_eur: number;
     plain_verdict_es: string;
   } | null>(null);
+  const [targetOpen, setTargetOpen] = useState<boolean>(false);
+  const [targetMonthlyInput, setTargetMonthlyInput] = useState<string>("450");
+  const [extraPrepayInput, setExtraPrepayInput] = useState<string>("5000");
+  const [targetLoading, setTargetLoading] = useState<boolean>(false);
+  const [targetPlan, setTargetPlan] = useState<{
+    feasible: boolean;
+    target_monthly_eur: number;
+    months: number;
+    required_down_payment_eur: number;
+    required_down_payment_pct: number;
+    recommended_slider_pct: number;
+    resulting_monthly_eur: number;
+    extra_prepayment_eur: number;
+    interest_saved_with_prepayment_eur: number;
+    months_reduced_with_prepayment: number;
+    summary_es: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -124,11 +141,13 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
             value={downPaymentPct}
             onChange={(e) => setDownPaymentPct(Number(e.target.value))}
           >
-            {[10, 20, 30, 40, 50].map((pct) => (
-              <option key={pct} value={pct}>
-                {pct}% de entrada {fin && fin.down_payment_pct === pct ? `(${formatPrice(fin.down_payment_eur)})` : ""}
-              </option>
-            ))}
+            {[0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70]
+              .filter((pct) => pct > 0 || downPaymentPct === 0)
+              .map((pct) => (
+                <option key={pct} value={pct}>
+                  {pct}% de entrada {fin && fin.down_payment_pct === pct ? `(${formatPrice(fin.down_payment_eur)})` : ""}
+                </option>
+              ))}
           </select>
         </div>
 
@@ -383,7 +402,172 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
               ? "Ocultar encaje en mis ingresos"
               : "Comprobar encaje en mis ingresos"}
           </button>
+
+          <button
+            type="button"
+            aria-expanded={targetOpen}
+            onClick={() => setTargetOpen((v) => !v)}
+            className="vm-btn vm-btn-secondary vm-btn-sm"
+          >
+            {targetOpen
+              ? "Ocultar cuota objetivo"
+              : "Ajustar entrada para llegar a mi cuota ideal"}
+          </button>
         </div>
+
+        {targetOpen && (
+          <div
+            style={{
+              padding: "14px",
+              borderRadius: "var(--vm-radius-md)",
+              backgroundColor: "var(--vm-bg-elevated)",
+              border: "1px solid var(--vm-border-subtle)",
+              display: "grid",
+              gap: "10px",
+              minWidth: 0,
+            }}
+          >
+            <strong style={{ fontSize: "0.92rem" }}>
+              Optimizador de cuota objetivo y amortización anticipada (cálculo en servidor)
+            </strong>
+            <div className="vm-mobile-pair-grid">
+              <div>
+                <label
+                  htmlFor="fin-target-monthly"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Cuota mensual deseada (€/mes)
+                </label>
+                <input
+                  id="fin-target-monthly"
+                  type="number"
+                  min={50}
+                  step={25}
+                  className="vm-input"
+                  value={targetMonthlyInput}
+                  onChange={(e) => setTargetMonthlyInput(e.target.value)}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="fin-extra-prepay"
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                >
+                  Amortización extra opcional al mes 12 (€)
+                </label>
+                <input
+                  id="fin-extra-prepay"
+                  type="number"
+                  min={0}
+                  step={500}
+                  className="vm-input"
+                  value={extraPrepayInput}
+                  onChange={(e) => setExtraPrepayInput(e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <button
+                type="button"
+                className="vm-btn vm-btn-primary vm-btn-sm"
+                disabled={targetLoading}
+                onClick={async () => {
+                  setTargetLoading(true);
+                  try {
+                    const res = await apiRequest<NonNullable<typeof targetPlan>>(
+                      `/api/v1/catalog/listings/${slug}/target-installment/`,
+                      {
+                        method: "POST",
+                        body: {
+                          target_monthly_eur: Math.max(50, Number(targetMonthlyInput) || 450),
+                          months,
+                          extra_prepayment_eur: Math.max(0, Number(extraPrepayInput) || 0),
+                        },
+                      }
+                    );
+                    if (res && typeof res.required_down_payment_eur === "number") {
+                      setTargetPlan(res);
+                    }
+                  } catch {
+                    setTargetPlan(null);
+                  } finally {
+                    setTargetLoading(false);
+                  }
+                }}
+              >
+                {targetLoading ? "Calculando en servidor..." : "Calcular entrada necesaria"}
+              </button>
+            </div>
+
+            {targetPlan && (
+              <div
+                data-testid="vm-target-installment-panel"
+                role="status"
+                style={{
+                  padding: "12px",
+                  borderRadius: "var(--vm-radius-sm)",
+                  backgroundColor: "var(--vm-bg-surface)",
+                  border: "1px solid var(--vm-border-emerald)",
+                  display: "grid",
+                  gap: "10px",
+                  minWidth: 0,
+                }}
+              >
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                      Entrada necesaria ({targetPlan.required_down_payment_pct} %)
+                    </span>
+                    <strong className="vm-mono" style={{ fontSize: "1.02rem", color: "var(--vm-accent-ink)" }}>
+                      {formatPrice(targetPlan.required_down_payment_eur)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                      Cuota resultante ({targetPlan.recommended_slider_pct} %)
+                    </span>
+                    <strong className="vm-mono" style={{ fontSize: "1.02rem", color: "var(--vm-text-primary)" }}>
+                      {formatPrice(targetPlan.resulting_monthly_eur)}/mes
+                    </strong>
+                  </div>
+                  {targetPlan.extra_prepayment_eur > 0 && (
+                    <div>
+                      <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                        Ahorro amortizando {formatPrice(targetPlan.extra_prepayment_eur)}
+                      </span>
+                      <strong className="vm-mono" style={{ fontSize: "0.95rem", color: "var(--vm-brand-accent)" }}>
+                        {formatPrice(targetPlan.interest_saved_with_prepayment_eur)} · -{targetPlan.months_reduced_with_prepayment} meses
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                  {targetPlan.summary_es}
+                </p>
+
+                <div>
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                    onClick={() => setDownPaymentPct(targetPlan.recommended_slider_pct)}
+                  >
+                    <span>Aplicar entrada recomendada</span>{" "}
+                    <span className="vm-mono" style={{ fontSize: "0.76rem" }}>
+                      ({targetPlan.recommended_slider_pct} %)
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {economyOpen && (
           <div
@@ -443,9 +627,9 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
                 disabled={economyLoading}
                 onClick={async () => {
                   setEconomyLoading(true);
-                  const dpEur = fin
-                    ? fin.down_payment_eur
-                    : Math.round((priceEur * downPaymentPct) / 100);
+                  const dpPayload = fin
+                    ? { down_payment_eur: fin.down_payment_eur }
+                    : { down_payment_pct: downPaymentPct };
                   try {
                     const res = await apiRequest<NonNullable<typeof economyCheck>>(
                       `/api/v1/catalog/listings/${slug}/economy-check/`,
@@ -453,7 +637,7 @@ export const FinancingSimulator: React.FC<FinancingSimulatorProps> = ({ slug, pr
                         method: "POST",
                         body: {
                           monthly_net_income_eur: Math.max(600, Number(monthlyNetIncomeEur) || 2400),
-                          down_payment_eur: dpEur,
+                          ...dpPayload,
                           months,
                           annual_km: economyAnnualKm,
                         },

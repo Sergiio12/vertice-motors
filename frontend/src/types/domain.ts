@@ -302,6 +302,15 @@ export interface VehicleListing {
   seller_badge_es?: string;
   moderation_readiness_es?: string;
   moderation_hints_es?: string[];
+  price_triage?: {
+    tier: string;
+    label_es: string;
+    reference_eur: number;
+    deviation_pct: number;
+    is_anomalous: boolean;
+    anomaly_warning_es: string;
+  };
+  quick_review_templates_es?: string[];
   images?: ListingImage[];
   price_history?: ListingPriceHistoryItem[];
   is_featured: boolean;

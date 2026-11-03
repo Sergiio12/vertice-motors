@@ -1119,11 +1119,57 @@ export const AdminWorkspacePage: React.FC = () => {
               </div>
             )}
 
+            {inspectedListing.price_triage && (
+              <div
+                data-testid="vm-admin-moderation-price-triage"
+                style={{
+                  padding: "12px",
+                  borderRadius: "var(--vm-radius-md)",
+                  background: inspectedListing.price_triage.is_anomalous
+                    ? "rgba(239, 68, 68, 0.08)"
+                    : "var(--vm-bg-elevated)",
+                  border: inspectedListing.price_triage.is_anomalous
+                    ? "1px solid var(--vm-status-danger)"
+                    : "1px solid var(--vm-border-subtle)",
+                  display: "grid",
+                  gap: "6px",
+                  fontSize: "0.82rem",
+                  minWidth: 0,
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
+                  <strong style={{ color: "var(--vm-text-primary)" }}>
+                    Triaje de precio frente a mercado
+                  </strong>
+                  <span className="vm-mono" style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
+                    Ref. {formatPrice(inspectedListing.price_triage.reference_eur)} (
+                    {inspectedListing.price_triage.deviation_pct > 0 ? "+" : ""}
+                    {inspectedListing.price_triage.deviation_pct} %)
+                  </span>
+                </div>
+                <span style={{ color: "var(--vm-text-secondary)" }}>
+                  Diagnóstico: <strong style={{ color: "var(--vm-text-primary)" }}>{inspectedListing.price_triage.label_es}</strong>
+                </span>
+                {inspectedListing.price_triage.is_anomalous && inspectedListing.price_triage.anomaly_warning_es && (
+                  <p
+                    style={{
+                      margin: "2px 0 0",
+                      color: "var(--vm-text-primary)",
+                      fontWeight: 600,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {inspectedListing.price_triage.anomaly_warning_es}
+                  </p>
+                )}
+              </div>
+            )}
+
             {inspectedListing.status === "pending_moderation" && (
-              <div>
+              <div style={{ display: "grid", gap: "8px", minWidth: 0 }}>
                 <label
                   htmlFor="vm-drawer-review-note"
-                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}
+                  style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
                 >
                   Nota para el vendedor (opcional al aprobar, recomendada al solicitar corrección)
                 </label>
@@ -1141,6 +1187,40 @@ export const AdminWorkspacePage: React.FC = () => {
                     })
                   }
                 />
+
+                {inspectedListing.quick_review_templates_es &&
+                  inspectedListing.quick_review_templates_es.length > 0 && (
+                    <div style={{ display: "grid", gap: "6px" }}>
+                      <span style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                        Plantillas rápidas de revisión (1 toque):
+                      </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {inspectedListing.quick_review_templates_es.map((tpl) => (
+                          <button
+                            key={tpl}
+                            type="button"
+                            className="vm-btn vm-btn-ghost vm-btn-sm"
+                            style={{
+                              fontSize: "0.76rem",
+                              textAlign: "left",
+                              whiteSpace: "normal",
+                              height: "auto",
+                              minHeight: "34px",
+                              padding: "6px 10px",
+                            }}
+                            onClick={() =>
+                              setRejectNotes((prev) => ({
+                                ...prev,
+                                [inspectedListing.public_id]: tpl,
+                              }))
+                            }
+                          >
+                            {tpl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
 

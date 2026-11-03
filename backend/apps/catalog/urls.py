@@ -22,6 +22,11 @@ urlpatterns = [
         name="catalog-listing-regional-transfer-matrix",
     ),
     path("catalog/listings/<slug:slug>/financing-scenarios/", views.PublicListingFinancingScenariosView.as_view(), name="catalog-listing-financing-scenarios"),
+    path(
+        "catalog/listings/<slug:slug>/target-installment/",
+        views.PublicListingTargetInstallmentView.as_view(),
+        name="catalog-listing-target-installment",
+    ),
     path("catalog/listings/<slug:slug>/cash-vs-financing/", views.PublicListingCashVsFinancingView.as_view(), name="catalog-listing-cash-vs-financing"),
     path("catalog/listings/<slug:slug>/economy-check/", views.PublicListingEconomyCheckView.as_view(), name="catalog-listing-economy-check"),
     path("catalog/listings/<slug:slug>/zbe-mobility-check/", views.PublicListingZbeMobilityCheckView.as_view(), name="catalog-listing-zbe-mobility-check"),
