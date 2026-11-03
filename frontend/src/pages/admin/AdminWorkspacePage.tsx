@@ -288,7 +288,9 @@ export const AdminWorkspacePage: React.FC = () => {
   const [modListings, setModListings] = useState<VehicleListing[]>([]);
   const [modCounts, setModCounts] = useState<Record<string, number>>({});
   const [modTriageSummary, setModTriageSummary] = useState<AdminModerationTriageSummary | null>(null);
-  const [modFilter, setModFilter] = useState<string>("");
+  const [modFilter, setModFilter] = useState<string>(() =>
+    searchParams.get("tab") === "moderation" ? searchParams.get("status") ?? "" : ""
+  );
   const [modCategoryFilter, setModCategoryFilter] = useState<string>("");
   const [modReadinessFilter, setModReadinessFilter] = useState<string>("");
   const [modSearch, setModSearch] = useState<string>("");
@@ -301,7 +303,9 @@ export const AdminWorkspacePage: React.FC = () => {
   // Avisos de usuarios
   const [abuseReports, setAbuseReports] = useState<AbuseReportItem[]>([]);
   const [abuseReportsSummary, setAbuseReportsSummary] = useState<AdminReportsSummary | null>(null);
-  const [reportFilter, setReportFilter] = useState<string>("");
+  const [reportFilter, setReportFilter] = useState<string>(() =>
+    searchParams.get("tab") === "reports" ? searchParams.get("status") ?? "" : ""
+  );
   const [reportSearch, setReportSearch] = useState<string>("");
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
 
@@ -312,9 +316,25 @@ export const AdminWorkspacePage: React.FC = () => {
     reviewed_count: number;
     total_count: number;
   } | null>(null);
-  const [valFilterStatus, setValFilterStatus] = useState<"pending" | "reviewed" | "">("");
+  const [valFilterStatus, setValFilterStatus] = useState<"pending" | "reviewed" | "">(() => {
+    const st = searchParams.get("tab") === "valuations" ? searchParams.get("status") : "";
+    return st === "pending" || st === "reviewed" ? st : "";
+  });
+  const [valSearch, setValSearch] = useState<string>("");
   const [valAmountDrafts, setValAmountDrafts] = useState<Record<string, string>>({});
   const [valNotesDrafts, setValNotesDrafts] = useState<Record<string, string>>({});
+
+  const urlStatusParam = searchParams.get("status") ?? "";
+  useEffect(() => {
+    if (!urlStatusParam) return;
+    if (activeTab === "moderation") {
+      setModFilter(urlStatusParam);
+    } else if (activeTab === "valuations" && (urlStatusParam === "pending" || urlStatusParam === "reviewed")) {
+      setValFilterStatus(urlStatusParam);
+    } else if (activeTab === "reports") {
+      setReportFilter(urlStatusParam);
+    }
+  }, [activeTab, urlStatusParam]);
 
   // Cuentas de usuarios y roles
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
@@ -564,6 +584,16 @@ export const AdminWorkspacePage: React.FC = () => {
     });
   }, [usersList, userRoleFilter, userSearch]);
 
+  const filteredValuations = useMemo(() => {
+    const q = valSearch.trim().toLowerCase();
+    if (!q) return valuationsList;
+    return valuationsList.filter((v) =>
+      `${v.reference_code} ${v.brand_name} ${v.model_name} ${v.requester_name} ${v.requester_email}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [valuationsList, valSearch]);
+
   const commandItems = useMemo<AdminCommandItem[]>(() => {
     const list: AdminCommandItem[] = [];
     if (canConfig) {
@@ -599,6 +629,17 @@ export const AdminWorkspacePage: React.FC = () => {
           label: "Revisión de anuncios",
           hint: `${modCounts.pending_moderation ?? 0} pendientes`,
           onSelect: () => setTab("moderation"),
+        },
+        {
+          id: "mod-valuations",
+          group: "Operación",
+          label: "Tasaciones por revisar",
+          hint: `${valuationsSummary?.pending_count ?? 0} pendientes`,
+          keywords: "tasaciones valoracion precio tasar",
+          onSelect: () => {
+            setValFilterStatus("pending");
+            setTab("valuations");
+          },
         },
         {
           id: "mod-pending-only",
@@ -1672,13 +1713,70 @@ export const AdminWorkspacePage: React.FC = () => {
                 </div>
               )}
 
-              {valuationsList.length === 0 ? (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <input
+                  type="search"
+                  className="vm-input"
+                  aria-label="Buscar en tasaciones recibidas"
+                  placeholder="Filtrar por referencia, marca, modelo o correo..."
+                  value={valSearch}
+                  onChange={(e) => setValSearch(e.target.value)}
+                  style={{ flex: "1 1 260px", maxWidth: "460px" }}
+                />
+                {filteredValuations.length > 0 && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost vm-btn-sm"
+                    onClick={() =>
+                      downloadCsvFile(
+                        "tasaciones-vertice-motors.csv",
+                        [
+                          "Referencia",
+                          "Estado",
+                          "Marca",
+                          "Modelo",
+                          "Año",
+                          "Kilometraje",
+                          "Solicitante",
+                          "Correo",
+                          "Óptimo estimado EUR",
+                          "Tasado admin EUR",
+                        ],
+                        filteredValuations.map((v) => [
+                          v.reference_code,
+                          v.status_label_es,
+                          v.brand_name,
+                          v.model_name,
+                          String(v.year),
+                          String(v.mileage_km),
+                          v.requester_name,
+                          v.requester_email,
+                          String(v.estimated_ideal_eur),
+                          String(v.admin_appraised_eur ?? ""),
+                        ])
+                      )
+                    }
+                  >
+                    Exportar CSV
+                  </button>
+                )}
+              </div>
+
+              {filteredValuations.length === 0 ? (
                 <div className="vm-card" style={{ padding: "24px", color: "var(--vm-text-secondary)" }}>
                   No hay solicitudes de tasación en esta bandeja.
                 </div>
               ) : (
                 <div style={{ display: "grid", gap: "12px" }}>
-                  {valuationsList.map((val) => {
+                  {filteredValuations.map((val) => {
                     const draftAmt =
                       valAmountDrafts[val.public_id] ??
                       String(val.admin_appraised_eur ?? val.estimated_ideal_eur);
@@ -1795,12 +1893,42 @@ export const AdminWorkspacePage: React.FC = () => {
                             }}
                           >
                             <div style={{ display: "grid", gap: "4px" }}>
-                              <label
-                                htmlFor={`val-amt-${val.public_id}`}
-                                style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
-                              >
-                                Importe tasado (€)
-                              </label>
+                              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                                <label
+                                  htmlFor={`val-amt-${val.public_id}`}
+                                  style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
+                                >
+                                  Importe tasado (€)
+                                </label>
+                                <div style={{ display: "inline-flex", gap: "4px" }}>
+                                  {[
+                                    { label: "Óptimo", valEur: val.estimated_ideal_eur },
+                                    {
+                                      label: "-3 %",
+                                      valEur: Math.round((val.estimated_ideal_eur * 0.97) / 100) * 100,
+                                    },
+                                    {
+                                      label: "+3 %",
+                                      valEur: Math.round((val.estimated_ideal_eur * 1.03) / 100) * 100,
+                                    },
+                                  ].map((preset) => (
+                                    <button
+                                      key={preset.label}
+                                      type="button"
+                                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                                      style={{ minHeight: "26px", padding: "2px 6px", fontSize: "0.75rem" }}
+                                      onClick={() =>
+                                        setValAmountDrafts((prev) => ({
+                                          ...prev,
+                                          [val.public_id]: String(preset.valEur),
+                                        }))
+                                      }
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
                               <input
                                 id={`val-amt-${val.public_id}`}
                                 type="number"

@@ -505,6 +505,7 @@ class AdminStatusRibbonView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def get(self, request):
+        from django.core.cache import cache
         from django.db.models import Count
 
         from apps.accounts.models import User
@@ -517,52 +518,61 @@ class AdminStatusRibbonView(APIView):
         )
         from apps.notifications.models import InAppNotification
 
-        state = get_or_bootstrap_state()
-        published_cfg = deep_merge_with_defaults(state.published_config)
-        ops_cfg = published_cfg.get("operational", {})
+        cache_key = "vertice:admin_ribbon_global:v1"
+        global_metrics = cache.get(cache_key)
+        if global_metrics is None:
+            state = get_or_bootstrap_state()
+            published_cfg = deep_merge_with_defaults(state.published_config)
+            ops_cfg = published_cfg.get("operational", {})
 
-        status_map = dict(
-            VehicleListing.objects.values_list("status").annotate(total=Count("id"))
-        )
-        user_status_map = dict(
-            User.objects.values_list("account_status").annotate(total=Count("id"))
-        )
-        pending_valuations = ValuationReviewRequest.objects.filter(status="pending").count()
-        open_reports = ListingAbuseReport.objects.filter(status="open").count()
-        unread_inquiries = SellerContactRequest.objects.filter(status="new").count()
-        pending_appointments = ViewingAppointment.objects.filter(status="pending").count()
+            status_map = dict(
+                VehicleListing.objects.values_list("status").annotate(total=Count("id"))
+            )
+            user_status_map = dict(
+                User.objects.values_list("account_status").annotate(total=Count("id"))
+            )
+            pending_valuations = ValuationReviewRequest.objects.filter(status="pending").count()
+            open_reports = ListingAbuseReport.objects.filter(status="open").count()
+            unread_inquiries = SellerContactRequest.objects.filter(status="new").count()
+            pending_appointments = ViewingAppointment.objects.filter(status="pending").count()
+
+            read_only = bool(ops_cfg.get("read_only_marketplace", False))
+            maintenance = bool(ops_cfg.get("maintenance_banner_active", False))
+            if maintenance:
+                platform_mode = "Mantenimiento activo"
+            elif read_only:
+                platform_mode = "Modo solo lectura"
+            else:
+                platform_mode = "Operativa"
+
+            global_metrics = {
+                "platform_mode": platform_mode,
+                "read_only": read_only,
+                "maintenance_active": maintenance,
+                "published_listings": int(status_map.get("published", 0)),
+                "draft_listings": int(status_map.get("draft", 0)),
+                "pending_requests": int(status_map.get("pending_moderation", 0)),
+                "pending_valuations": pending_valuations,
+                "active_users": int(user_status_map.get("active", 0)),
+                "sanctioned_users": int(user_status_map.get("suspended", 0)),
+                "open_reports": open_reports,
+                "unread_inquiries": unread_inquiries,
+                "pending_appointments": pending_appointments,
+                "has_unpublished_draft": state.has_unpublished_changes,
+            }
+            cache.set(cache_key, global_metrics, timeout=60)
+
         unread_notifications = InAppNotification.objects.filter(
             recipient=request.user,
             is_read=False,
         ).count()
 
-        read_only = bool(ops_cfg.get("read_only_marketplace", False))
-        maintenance = bool(ops_cfg.get("maintenance_banner_active", False))
-        if maintenance:
-            platform_mode = "Mantenimiento activo"
-        elif read_only:
-            platform_mode = "Modo solo lectura"
-        else:
-            platform_mode = "Operativa"
-
         return Response(
             {
                 "functional": {
-                    "platform_mode": platform_mode,
-                    "read_only": read_only,
-                    "maintenance_active": maintenance,
-                    "published_listings": int(status_map.get("published", 0)),
-                    "draft_listings": int(status_map.get("draft", 0)),
-                    "pending_requests": int(status_map.get("pending_moderation", 0)),
-                    "pending_valuations": pending_valuations,
-                    "active_users": int(user_status_map.get("active", 0)),
-                    "sanctioned_users": int(user_status_map.get("suspended", 0)),
-                    "open_reports": open_reports,
-                    "unread_inquiries": unread_inquiries,
-                    "pending_appointments": pending_appointments,
+                    **global_metrics,
                     "unread_notifications": unread_notifications,
-                    "unread_total": unread_inquiries + unread_notifications,
-                    "has_unpublished_draft": state.has_unpublished_changes,
+                    "unread_total": int(global_metrics["unread_inquiries"]) + unread_notifications,
                 },
             }
         )

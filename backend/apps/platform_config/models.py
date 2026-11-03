@@ -63,3 +63,14 @@ class PlatformConfigVersion(models.Model):
     class Meta:
         ordering = ["-version_number"]
         unique_together = [("state", "version_number")]
+
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=PlatformConfigState)
+def _invalidate_admin_ribbon_on_config_change(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:admin_ribbon_global:v1")

@@ -145,6 +145,9 @@ class VehicleListing(models.Model):
         indexes = [
             models.Index(fields=["status", "category", "-published_at"]),
             models.Index(fields=["status", "price_eur"]),
+            models.Index(fields=["status", "mileage_km"]),
+            models.Index(fields=["status", "-power_cv"]),
+            models.Index(fields=["owner", "status"]),
             models.Index(fields=["status", "is_featured", "-published_at"]),
             models.Index(fields=["status", "category", "brand", "price_eur"]),
         ]
@@ -207,6 +210,10 @@ class SellerContactRequest(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["listing", "status"]),
+            models.Index(fields=["status", "-created_at"]),
+        ]
 
 
 class ListingPriceHistory(models.Model):
@@ -224,6 +231,9 @@ class ListingPriceHistory(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["listing", "-created_at"]),
+        ]
 
 
 class ViewingAppointment(models.Model):
@@ -369,10 +379,32 @@ from django.db.models.signals import post_delete, post_save  # noqa: E402
 from django.dispatch import receiver  # noqa: E402
 
 
+CATALOG_CACHE_KEYS = (
+    "vertice:catalog_metadata:v2",
+    "vertice:home_curated:anon:v1",
+    "vertice:catalog_pulse:v1",
+    "vertice:admin_ribbon_global:v1",
+)
+
+
 @receiver([post_save, post_delete], sender=VehicleListing)
-def _invalidate_metadata_on_listing_change(**_kwargs) -> None:
+@receiver([post_save, post_delete], sender=ListingImage)
+@receiver([post_save, post_delete], sender=ListingPriceHistory)
+@receiver([post_save, post_delete], sender=Brand)
+@receiver([post_save, post_delete], sender=VehicleCategory)
+def _invalidate_catalog_caches(**_kwargs) -> None:
     from django.core.cache import cache
 
-    cache.delete("vertice:catalog_metadata:v2")
+    cache.delete_many(CATALOG_CACHE_KEYS)
+
+
+@receiver([post_save, post_delete], sender=ValuationReviewRequest)
+@receiver([post_save, post_delete], sender=ListingAbuseReport)
+@receiver([post_save, post_delete], sender=SellerContactRequest)
+@receiver([post_save, post_delete], sender=ViewingAppointment)
+def _invalidate_admin_ribbon_cache(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:admin_ribbon_global:v1")
 
 

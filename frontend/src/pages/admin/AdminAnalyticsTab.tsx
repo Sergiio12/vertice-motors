@@ -108,10 +108,13 @@ interface AdminAppointmentSummaryRow {
 export const AdminAnalyticsTab: React.FC = () => {
   const { formatPrice } = usePlatform();
   const { hasPerm } = useAuth();
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const inboxParam = searchParams.get("inbox");
   const [data, setData] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [commOpen, setCommOpen] = useState(false);
+  const [commOpen, setCommOpen] = useState(
+    () => inboxParam === "inquiries" || inboxParam === "appointments"
+  );
   const [commLoading, setCommLoading] = useState(false);
   const [communications, setCommunications] = useState<{
     inquiries: AdminInquirySummaryRow[];
@@ -137,6 +140,31 @@ export const AdminAnalyticsTab: React.FC = () => {
     }
   }, []);
 
+  const loadCommunicationsInbox = useCallback(async () => {
+    setCommLoading(true);
+    try {
+      const res = await apiRequest<{
+        inquiries: AdminInquirySummaryRow[];
+        appointments: AdminAppointmentSummaryRow[];
+      }>("/api/v1/admin/operations/communications/");
+      setCommunications({
+        inquiries: res?.inquiries ?? [],
+        appointments: res?.appointments ?? [],
+      });
+    } catch {
+      setCommunications({ inquiries: [], appointments: [] });
+    } finally {
+      setCommLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (inboxParam === "inquiries" || inboxParam === "appointments") {
+      setCommOpen(true);
+      void loadCommunicationsInbox();
+    }
+  }, [inboxParam, loadCommunicationsInbox]);
+
   const handleVerifyAuditIntegrity = async () => {
     setVerifyingAudit(true);
     try {
@@ -161,21 +189,7 @@ export const AdminAnalyticsTab: React.FC = () => {
     }
     setCommOpen(true);
     if (!communications) {
-      setCommLoading(true);
-      try {
-        const res = await apiRequest<{
-          inquiries: AdminInquirySummaryRow[];
-          appointments: AdminAppointmentSummaryRow[];
-        }>("/api/v1/admin/operations/communications/");
-        setCommunications({
-          inquiries: res?.inquiries ?? [],
-          appointments: res?.appointments ?? [],
-        });
-      } catch {
-        setCommunications({ inquiries: [], appointments: [] });
-      } finally {
-        setCommLoading(false);
-      }
+      await loadCommunicationsInbox();
     }
   };
 
@@ -201,6 +215,9 @@ export const AdminAnalyticsTab: React.FC = () => {
         : prev
     );
     void loadOverview();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+    }
   };
 
   const handleUpdateInquiry = async (id: number, status: "read" | "answered" | "archived") => {
@@ -222,6 +239,9 @@ export const AdminAnalyticsTab: React.FC = () => {
         : prev
     );
     void loadOverview();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+    }
   };
 
   const handleExportCommunicationsCsv = () => {

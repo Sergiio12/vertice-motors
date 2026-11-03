@@ -3260,6 +3260,22 @@ class AdminValuationReviewView(APIView):
         return resp
 
 
+class MyValuationRequestListView(APIView):
+    """Devuelve al usuario autenticado únicamente sus propias solicitudes de tasación."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        q_filter = Q(requester_user=user)
+        if getattr(user, "email_verified", False) and user.email:
+            q_filter |= Q(requester_user__isnull=True, requester_email__iexact=user.email)
+        items = list(ValuationReviewRequest.objects.filter(q_filter)[:100])
+        resp = Response({"results": [_serialize_valuation_request(v) for v in items]})
+        resp["Cache-Control"] = "no-store, private"
+        return resp
+
+
 class PublicListingSafeDossierView(APIView):
     """Genera en servidor la Hoja Informativa de Compra Segura con desglose llave en mano y pasos legales."""
 
@@ -3498,17 +3514,49 @@ class PublicCatalogHomeCuratedView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        import copy
+
+        from django.core.cache import cache
         from django.db.models import Count, F, Min
 
         from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
+
+        is_auth = bool(request.user and request.user.is_authenticated)
+        is_admin = bool(is_auth and getattr(request.user, "role_slug", "") == "admin")
+        cache_key = "vertice:home_curated:anon:v1"
+
+        if not is_admin:
+            cached_payload = cache.get(cache_key)
+            if cached_payload is not None:
+                if not is_auth:
+                    return Response(cached_payload)
+                fav_slugs = set(
+                    Favorite.objects.filter(user=request.user).values_list("listing__slug", flat=True)
+                )
+                if not fav_slugs:
+                    return Response(cached_payload)
+                personalized = copy.deepcopy(cached_payload)
+                for col_key in (
+                    "featured_vehicles",
+                    "latest_arrivals",
+                    "exclusive_opportunities",
+                    "sports_vehicles",
+                    "premium_suvs",
+                    "executive_sedans",
+                    "hybrid_electric_vehicles",
+                ):
+                    for card in personalized.get(col_key, []):
+                        if card.get("slug") in fav_slugs:
+                            card["is_favorited"] = True
+                return Response(personalized)
 
         base_qs = (
             VehicleListing.objects.filter(status="published", category__is_active=True)
             .select_related("category", "brand", "owner")
             .prefetch_related("images")
         )
-        fav_ids = _user_favorited_ids(request)
-        ser_ctx = {"request": request, "favorited_ids": fav_ids}
+        fav_ids = _user_favorited_ids(request) if is_auth else set()
+        ser_ctx = {"request": request, "favorited_ids": fav_ids} if is_admin else {"favorited_ids": set()}
 
         published_total = base_qs.count()
         min_price_val = base_qs.aggregate(m=Min("price_eur"))["m"] or 0
@@ -3659,30 +3707,53 @@ class PublicCatalogHomeCuratedView(APIView):
             if len(price_drop_highlights) >= 3:
                 break
 
-        return Response(
-            {
-                "summary": {
-                    "published_total": published_total,
-                    "dgt_eco_zero_count": dgt_eco_zero_count,
-                    "min_monthly_from_eur": min_monthly_from_eur,
-                    "brands_active_count": len(most_searched_brands),
-                },
-                "featured_vehicles": VehicleListingListSerializer(featured_list, many=True, context=ser_ctx).data,
-                "latest_arrivals": VehicleListingListSerializer(latest_list, many=True, context=ser_ctx).data,
-                "exclusive_opportunities": VehicleListingListSerializer(
-                    opportunities_list, many=True, context=ser_ctx
-                ).data,
-                "most_searched_brands": most_searched_brands,
-                "sports_vehicles": VehicleListingListSerializer(sports_list, many=True, context=ser_ctx).data,
-                "premium_suvs": VehicleListingListSerializer(suvs_list, many=True, context=ser_ctx).data,
-                "executive_sedans": VehicleListingListSerializer(sedans_list, many=True, context=ser_ctx).data,
-                "hybrid_electric_vehicles": VehicleListingListSerializer(
-                    hybrid_ev_list, many=True, context=ser_ctx
-                ).data,
-                "editorial_selection": editorial_selection,
-                "price_drop_highlights": price_drop_highlights,
-            }
-        )
+        payload = {
+            "summary": {
+                "published_total": published_total,
+                "dgt_eco_zero_count": dgt_eco_zero_count,
+                "min_monthly_from_eur": min_monthly_from_eur,
+                "brands_active_count": len(most_searched_brands),
+            },
+            "featured_vehicles": VehicleListingListSerializer(featured_list, many=True, context=ser_ctx).data,
+            "latest_arrivals": VehicleListingListSerializer(latest_list, many=True, context=ser_ctx).data,
+            "exclusive_opportunities": VehicleListingListSerializer(
+                opportunities_list, many=True, context=ser_ctx
+            ).data,
+            "most_searched_brands": most_searched_brands,
+            "sports_vehicles": VehicleListingListSerializer(sports_list, many=True, context=ser_ctx).data,
+            "premium_suvs": VehicleListingListSerializer(suvs_list, many=True, context=ser_ctx).data,
+            "executive_sedans": VehicleListingListSerializer(sedans_list, many=True, context=ser_ctx).data,
+            "hybrid_electric_vehicles": VehicleListingListSerializer(
+                hybrid_ev_list, many=True, context=ser_ctx
+            ).data,
+            "editorial_selection": editorial_selection,
+            "price_drop_highlights": price_drop_highlights,
+        }
+
+        if not is_admin:
+            cache.set(cache_key, payload, timeout=120)
+            if is_auth and fav_ids:
+                import copy
+
+                fav_slugs = set(
+                    VehicleListing.objects.filter(id__in=fav_ids).values_list("slug", flat=True)
+                )
+                personalized = copy.deepcopy(payload)
+                for col_key in (
+                    "featured_vehicles",
+                    "latest_arrivals",
+                    "exclusive_opportunities",
+                    "sports_vehicles",
+                    "premium_suvs",
+                    "executive_sedans",
+                    "hybrid_electric_vehicles",
+                ):
+                    for card in personalized.get(col_key, []):
+                        if card.get("slug") in fav_slugs:
+                            card["is_favorited"] = True
+                return Response(personalized)
+
+        return Response(payload)
 
 
 class PublicCatalogPulseView(APIView):
@@ -3691,10 +3762,16 @@ class PublicCatalogPulseView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, _request):
+        from django.core.cache import cache
         from django.db.models import Count, F, Min
 
         from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
         from apps.catalog.models import ListingPriceHistory
+
+        cache_key = "vertice:catalog_pulse:v1"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         published_qs = VehicleListing.objects.filter(status="published", category__is_active=True)
         published_total = published_qs.count()
@@ -3753,17 +3830,16 @@ class PublicCatalogPulseView(APIView):
             for c in cats_agg
         ]
 
-        return Response(
-            {
-                "published_total": published_total,
-                "dgt_eco_zero_count": dgt_eco_zero_count,
-                "min_monthly_from_eur": min_monthly_from_eur,
-                "recent_price_drops_count": len(seen_ids),
-                "price_drop_highlights": highlights,
-                "categories_summary": categories_summary,
-            },
-            status=status.HTTP_200_OK,
-        )
+        payload = {
+            "published_total": published_total,
+            "dgt_eco_zero_count": dgt_eco_zero_count,
+            "min_monthly_from_eur": min_monthly_from_eur,
+            "recent_price_drops_count": len(seen_ids),
+            "price_drop_highlights": highlights,
+            "categories_summary": categories_summary,
+        }
+        cache.set(cache_key, payload, timeout=120)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class SellerDashboardSummaryView(APIView):

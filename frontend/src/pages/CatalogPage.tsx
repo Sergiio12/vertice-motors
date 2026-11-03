@@ -111,6 +111,37 @@ export const CatalogPage: React.FC = () => {
     document.title = `${catalogTitle || "Catálogo"} — ${config.sections.visual_identity.brand_name || "VÉRTICE Motors"}`;
   }, [catalogTitle, config.sections.visual_identity.brand_name]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toUpperCase() ?? "";
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(active?.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setFiltersExpanded(true);
+      const input = document.getElementById("flt-q") as HTMLInputElement | null;
+      if (input) {
+        input.focus();
+        input.select?.();
+      } else {
+        window.requestAnimationFrame(() => {
+          const deferredInput = document.getElementById("flt-q") as HTMLInputElement | null;
+          deferredInput?.focus();
+          deferredInput?.select?.();
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const filterableDynamicAttrs = (metadata.dynamicAttributes ?? []).filter(
     (attr) =>
       attr.is_filterable &&

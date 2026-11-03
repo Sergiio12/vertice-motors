@@ -335,3 +335,14 @@ class MfaBackupCode(models.Model):
             models.Index(fields=["user", "used_at", "code_prefix"]),
         ]
 
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=User)
+def _invalidate_admin_ribbon_on_user_change(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:admin_ribbon_global:v1")
+

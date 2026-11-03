@@ -1925,6 +1925,35 @@ img {
   white-space: nowrap;
 }
 
+.vm-admin-ribbon-link {
+  min-height: 26px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  text-decoration: none;
+  transition:
+    color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.vm-admin-ribbon-link:active {
+  transform: scale(0.97);
+}
+
+.vm-admin-ribbon-link:focus-visible {
+  outline: 1.5px solid #9CA3AF;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vm-admin-ribbon-link:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+  }
+  .vm-admin-ribbon-link:hover .vm-admin-ribbon-label {
+    color: #D1D5DB;
+  }
+}
+
 .vm-admin-ribbon-dot {
   width: 6px;
   height: 6px;

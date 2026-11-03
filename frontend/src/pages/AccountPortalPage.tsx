@@ -97,6 +97,29 @@ interface NotificationItem {
   created_at: string;
 }
 
+interface MyValuationItem {
+  public_id: string;
+  reference_code: string;
+  category_slug: string;
+  brand_name: string;
+  brand_slug: string;
+  model_name: string;
+  year: number;
+  mileage_km: number;
+  power_cv: number;
+  fuel_type: string;
+  transmission?: string;
+  estimated_min_eur: number;
+  estimated_ideal_eur: number;
+  estimated_max_eur: number;
+  status: string;
+  status_label_es: string;
+  admin_appraised_eur?: number | null;
+  admin_notes?: string;
+  created_at: string;
+  reviewed_at?: string | null;
+}
+
 const STATUS_BADGES: Record<string, { label: string; color: string }> = {
   published: { label: "Publicado", color: "var(--vm-brand-accent)" },
   paused: { label: "Pausado", color: "#E5B24A" },
@@ -171,6 +194,7 @@ export const AccountPortalPage: React.FC = () => {
   }, [activeTab]);
 
   const [myListings, setMyListings] = useState<VehicleListing[]>([]);
+  const [myValuations, setMyValuations] = useState<MyValuationItem[]>([]);
   const [requestsFilter, setRequestsFilter] = useState<
     "all" | "published" | "pending_moderation" | "with_unanswered"
   >("all");
@@ -366,10 +390,10 @@ export const AccountPortalPage: React.FC = () => {
   const loadRequests = useCallback(async () => {
     setLoadingTab(true);
     try {
-      const [res, sumRes] = await Promise.all([
+      const [res, sumRes, valRes] = await Promise.all([
         apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/", {
           bypassCache: true,
-        }),
+        }).catch(() => ({ results: [] })),
         apiRequest<{
           published_count: number;
           pending_moderation_count: number;
@@ -379,15 +403,20 @@ export const AccountPortalPage: React.FC = () => {
           unanswered_inquiries_count: number;
           action_tips_es: string[];
         }>("/api/v1/seller/dashboard-summary/", { bypassCache: true }).catch(() => null),
+        apiRequest<{ results?: MyValuationItem[] }>("/api/v1/valuations/mine/", {
+          bypassCache: true,
+        }).catch(() => ({ results: [] })),
       ]);
       const list = Array.isArray(res?.results) ? res.results : [];
       // El usuario estándar jamás visualiza borradores
       setMyListings(isAdmin ? list : list.filter((item) => item.status !== "draft"));
+      setMyValuations(Array.isArray(valRes?.results) ? valRes.results : []);
       if (sumRes && typeof sumRes.published_count === "number") {
         setSellerSummary(sumRes);
       }
     } catch {
       setMyListings([]);
+      setMyValuations([]);
     } finally {
       setLoadingTab(false);
     }
@@ -1440,6 +1469,110 @@ export const AccountPortalPage: React.FC = () => {
               </div>
             </form>
           )}
+
+          {myValuations.length > 0 && (
+            <div
+              data-testid="my-valuations-panel"
+              className="vm-card"
+              style={{ padding: "18px", display: "grid", gap: "12px" }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: "0.98rem" }}>Mis tasaciones solicitadas</strong>
+                  <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                    Convierte en 1 clic cualquier tasación en una solicitud de anuncio precargada.
+                  </p>
+                </div>
+                <span className="vm-badge vm-mono">{myValuations.length}</span>
+              </div>
+
+              <div style={{ display: "grid", gap: "10px" }}>
+                {myValuations.map((val) => {
+                  const targetPrice = val.admin_appraised_eur ?? val.estimated_ideal_eur;
+                  return (
+                    <article
+                      key={val.public_id}
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: "var(--vm-radius-sm)",
+                        backgroundColor: "var(--vm-bg-elevated)",
+                        border: "1px solid var(--vm-border-subtle)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                      }}
+                    >
+                      <div style={{ display: "grid", gap: "4px", minWidth: 0 }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                          <span className="vm-badge vm-mono">{val.reference_code}</span>
+                          <strong>
+                            {val.brand_name} {val.model_name} ({val.year})
+                          </strong>
+                          <span className="vm-badge">
+                            {val.status === "reviewed" ? "Tasación confirmada" : val.status_label_es}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.83rem", color: "var(--vm-text-secondary)" }}>
+                          {formatMileage(val.mileage_km)} · {val.power_cv} CV ·{" "}
+                          {val.admin_appraised_eur ? (
+                            <>
+                              Importe confirmado:{" "}
+                              <strong style={{ color: "var(--vm-brand-accent)" }}>
+                                {formatPrice(val.admin_appraised_eur)}
+                              </strong>
+                            </>
+                          ) : (
+                            <>
+                              Punto óptimo estimado:{" "}
+                              <strong style={{ color: "var(--vm-text-primary)" }}>
+                                {formatPrice(val.estimated_ideal_eur)}
+                              </strong>
+                            </>
+                          )}
+                        </div>
+                        {val.admin_notes && (
+                          <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                            Nota de administración: {val.admin_notes}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                        onClick={() => {
+                          setCategorySlug(val.category_slug === "motos" ? "motos" : "coches");
+                          setBrandSlug(val.brand_slug || "porsche");
+                          setModelName(val.model_name);
+                          setTitle(`${val.brand_name} ${val.model_name} (${val.year})`);
+                          setYear(String(val.year));
+                          setMileageKm(String(val.mileage_km));
+                          setPowerCv(String(val.power_cv));
+                          setFuelType(val.fuel_type || "gasolina");
+                          if (val.transmission) setTransmission(val.transmission);
+                          setPriceEur(String(targetPrice));
+                          setTab("publish");
+                        }}
+                      >
+                        Publicar con esta tasación
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {loadingTab ? (
             <div className="vm-skeleton" style={{ height: "160px" }} />
           ) : myListings.length === 0 ? (

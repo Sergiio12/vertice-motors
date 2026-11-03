@@ -34,7 +34,16 @@ function formatDgtShortCode(code?: string): string | null {
   return `DGT ${normalized}`;
 }
 
-export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compact = false }) => {
+let vehicleDetailChunkPrefetched = false;
+function prefetchVehicleDetailChunk(): void {
+  if (vehicleDetailChunkPrefetched) return;
+  vehicleDetailChunkPrefetched = true;
+  void import("../pages/VehicleDetailPage").catch(() => {
+    vehicleDetailChunkPrefetched = false;
+  });
+}
+
+const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact = false }) => {
   const { formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { isCompared, toggleCompare } = useCompare();
 
@@ -82,7 +91,11 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
   const comparedBtnLabel = uiLabel("card_compared_cta", "En comparador");
 
   return (
-    <article className={`vm-card vm-vehicle-card${compact ? " vm-vehicle-card--compact" : ""}`}>
+    <article
+      className={`vm-card vm-vehicle-card${compact ? " vm-vehicle-card--compact" : ""}`}
+      onPointerEnter={prefetchVehicleDetailChunk}
+      onFocus={prefetchVehicleDetailChunk}
+    >
       <div
         className="vm-vehicle-card-media"
         onTouchStart={(e) => {
@@ -471,3 +484,5 @@ export const VehicleCard: React.FC<Props> = ({ vehicle, onToggleFavorite, compac
     </article>
   );
 };
+
+export const VehicleCard = React.memo(VehicleCardInner);

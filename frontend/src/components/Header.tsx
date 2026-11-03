@@ -26,6 +26,22 @@ function isNavItemActive(itemHref: string, pathname: string, search: string): bo
   return true;
 }
 
+const prefetchedRoutes = new Set<string>();
+function prefetchRouteChunk(href: string): void {
+  const path = href.split("?")[0] || "/";
+  if (prefetchedRoutes.has(path)) return;
+  prefetchedRoutes.add(path);
+  if (path === "/catalogo") {
+    void import("../pages/CatalogPage").catch(() => prefetchedRoutes.delete(path));
+  } else if (path === "/mi-cuenta") {
+    void import("../pages/AccountPortalPage").catch(() => prefetchedRoutes.delete(path));
+  } else if (path === "/acceso") {
+    void import("../pages/AuthPage").catch(() => prefetchedRoutes.delete(path));
+  } else if (path === "/ayuda") {
+    void import("../pages/HelpManualPage").catch(() => prefetchedRoutes.delete(path));
+  }
+}
+
 export const Header: React.FC = () => {
   const {
     config,
@@ -197,6 +213,8 @@ export const Header: React.FC = () => {
                 <Link
                   key={item.href}
                   to={item.href}
+                  onPointerEnter={() => prefetchRouteChunk(item.href)}
+                  onFocus={() => prefetchRouteChunk(item.href)}
                   aria-current={active ? "page" : undefined}
                   className={`vm-nav-link${active ? " is-active" : ""}`}
                 >

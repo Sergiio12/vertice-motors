@@ -8,9 +8,11 @@ import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { CompareDock, CompareModal } from "./components/CompareModal";
 import { HomePage } from "./pages/HomePage";
-import { CatalogPage } from "./pages/CatalogPage";
 
-// Carga diferida de rutas secundarias y de administración para reducir el bundle inicial
+// Carga diferida de rutas para reducir al máximo el bundle inicial de portada
+const CatalogPage = lazy(() =>
+  import("./pages/CatalogPage").then((m) => ({ default: m.CatalogPage }))
+);
 const VehicleDetailPage = lazy(() =>
   import("./pages/VehicleDetailPage").then((m) => ({ default: m.VehicleDetailPage }))
 );

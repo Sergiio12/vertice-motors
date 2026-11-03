@@ -55,6 +55,7 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/appointments/", views.PublicAppointmentCreateView.as_view(), name="catalog-listing-appointments"),
     path("catalog/listings/<slug:slug>/report/", views.PublicListingReportCreateView.as_view(), name="catalog-listing-report"),
     path("favorites/", views.FavoriteListToggleView.as_view(), name="favorites-list-toggle"),
+    path("valuations/mine/", views.MyValuationRequestListView.as_view(), name="valuations-mine"),
     path("inquiries/mine/", views.MyInquiryListView.as_view(), name="inquiries-mine"),
     path("appointments/mine/", views.MyAppointmentListView.as_view(), name="appointments-mine"),
     path(

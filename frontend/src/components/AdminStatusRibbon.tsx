@@ -29,6 +29,15 @@ interface FunctionalStatusData {
  * - Botón «Administración» completamente independiente (caja roja transparente + texto blanco)
  *   fijo en el extremo derecho real de la ventana.
  */
+let adminWorkspaceChunkPrefetched = false;
+function prefetchAdminWorkspaceChunk(): void {
+  if (adminWorkspaceChunkPrefetched) return;
+  adminWorkspaceChunkPrefetched = true;
+  void import("../pages/admin/AdminWorkspacePage").catch(() => {
+    adminWorkspaceChunkPrefetched = false;
+  });
+}
+
 export const AdminStatusRibbon: React.FC = () => {
   const { user, mfaSatisfied } = useAuth();
   const location = useLocation();
@@ -52,7 +61,7 @@ export const AdminStatusRibbon: React.FC = () => {
 
   useEffect(() => {
     fetchRibbonStatus();
-  }, [fetchRibbonStatus, location.pathname]);
+  }, [fetchRibbonStatus, location.pathname, location.search]);
 
   useEffect(() => {
     if (!isAdminSession || typeof window === "undefined") return;
@@ -95,7 +104,12 @@ export const AdminStatusRibbon: React.FC = () => {
         tabIndex={0}
         className="vm-admin-ribbon-metrics"
       >
-        <span className="vm-admin-ribbon-item">
+        <Link
+          to="/panel-admin?tab=moderation&status=pending_moderation"
+          onPointerEnter={prefetchAdminWorkspaceChunk}
+          onFocus={prefetchAdminWorkspaceChunk}
+          className="vm-admin-ribbon-item vm-admin-ribbon-link"
+        >
           <span className="vm-admin-ribbon-label">Anuncios por revisar</span>{" "}
           <span
             data-testid="admin-sq-pending-requests"
@@ -104,11 +118,16 @@ export const AdminStatusRibbon: React.FC = () => {
           >
             {pendingAds}
           </span>
-        </span>
+        </Link>
 
         <span aria-hidden="true" className="vm-admin-ribbon-sep" />
 
-        <span className="vm-admin-ribbon-item">
+        <Link
+          to="/panel-admin?tab=valuations&status=pending"
+          onPointerEnter={prefetchAdminWorkspaceChunk}
+          onFocus={prefetchAdminWorkspaceChunk}
+          className="vm-admin-ribbon-item vm-admin-ribbon-link"
+        >
           <span className="vm-admin-ribbon-label">Tasaciones por revisar</span>{" "}
           <span
             data-testid="admin-sq-pending-valuations"
@@ -117,11 +136,16 @@ export const AdminStatusRibbon: React.FC = () => {
           >
             {pendingValuations}
           </span>
-        </span>
+        </Link>
 
         <span aria-hidden="true" className="vm-admin-ribbon-sep" />
 
-        <span className="vm-admin-ribbon-item">
+        <Link
+          to="/panel-admin?tab=reports&status=open"
+          onPointerEnter={prefetchAdminWorkspaceChunk}
+          onFocus={prefetchAdminWorkspaceChunk}
+          className="vm-admin-ribbon-item vm-admin-ribbon-link"
+        >
           <span className="vm-admin-ribbon-label">Reportes por revisar</span>{" "}
           <span
             data-testid="admin-sq-open-reports"
@@ -130,11 +154,16 @@ export const AdminStatusRibbon: React.FC = () => {
           >
             {openReports}
           </span>
-        </span>
+        </Link>
 
         <span aria-hidden="true" className="vm-admin-ribbon-sep" />
 
-        <span className="vm-admin-ribbon-item">
+        <Link
+          to="/panel-admin?tab=analytics&inbox=inquiries"
+          onPointerEnter={prefetchAdminWorkspaceChunk}
+          onFocus={prefetchAdminWorkspaceChunk}
+          className="vm-admin-ribbon-item vm-admin-ribbon-link"
+        >
           <span className="vm-admin-ribbon-label">Consultas sin leer</span>{" "}
           <span
             data-testid="admin-sq-unread-items"
@@ -143,11 +172,16 @@ export const AdminStatusRibbon: React.FC = () => {
           >
             {unreadInquiries}
           </span>
-        </span>
+        </Link>
 
         <span aria-hidden="true" className="vm-admin-ribbon-sep" />
 
-        <span className="vm-admin-ribbon-item">
+        <Link
+          to="/panel-admin?tab=analytics&inbox=appointments"
+          onPointerEnter={prefetchAdminWorkspaceChunk}
+          onFocus={prefetchAdminWorkspaceChunk}
+          className="vm-admin-ribbon-item vm-admin-ribbon-link"
+        >
           <span className="vm-admin-ribbon-label">Citas por confirmar</span>{" "}
           <span
             data-testid="admin-sq-pending-appointments"
@@ -156,7 +190,7 @@ export const AdminStatusRibbon: React.FC = () => {
           >
             {pendingAppts}
           </span>
-        </span>
+        </Link>
 
         {(fn?.maintenance_active || fn?.read_only) && (
           <>
@@ -171,6 +205,8 @@ export const AdminStatusRibbon: React.FC = () => {
       {/* Botón independiente fijo en el extremo derecho: caja roja transparente + texto blanco */}
       <Link
         to="/panel-admin"
+        onPointerEnter={prefetchAdminWorkspaceChunk}
+        onFocus={prefetchAdminWorkspaceChunk}
         data-testid="admin-independent-btn"
         className="vm-admin-independent-btn"
         style={{
