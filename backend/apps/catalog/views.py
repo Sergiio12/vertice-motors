@@ -430,8 +430,12 @@ class SellerListingListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from apps.catalog.serializers import build_bulk_seller_stats_cache
+
         is_admin = request.user.has_platform_perm("moderation.review_listings")
-        base_qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images")
+        base_qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
+            "images", "price_history"
+        )
         if is_admin and str(request.query_params.get("scope", "")).strip() == "all":
             qs = base_qs.order_by("-updated_at")[:150]
         elif is_admin:
@@ -443,7 +447,11 @@ class SellerListingListCreateView(APIView):
         serialized = VehicleListingDetailSerializer(
             items,
             many=True,
-            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+            context={
+                "request": request,
+                "favorited_ids": _user_favorited_ids(request),
+                "_seller_stats_cache": build_bulk_seller_stats_cache(items),
+            },
         ).data
 
         if items:
@@ -1162,12 +1170,23 @@ class AdminModerationQueueView(APIView):
     permission_classes = [make_permission_class("moderation.review_listings")]
 
     def get(self, request):
+        from apps.catalog.serializers import build_bulk_seller_stats_cache
+
         status_filter = str(request.query_params.get("status", "")).strip()
-        qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related("images")
+        qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
+            "images", "price_history"
+        )
         if status_filter:
             qs = qs.filter(status=status_filter)
         items_list = list(qs.order_by("-updated_at")[:100])
-        serialized = VehicleListingDetailSerializer(items_list, many=True, context={"request": request}).data
+        serialized = VehicleListingDetailSerializer(
+            items_list,
+            many=True,
+            context={
+                "request": request,
+                "_seller_stats_cache": build_bulk_seller_stats_cache(items_list),
+            },
+        ).data
 
         for raw_obj, row in zip(items_list, serialized, strict=False):
             photo_count = len(raw_obj.images.all())
@@ -1233,6 +1252,9 @@ class AdminModerationQueueView(APIView):
             else:
                 anomaly_warn = ""
 
+            if is_anom and row["moderation_readiness_es"] == "Listo para publicar":
+                row["moderation_readiness_es"] = "Revisar anomalía de precio"
+
             row["price_triage"] = {
                 "tier": ind.get("tier", "fair_price"),
                 "label_es": ind.get("label", "Precio en mercado"),
@@ -1262,12 +1284,22 @@ class AdminModerationQueueView(APIView):
             row["quick_review_templates_es"] = templates
 
         ready_cnt = sum(
-            1 for r in serialized if r.get("moderation_readiness_es") == "Listo para publicar"
+            1
+            for r in serialized
+            if r.get("moderation_readiness_es") == "Listo para publicar"
+            and not bool((r.get("price_triage") or {}).get("is_anomalous"))
+        )
+        missing_data_cnt = sum(
+            1
+            for r in serialized
+            if r.get("moderation_readiness_es") == "Revisar fotografías o detalles antes de aprobar"
         )
         anomaly_cnt = sum(
             1 for r in serialized if bool((r.get("price_triage") or {}).get("is_anomalous"))
         )
         featured_cnt = sum(1 for r in serialized if bool(r.get("is_featured")))
+
+        status_totals = dict(VehicleListing.objects.values_list("status").annotate(total=Count("id")))
 
         return Response(
             {
@@ -1275,17 +1307,13 @@ class AdminModerationQueueView(APIView):
                 "triage_summary": {
                     "visible_count": len(serialized),
                     "ready_to_publish_count": ready_cnt,
-                    "needs_attention_count": max(0, len(serialized) - ready_cnt),
+                    "needs_attention_count": missing_data_cnt,
                     "price_anomaly_count": anomaly_cnt,
                     "featured_count": featured_cnt,
                 },
                 "counts": {
-                    "draft": VehicleListing.objects.filter(status="draft").count(),
-                    "pending_moderation": VehicleListing.objects.filter(status="pending_moderation").count(),
-                    "published": VehicleListing.objects.filter(status="published").count(),
-                    "paused": VehicleListing.objects.filter(status="paused").count(),
-                    "sold": VehicleListing.objects.filter(status="sold").count(),
-                    "rejected": VehicleListing.objects.filter(status="rejected").count(),
+                    st_key: int(status_totals.get(st_key, 0))
+                    for st_key in ("draft", "pending_moderation", "published", "paused", "sold", "rejected")
                 },
             }
         )

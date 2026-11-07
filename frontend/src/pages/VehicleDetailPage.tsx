@@ -110,6 +110,8 @@ export const VehicleDetailPage: React.FC = () => {
     "none" | "financing" | "transfer" | "appointment" | "inspection" | "summary"
   >("none");
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [priceDropAlertActive, setPriceDropAlertActive] = useState(false);
+  const [priceDropAlertSaving, setPriceDropAlertSaving] = useState(false);
   const [inspectionGuide, setInspectionGuide] = useState<InspectionGuideData | null>(null);
   const [inspectionLoading, setInspectionLoading] = useState(false);
   const [inspectionChecks, setInspectionChecks] = useState<
@@ -307,6 +309,7 @@ export const VehicleDetailPage: React.FC = () => {
     setNotFound(false);
     setConfirmDeleteOpen(false);
     setReportOpen(false);
+    setPriceDropAlertActive(false);
     setCalcTab("none");
     setInspectionChecks({});
     setInspectionVerdict(null);
@@ -790,6 +793,62 @@ export const VehicleDetailPage: React.FC = () => {
               <span>Antes {formatPrice(latestPriceChange.previous_price_eur)}</span>
             </div>
           )}
+          {isFeatureEnabled("saved_search_alerts") &&
+            !vehicle.is_owner &&
+            vehicle.status === "published" && (
+              <div style={{ marginTop: "8px", display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  data-testid="btn-watch-price-drop"
+                  disabled={priceDropAlertSaving || priceDropAlertActive}
+                  className={`vm-btn vm-btn-sm ${
+                    priceDropAlertActive ? "vm-btn-secondary" : "vm-btn-ghost"
+                  }`}
+                  style={{
+                    minHeight: "36px",
+                    padding: "6px 12px",
+                    fontSize: "0.78rem",
+                    border: "1px solid var(--vm-border-emerald)",
+                    color: priceDropAlertActive
+                      ? "var(--vm-brand-accent)"
+                      : "var(--vm-text-primary)",
+                  }}
+                  onClick={async () => {
+                    if (!user) {
+                      navigate("/acceso");
+                      return;
+                    }
+                    setPriceDropAlertSaving(true);
+                    try {
+                      await apiRequest("/api/v1/alerts/saved-searches/", {
+                        method: "POST",
+                        body: {
+                          name: `Bajada: ${vehicle.title}`.slice(0, 75),
+                          category_slug: vehicle.category_slug,
+                          brand_slug: vehicle.brand_slug,
+                          query_text: vehicle.model_name || vehicle.title,
+                          max_price: Math.max(250, vehicle.price_eur - 1),
+                        },
+                      });
+                      setPriceDropAlertActive(true);
+                    } catch {
+                      // Error transitorio silencioso
+                    } finally {
+                      setPriceDropAlertSaving(false);
+                    }
+                  }}
+                >
+                  <TrendingDown size={14} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+                  <span>
+                    {priceDropAlertActive
+                      ? "Alerta de bajada activada"
+                      : priceDropAlertSaving
+                      ? "Activando aviso..."
+                      : "Avísame si baja de precio"}
+                  </span>
+                </button>
+              </div>
+            )}
         </div>
       </header>
 

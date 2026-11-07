@@ -208,7 +208,7 @@ describe("Tier 52 — Actionable-only AdminStatusRibbon + Real Valuation Review 
 
     const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon");
     const pendAds = await within(ribbon).findByTestId("admin-sq-pending-requests");
-    expect(pendAds).toHaveTextContent("1");
+    await waitFor(() => expect(pendAds).toHaveTextContent("1"));
     expect(pendAds).toHaveAttribute("data-unread", "true");
 
     const pendVal = within(ribbon).getByTestId("admin-sq-pending-valuations");

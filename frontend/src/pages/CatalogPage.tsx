@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { BellPlus, Calculator, Check, LayoutGrid, Link2, RotateCcw, Rows3, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
@@ -43,6 +43,17 @@ export const CatalogPage: React.FC = () => {
   const [data, setData] = useState<PaginatedResponse<VehicleListing> | null>(null);
   const [pulse, setPulse] = useState<CatalogPulseResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    try {
+      const raw = typeof window !== "undefined" ? window.sessionStorage.getItem("vm_recent_searches") : null;
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0).slice(0, 4)
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const [filtersExpanded, setFiltersExpanded] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 900
   );
@@ -85,6 +96,18 @@ export const CatalogPage: React.FC = () => {
   const brand = searchParams.get("brand") ?? "";
   const modelFilter = searchParams.get("model") ?? "";
   const q = searchParams.get("q") ?? "";
+  const [qInput, setQInput] = useState(() => searchParams.get("q") ?? "");
+  const qDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setQInput(q);
+  }, [q]);
+
+  useEffect(() => {
+    return () => {
+      if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
+    };
+  }, []);
   const province = searchParams.get("province") ?? "";
   const fuelType = searchParams.get("fuel_type") ?? "";
   const transmission = searchParams.get("transmission") ?? "";
@@ -175,18 +198,39 @@ export const CatalogPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    if (data === null) {
+      setLoading(true);
+    }
     const fetchParams = new URLSearchParams(searchParams);
     fetchParams.set("include_facets", "1");
     const url = `/api/v1/catalog/listings/?${fetchParams.toString()}`;
 
-    apiRequest<PaginatedResponse<VehicleListing>>(url)
+    apiRequest<PaginatedResponse<VehicleListing>>(url, abortCtrl ? { signal: abortCtrl.signal } : {})
       .then((res) => {
         if (!cancelled) {
           setData(res);
+          const trimmedQ = (searchParams.get("q") ?? "").trim();
+          if (trimmedQ.length >= 2) {
+            setRecentSearches((prev) => {
+              const next = [
+                trimmedQ,
+                ...prev.filter((item) => item.toLowerCase() !== trimmedQ.toLowerCase()),
+              ].slice(0, 4);
+              try {
+                window.sessionStorage.setItem("vm_recent_searches", JSON.stringify(next));
+              } catch {
+                // Storage no disponible
+              }
+              return next;
+            });
+          }
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (err && typeof err === "object" && (err as { name?: string }).name === "AbortError") {
+          return;
+        }
         if (!cancelled) {
           setData({
             count: 0,
@@ -207,44 +251,77 @@ export const CatalogPage: React.FC = () => {
 
     return () => {
       cancelled = true;
+      abortCtrl?.abort();
     };
   }, [queryString]);
 
   const updateFilter = (key: string, value: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (value) {
-      next.set(key, value);
-    } else {
-      next.delete(key);
+    if (key === "q") {
+      if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
+      setQInput(value);
     }
-    if (key === "category") {
-      if (value && next.get("brand")) {
-        const chosenBrand = metadata.brands.find((b) => b.slug === next.get("brand"));
-        if (chosenBrand && chosenBrand.category_slugs?.length && !chosenBrand.category_slugs.includes(value)) {
-          next.delete("brand");
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) {
+          next.set(key, value);
+        } else {
+          next.delete(key);
         }
-      }
-      next.delete("model");
-      Array.from(next.keys())
-        .filter((k) => k.startsWith("attr_"))
-        .forEach((k) => next.delete(k));
-    }
-    if (key === "brand") {
-      next.delete("model");
-    }
-    if (key !== "page") {
-      next.delete("page");
-    }
-    setSearchParams(next);
+        if (key === "category") {
+          if (value && next.get("brand")) {
+            const chosenBrand = metadata.brands.find((b) => b.slug === next.get("brand"));
+            if (chosenBrand && chosenBrand.category_slugs?.length && !chosenBrand.category_slugs.includes(value)) {
+              next.delete("brand");
+            }
+          }
+          next.delete("model");
+          Array.from(next.keys())
+            .filter((k) => k.startsWith("attr_"))
+            .forEach((k) => next.delete(k));
+        }
+        if (key === "brand") {
+          next.delete("model");
+        }
+        if (key !== "page") {
+          next.delete("page");
+        }
+        return next;
+      },
+      { replace: key === "q" }
+    );
+  };
+
+  const handleQInputChange = (value: string) => {
+    setQInput(value);
+    if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
+    qDebounceRef.current = setTimeout(() => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (value) {
+            next.set("q", value);
+          } else {
+            next.delete("q");
+          }
+          next.delete("page");
+          return next;
+        },
+        { replace: true }
+      );
+    }, 110);
   };
 
   const resetAllFilters = () => {
+    if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
+    setQInput("");
     setSmartSearchNote(null);
     setSearchParams(new URLSearchParams());
   };
 
   const handleSmartSearch = async () => {
-    const cleanQuery = q.trim();
+    if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
+    const cleanQuery = qInput.trim();
     if (cleanQuery.length < 3) return;
     setSmartSearchLoading(true);
     setSmartSearchNote(null);
@@ -659,10 +736,36 @@ export const CatalogPage: React.FC = () => {
                 type="search"
                 className="vm-input"
                 placeholder="Marca, modelo, ciudad o frase..."
-                value={q}
-                onChange={(e) => updateFilter("q", e.target.value)}
+                value={qInput}
+                onChange={(e) => handleQInputChange(e.target.value)}
               />
-              {isFeatureEnabled("advanced_search") && q.trim().length >= 3 && (
+              {!qInput.trim() && recentSearches.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "6px",
+                    marginTop: "8px",
+                  }}
+                >
+                  <span style={{ fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
+                    Recientes:
+                  </span>
+                  {recentSearches.map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      style={{ minHeight: "30px", padding: "3px 10px", fontSize: "0.75rem" }}
+                      onClick={() => updateFilter("q", term)}
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {isFeatureEnabled("advanced_search") && qInput.trim().length >= 3 && (
                 <button
                   type="button"
                   className="vm-btn vm-btn-ghost"

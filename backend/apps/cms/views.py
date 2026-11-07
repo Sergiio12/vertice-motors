@@ -31,16 +31,36 @@ class PublicFaqListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        from django.core.cache import cache
+
+        cache_key = "vertice:cms_faqs:v1"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
         faqs = FaqItem.objects.filter(is_visible=True)
-        return Response({"results": FaqItemSerializer(faqs, many=True).data})
+        payload = {"results": FaqItemSerializer(faqs, many=True).data}
+        cache.set(cache_key, payload, timeout=300)
+        return Response(payload)
 
 
 class PublicPageDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
+        cache_key = f"vertice:cms_page:{slug}:v1"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            resp = Response(cached["data"])
+            if not cached["is_indexable"]:
+                resp["X-Robots-Tag"] = "noindex, nofollow"
+            return resp
+
         page = get_object_or_404(PublicPage, slug=slug, is_published=True)
-        resp = Response(PublicPageSerializer(page).data)
+        data = PublicPageSerializer(page).data
+        cache.set(cache_key, {"data": data, "is_indexable": bool(page.is_indexable)}, timeout=300)
+        resp = Response(data)
         if not page.is_indexable:
             resp["X-Robots-Tag"] = "noindex, nofollow"
         return resp

@@ -1852,6 +1852,30 @@ export const AccountPortalPage: React.FC = () => {
                           Retirar
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary"
+                        onClick={() => {
+                          const cat = item.category_slug === "motos" ? "motos" : "coches";
+                          setCategorySlug(cat);
+                          if (item.brand_slug) setBrandSlug(item.brand_slug);
+                          setModelName(item.model_name || "");
+                          setTitle(item.title || "");
+                          setYear(String(item.year || 2024));
+                          setMileageKm(String(item.mileage_km ?? 0));
+                          setPowerCv(String(item.power_cv || 150));
+                          if (item.fuel_type) setFuelType(item.fuel_type);
+                          if (item.transmission) setTransmission(item.transmission);
+                          if (item.province) setProvince(item.province);
+                          if (item.city) setCity(item.city);
+                          setPriceEur(String(item.price_eur || 25000));
+                          setSubmitFeedback(null);
+                          setSearchParams({ tab: "publish" });
+                        }}
+                      >
+                        Usar como plantilla
+                      </button>
                     </div>
                   </div>
 

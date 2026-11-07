@@ -20,9 +20,20 @@ let pendingHandshake: Promise<ActiveCryptoChannel | null> | null = null;
 let channelUnavailableInMockEnv = false;
 
 const inflightGetRequests = new Map<string, Promise<unknown>>();
+const READ_CACHE_TTL_MS = 15_000;
+const readResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
+
+function isReadCacheablePath(path: string): boolean {
+  return (
+    path === "/api/v1/cms/faqs/" ||
+    path.startsWith("/api/v1/cms/pages/") ||
+    path === "/api/v1/catalog/pulse/"
+  );
+}
 
 export function clearApiMemoryCache(): void {
   inflightGetRequests.clear();
+  readResponseCache.clear();
 }
 
 export function setCsrfToken(token: string): void {
@@ -47,6 +58,7 @@ export async function revokeActiveCryptoChannel(): Promise<void> {
   const ch = activeChannel;
   activeChannel = null;
   pendingHandshake = null;
+  clearApiMemoryCache();
   if (!ch) return;
   try {
     const csrf = await ensureCsrfToken();
@@ -370,6 +382,7 @@ export async function apiRequest<T>(
     isFormData?: boolean;
     idempotencyKey?: string;
     bypassCache?: boolean;
+    signal?: AbortSignal;
     _retriedChannel?: boolean;
   } = {}
 ): Promise<T> {
@@ -380,18 +393,34 @@ export async function apiRequest<T>(
     return executeApiRequest<T>(path, options);
   }
 
-  if (!options.bypassCache) {
+  if (!options.bypassCache && isReadCacheablePath(path)) {
+    const hit = readResponseCache.get(path);
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.data as T;
+    }
+  }
+
+  if (!options.bypassCache && !options.signal) {
     const existingInflight = inflightGetRequests.get(path);
     if (existingInflight) {
       return existingInflight as Promise<T>;
     }
   }
 
-  const requestPromise = executeApiRequest<T>(path, options).finally(() => {
-    inflightGetRequests.delete(path);
-  });
+  const requestPromise = executeApiRequest<T>(path, options)
+    .then((res) => {
+      if (!options.bypassCache && isReadCacheablePath(path)) {
+        readResponseCache.set(path, { expiresAt: Date.now() + READ_CACHE_TTL_MS, data: res });
+      }
+      return res;
+    })
+    .finally(() => {
+      if (!options.signal) {
+        inflightGetRequests.delete(path);
+      }
+    });
 
-  if (!options.bypassCache) {
+  if (!options.bypassCache && !options.signal) {
     inflightGetRequests.set(path, requestPromise);
   }
   return requestPromise;
@@ -405,6 +434,7 @@ async function executeApiRequest<T>(
     isFormData?: boolean;
     idempotencyKey?: string;
     bypassCache?: boolean;
+    signal?: AbortSignal;
     _retriedChannel?: boolean;
   } = {}
 ): Promise<T> {
@@ -486,6 +516,7 @@ async function executeApiRequest<T>(
     credentials: "same-origin",
     headers,
     body: wireBody,
+    signal: options.signal,
   });
 
   if (response.status === 204) {

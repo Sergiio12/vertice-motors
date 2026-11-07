@@ -2301,9 +2301,36 @@ export const AdminWorkspacePage: React.FC = () => {
                     <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
                       Listos para aprobar
                     </div>
-                    <strong className="vm-mono" style={{ fontSize: "1.15rem", color: "var(--vm-brand-accent)" }}>
-                      {modTriageSummary.ready_to_publish_count}
-                    </strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
+                      <strong className="vm-mono" style={{ fontSize: "1.15rem", color: "var(--vm-brand-accent)" }}>
+                        {modTriageSummary.ready_to_publish_count}
+                      </strong>
+                      {filteredModListings.some(
+                        (item) =>
+                          item.status === "pending_moderation" &&
+                          item.moderation_readiness_es === "Listo para publicar" &&
+                          !item.price_triage?.is_anomalous
+                      ) && (
+                        <button
+                          type="button"
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                          style={{ minHeight: "32px", padding: "4px 10px", fontSize: "0.75rem" }}
+                          onClick={() => {
+                            const readyIds = filteredModListings
+                              .filter(
+                                (item) =>
+                                  item.status === "pending_moderation" &&
+                                  item.moderation_readiness_es === "Listo para publicar" &&
+                                  !item.price_triage?.is_anomalous
+                              )
+                              .map((item) => item.public_id);
+                            setSelectedListingIds(readyIds);
+                          }}
+                        >
+                          Seleccionar listos para aprobar
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div>
                     <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
@@ -2441,7 +2468,10 @@ export const AdminWorkspacePage: React.FC = () => {
               {selectedListingIds.length > 0 && (
                 <div className="vm-admin-bulk-bar" role="region" aria-label="Acciones masivas de moderación">
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px", flex: "1 1 280px" }}>
-                    <strong className="vm-mono">{selectedListingIds.length} seleccionados</strong>
+                    <strong className="vm-mono">
+                      {selectedListingIds.length}{" "}
+                      {selectedListingIds.length === 1 ? "anuncio seleccionado" : "anuncios seleccionados"}
+                    </strong>
                     <input
                       type="text"
                       aria-label="Nota común para los anuncios seleccionados"

@@ -99,32 +99,91 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
             )
         return qs
 
+    def _get_eval_cache(self) -> dict[str, object]:
+        cached = self.context.get("_alert_eval_cache")
+        if cached is not None:
+            return cached
+        eval_cache = {
+            "categories": dict(VehicleCategory.objects.values_list("slug", "name")),
+            "brands": dict(Brand.objects.values_list("slug", "name")),
+            "published": list(
+                VehicleListing.objects.filter(status="published")
+                .order_by("price_eur", "-published_at")
+                .values(
+                    "title",
+                    "slug",
+                    "price_eur",
+                    "year",
+                    "mileage_km",
+                    "category__slug",
+                    "brand__slug",
+                    "fuel_type",
+                    "transmission",
+                    "province",
+                    "model_name",
+                    "city",
+                )
+            ),
+        }
+        self.context["_alert_eval_cache"] = eval_cache
+        return eval_cache
+
+    def _match_rows(self, obj: SavedSearchAlert) -> list[dict]:
+        rows: list[dict] = self._get_eval_cache()["published"]  # type: ignore[assignment]
+        q_norm = obj.query_text.strip().lower() if obj.query_text else ""
+        prov_norm = obj.province.strip().lower() if obj.province else ""
+        matched: list[dict] = []
+        for row in rows:
+            if obj.category_slug and row["category__slug"] != obj.category_slug:
+                continue
+            if obj.brand_slug and row["brand__slug"] != obj.brand_slug:
+                continue
+            if obj.fuel_type and row["fuel_type"] != obj.fuel_type:
+                continue
+            if obj.transmission and row["transmission"] != obj.transmission:
+                continue
+            if prov_norm and str(row["province"] or "").strip().lower() != prov_norm:
+                continue
+            if obj.min_price is not None and int(row["price_eur"]) < obj.min_price:
+                continue
+            if obj.max_price is not None and int(row["price_eur"]) > obj.max_price:
+                continue
+            if obj.min_year is not None and int(row["year"]) < obj.min_year:
+                continue
+            if obj.max_mileage is not None and int(row["mileage_km"]) > obj.max_mileage:
+                continue
+            if q_norm:
+                haystack = f"{row['title']} {row['model_name']} {row['city']}".lower()
+                if q_norm not in haystack:
+                    continue
+            matched.append(row)
+        return matched
+
     def get_live_matches_count(self, obj: SavedSearchAlert) -> int:
-        return self._build_matching_queryset(obj).count()
+        return len(self._match_rows(obj))
 
     def get_best_match(self, obj: SavedSearchAlert) -> dict[str, int | str] | None:
-        top = (
-            self._build_matching_queryset(obj)
-            .order_by("price_eur", "-published_at")
-            .only("title", "slug", "price_eur", "year")
-            .first()
-        )
-        if top is None:
+        matched = self._match_rows(obj)
+        if not matched:
             return None
+        top = matched[0]
         return {
-            "title": top.title,
-            "slug": top.slug,
-            "price_eur": int(top.price_eur),
-            "year": int(top.year),
+            "title": str(top["title"]),
+            "slug": str(top["slug"]),
+            "price_eur": int(top["price_eur"]),
+            "year": int(top["year"]),
         }
 
     def get_criteria_summary_es(self, obj: SavedSearchAlert) -> str:
+        eval_cache = self._get_eval_cache()
+        cats: dict[str, str] = eval_cache["categories"]  # type: ignore[assignment]
+        brands: dict[str, str] = eval_cache["brands"]  # type: ignore[assignment]
         parts: list[str] = []
         if obj.category_slug:
-            cat = VehicleCategory.objects.filter(slug=obj.category_slug).values_list("name", flat=True).first()
+            cat = cats.get(obj.category_slug)
             parts.append(cat or obj.category_slug.capitalize())
         if obj.brand_slug:
-            br = Brand.objects.filter(slug=obj.brand_slug).values_list("name", flat=True).first()
+            br = brands.get(obj.brand_slug)
             parts.append(br or obj.brand_slug.capitalize())
         if obj.fuel_type:
             parts.append(FUEL_LABELS_ES.get(obj.fuel_type, obj.fuel_type.capitalize()))

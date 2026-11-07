@@ -194,6 +194,75 @@ class ListingPriceHistorySerializer(serializers.ModelSerializer):
         fields = ["previous_price_eur", "new_price_eur", "created_at"]
 
 
+def build_bulk_seller_stats_cache(listings: list[VehicleListing]) -> dict[int, dict[str, Any]]:
+    """Precalcula en bloque O(1) SQL las estadísticas públicas de todos los propietarios de un listado."""
+    from django.db.models import Count
+    from django.utils import timezone
+
+    owners_by_id: dict[int, Any] = {}
+    for item in listings:
+        owner = getattr(item, "owner", None)
+        uid = getattr(owner, "pk", None)
+        if uid is not None and uid not in owners_by_id:
+            owners_by_id[uid] = owner
+
+    if not owners_by_id:
+        return {}
+
+    owner_ids = list(owners_by_id.keys())
+    counts_by_owner: dict[int, dict[str, int]] = {uid: {"published": 0, "sold": 0} for uid in owner_ids}
+    for row in (
+        VehicleListing.objects.filter(owner_id__in=owner_ids, status__in=["published", "sold"])
+        .values("owner_id", "status")
+        .annotate(cnt=Count("id"))
+    ):
+        counts_by_owner[int(row["owner_id"])][str(row["status"])] = int(row["cnt"])
+
+    inquiries_by_owner: dict[int, list[tuple[str, Any, Any]]] = {uid: [] for uid in owner_ids}
+    for owner_id, st, c_at, r_at in SellerContactRequest.objects.filter(
+        listing__owner_id__in=owner_ids
+    ).values_list("listing__owner_id", "status", "created_at", "replied_at"):
+        inquiries_by_owner[int(owner_id)].append((st, c_at, r_at))
+
+    now = timezone.now()
+    out: dict[int, dict[str, Any]] = {}
+    for uid, user in owners_by_id.items():
+        pub_cnt = counts_by_owner[uid]["published"]
+        sold_cnt = counts_by_owner[uid]["sold"]
+        inquiries = inquiries_by_owner[uid]
+        total_inq = len(inquiries)
+        if total_inq > 0:
+            answered = [row for row in inquiries if row[0] == "answered"]
+            rate_pct: int | None = int(round((len(answered) * 100) / total_inq))
+            deltas_min: list[float] = []
+            for _st, c_at, r_at in answered:
+                if c_at and r_at and r_at >= c_at:
+                    deltas_min.append((r_at - c_at).total_seconds() / 60.0)
+            avg_min = (sum(deltas_min) / len(deltas_min)) if deltas_min else None
+            if rate_pct >= 80 and avg_min is not None and avg_min <= 180:
+                badge_es = "Respuesta ágil verificada"
+            elif rate_pct >= 70:
+                badge_es = "Alta tasa de respuesta"
+            else:
+                badge_es = "Anunciante activo en plataforma"
+        else:
+            rate_pct = None
+            badge_es = (
+                "Cuenta verificada en plataforma"
+                if getattr(user, "email_verified", False)
+                else "Anunciante registrado en plataforma"
+            )
+        created = getattr(user, "created_at", None) or now
+        out[uid] = {
+            "member_since_year": int(created.year),
+            "published_listings_count": int(pub_cnt),
+            "sold_listings_count": int(sold_cnt),
+            "response_rate_pct": rate_pct,
+            "response_badge_es": badge_es,
+        }
+    return out
+
+
 class PublicSellerSummarySerializer(serializers.Serializer):
     display_name = serializers.SerializerMethodField()
     seller_type = serializers.CharField()

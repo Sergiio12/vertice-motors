@@ -30,3 +30,21 @@ class FaqItem(models.Model):
 
     class Meta:
         ordering = ["display_order", "id"]
+
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=FaqItem)
+def _invalidate_cms_faqs_cache(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:cms_faqs:v1")
+
+
+@receiver([post_save, post_delete], sender=PublicPage)
+def _invalidate_cms_page_cache(instance: PublicPage, **_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete(f"vertice:cms_page:{instance.slug}:v1")
