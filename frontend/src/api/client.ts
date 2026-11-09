@@ -400,7 +400,7 @@ export async function apiRequest<T>(
     }
   }
 
-  if (!options.bypassCache && !options.signal) {
+  if (!options.signal) {
     const existingInflight = inflightGetRequests.get(path);
     if (existingInflight) {
       return existingInflight as Promise<T>;
@@ -420,7 +420,7 @@ export async function apiRequest<T>(
       }
     });
 
-  if (!options.bypassCache && !options.signal) {
+  if (!options.signal) {
     inflightGetRequests.set(path, requestPromise);
   }
   return requestPromise;

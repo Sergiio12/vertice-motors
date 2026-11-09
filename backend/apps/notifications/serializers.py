@@ -103,6 +103,18 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
         cached = self.context.get("_alert_eval_cache")
         if cached is not None:
             return cached
+
+        from django.core.cache import cache
+
+        from apps.catalog.models import get_catalog_cache_epoch
+
+        epoch = get_catalog_cache_epoch()
+        shared_key = f"vertice:alert_eval_snapshot:v1:e{epoch}"
+        shared_snapshot = cache.get(shared_key)
+        if shared_snapshot is not None:
+            self.context["_alert_eval_cache"] = shared_snapshot
+            return shared_snapshot
+
         eval_cache = {
             "categories": dict(VehicleCategory.objects.values_list("slug", "name")),
             "brands": dict(Brand.objects.values_list("slug", "name")),
@@ -125,10 +137,14 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
                 )
             ),
         }
+        cache.set(shared_key, eval_cache, timeout=60)
         self.context["_alert_eval_cache"] = eval_cache
         return eval_cache
 
     def _match_rows(self, obj: SavedSearchAlert) -> list[dict]:
+        memo: dict[int, list[dict]] = self.context.setdefault("_alert_match_memo", {})  # type: ignore[assignment]
+        if obj.pk is not None and obj.pk in memo:
+            return memo[obj.pk]
         rows: list[dict] = self._get_eval_cache()["published"]  # type: ignore[assignment]
         q_norm = obj.query_text.strip().lower() if obj.query_text else ""
         prov_norm = obj.province.strip().lower() if obj.province else ""
@@ -157,6 +173,8 @@ class SavedSearchAlertSerializer(serializers.ModelSerializer):
                 if q_norm not in haystack:
                     continue
             matched.append(row)
+        if obj.pk is not None:
+            memo[obj.pk] = matched
         return matched
 
     def get_live_matches_count(self, obj: SavedSearchAlert) -> int:

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Calendar,
@@ -22,13 +22,16 @@ import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
 import { useCompare } from "../context/CompareContext";
 import { VehicleCard } from "../components/VehicleCard";
-import { ReauthModal } from "../components/ReauthModal";
 import type {
   AppointmentsSummary,
   BuyerInquiriesSummary,
   SellerInquiriesSummary,
   VehicleListing,
 } from "../types/domain";
+
+const ReauthModal = React.lazy(() =>
+  import("../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
+);
 
 type PortalTab = "requests" | "publish" | "favorites" | "inquiries" | "profile";
 
@@ -227,7 +230,11 @@ export const AccountPortalPage: React.FC = () => {
   const [buyerApptSummary, setBuyerApptSummary] = useState<AppointmentsSummary | null>(null);
   const [inquiriesViewFilter, setInquiriesViewFilter] = useState<
     "all" | "pending" | "appointments" | "inquiries"
-  >("all");
+  >(() => {
+    const f = searchParams.get("filter");
+    return f === "pending" || f === "appointments" || f === "inquiries" ? f : "all";
+  });
+  const [copiedListingSlug, setCopiedListingSlug] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [smartReplyLoadingKey, setSmartReplyLoadingKey] = useState<string | null>(null);
   const [loadingTab, setLoadingTab] = useState(false);
@@ -456,8 +463,9 @@ export const AccountPortalPage: React.FC = () => {
     }
   }, [isFeatureEnabled]);
 
+  const notificationsEnabled = isFeatureEnabled("notifications_center");
   const loadNotifications = useCallback(async () => {
-    if (!isFeatureEnabled("notifications_center")) return;
+    if (!notificationsEnabled) return;
     try {
       const res = await apiRequest<{ unread_count?: number; results?: NotificationItem[] }>(
         "/api/v1/notifications/",
@@ -472,7 +480,7 @@ export const AccountPortalPage: React.FC = () => {
     } catch {
       // Silencioso en mocks parciales
     }
-  }, [isFeatureEnabled]);
+  }, [notificationsEnabled]);
 
   const loadInquiriesAndAppointments = useCallback(async () => {
     setLoadingTab(true);
@@ -536,18 +544,32 @@ export const AccountPortalPage: React.FC = () => {
     }
   }, [user?.mfa_enabled]);
 
-  useEffect(() => {
-    if (!user) return;
-    void loadNotifications();
-  }, [user, loadNotifications]);
+  const userIdentityKey = user ? user.public_id || user.email || "authenticated" : "";
+  const urlInquiryFilter = searchParams.get("filter") ?? "";
 
   useEffect(() => {
-    if (!user) return;
+    if (
+      urlInquiryFilter === "pending" ||
+      urlInquiryFilter === "appointments" ||
+      urlInquiryFilter === "inquiries" ||
+      urlInquiryFilter === "all"
+    ) {
+      setInquiriesViewFilter(urlInquiryFilter);
+    }
+  }, [urlInquiryFilter]);
+
+  useEffect(() => {
+    if (!userIdentityKey || activeTab === "inquiries") return;
+    void loadNotifications();
+  }, [userIdentityKey, activeTab, loadNotifications]);
+
+  useEffect(() => {
+    if (!userIdentityKey) return;
     if (activeTab === "requests") void loadRequests();
     if (activeTab === "favorites") void loadFavorites();
     if (activeTab === "inquiries") void loadInquiriesAndAppointments();
     if (activeTab === "profile") void loadSecurity();
-  }, [user, activeTab, loadRequests, loadFavorites, loadInquiriesAndAppointments, loadSecurity]);
+  }, [userIdentityKey, activeTab, loadRequests, loadFavorites, loadInquiriesAndAppointments, loadSecurity]);
 
   if (loading) {
     return (
@@ -1238,18 +1260,22 @@ export const AccountPortalPage: React.FC = () => {
 
   return (
     <div className="vm-container vm-page-shell">
-      <ReauthModal
-        open={reauthOpen}
-        onClose={() => setReauthOpen(false)}
-        onVerified={() => {
-          setReauthOpen(false);
-          if (pendingSensitiveOp) {
-            void pendingSensitiveOp().catch(() => {
-              setProfileMsg("No se pudo completar la operación solicitada.");
-            });
-          }
-        }}
-      />
+      {reauthOpen && (
+        <Suspense fallback={null}>
+          <ReauthModal
+            open={reauthOpen}
+            onClose={() => setReauthOpen(false)}
+            onVerified={() => {
+              setReauthOpen(false);
+              if (pendingSensitiveOp) {
+                void pendingSensitiveOp().catch(() => {
+                  setProfileMsg("No se pudo completar la operación solicitada.");
+                });
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       <div
         className="vm-page-hero-band"
@@ -1421,7 +1447,13 @@ export const AccountPortalPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setTab("inquiries")}
+                  onClick={() =>
+                    setSearchParams(
+                      sellerSummary.unanswered_inquiries_count > 0
+                        ? { tab: "inquiries", filter: "pending" }
+                        : { tab: "inquiries" }
+                    )
+                  }
                   style={{
                     padding: "8px 10px",
                     borderRadius: "var(--vm-radius-sm)",
@@ -1825,7 +1857,13 @@ export const AccountPortalPage: React.FC = () => {
                               type="button"
                               className="vm-btn vm-btn-secondary vm-btn-sm"
                               style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.75rem" }}
-                              onClick={() => setTab("inquiries")}
+                              onClick={() =>
+                                setSearchParams({
+                                  tab: "inquiries",
+                                  listing: item.slug,
+                                  filter: "pending",
+                                })
+                              }
                             >
                               {item.seller_traction.unanswered_inquiries_count} sin responder
                             </button>
@@ -1841,9 +1879,42 @@ export const AccountPortalPage: React.FC = () => {
 
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
                       {item.status === "published" && (
-                        <Link to={`/vehiculo/${item.slug}`} className="vm-btn vm-btn-secondary">
-                          Ver anuncio público
-                        </Link>
+                        <>
+                          <Link to={`/vehiculo/${item.slug}`} className="vm-btn vm-btn-secondary">
+                            Ver anuncio público
+                          </Link>
+                          <button
+                            type="button"
+                            data-testid="btn-copy-seller-listing-link"
+                            className="vm-btn vm-btn-secondary"
+                            onClick={() => {
+                              const fullUrl =
+                                typeof window !== "undefined"
+                                  ? `${window.location.origin}/vehiculo/${item.slug}`
+                                  : `/vehiculo/${item.slug}`;
+                              if (navigator?.clipboard?.writeText) {
+                                void navigator.clipboard.writeText(fullUrl).catch(() => undefined);
+                              }
+                              setCopiedListingSlug(item.slug);
+                              setListingActionMsg(`Enlace copiado: ${item.title}`);
+                              window.setTimeout(() => {
+                                setCopiedListingSlug((cur) => (cur === item.slug ? null : cur));
+                              }, 2200);
+                            }}
+                          >
+                            {copiedListingSlug === item.slug ? (
+                              <>
+                                <Check size={14} aria-hidden="true" />
+                                <span>Enlace copiado</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={14} aria-hidden="true" />
+                                <span>Copiar enlace</span>
+                              </>
+                            )}
+                          </button>
+                        </>
                       )}
 
                       {item.status !== "sold" && item.status !== "withdrawn" && (
@@ -3369,6 +3440,23 @@ export const AccountPortalPage: React.FC = () => {
 
       {/* Pestaña 4: Bandeja de consultas, citas y avisos */}
       {activeTab === "inquiries" && (() => {
+        const inquiryListingSlug = (searchParams.get("listing") ?? "").trim();
+        const byVehicle = <T extends { listing_slug?: string }>(arr: T[]) =>
+          inquiryListingSlug ? arr.filter((row) => row.listing_slug === inquiryListingSlug) : arr;
+
+        const scopedReceivedAppointments = byVehicle(receivedAppointments);
+        const scopedReceivedInquiries = byVehicle(receivedInquiries);
+        const scopedMyAppointments = byVehicle(myAppointments);
+        const scopedSentInquiries = byVehicle(sentInquiries);
+
+        const matchedListingTitle =
+          scopedReceivedInquiries[0]?.listing_title ??
+          scopedReceivedAppointments[0]?.listing_title ??
+          scopedSentInquiries[0]?.listing_title ??
+          scopedMyAppointments[0]?.listing_title ??
+          myListings.find((l) => l.slug === inquiryListingSlug)?.title ??
+          inquiryListingSlug;
+
         const showApptSections =
           inquiriesViewFilter === "all" ||
           inquiriesViewFilter === "pending" ||
@@ -3380,23 +3468,23 @@ export const AccountPortalPage: React.FC = () => {
 
         const filteredReceivedAppointments = showApptSections
           ? inquiriesViewFilter === "pending"
-            ? receivedAppointments.filter((a) => a.status === "pending")
-            : receivedAppointments
+            ? scopedReceivedAppointments.filter((a) => a.status === "pending")
+            : scopedReceivedAppointments
           : [];
         const filteredReceivedInquiries = showInquirySections
           ? inquiriesViewFilter === "pending"
-            ? receivedInquiries.filter((i) => !i.reply_message)
-            : receivedInquiries
+            ? scopedReceivedInquiries.filter((i) => !i.reply_message)
+            : scopedReceivedInquiries
           : [];
         const filteredMyAppointments = showApptSections
           ? inquiriesViewFilter === "pending"
-            ? myAppointments.filter((a) => a.status === "pending")
-            : myAppointments
+            ? scopedMyAppointments.filter((a) => a.status === "pending")
+            : scopedMyAppointments
           : [];
         const filteredSentInquiries = showInquirySections
           ? inquiriesViewFilter === "pending"
-            ? sentInquiries.filter((i) => !i.reply_message)
-            : sentInquiries
+            ? scopedSentInquiries.filter((i) => !i.reply_message)
+            : scopedSentInquiries
           : [];
 
         const hasExecutiveSummary = Boolean(
@@ -3412,6 +3500,37 @@ export const AccountPortalPage: React.FC = () => {
 
         return (
         <div style={{ display: "grid", gap: "20px" }}>
+          {inquiryListingSlug && (
+            <div
+              data-testid="seller-inquiry-vehicle-filter-banner"
+              className="vm-card"
+              style={{
+                padding: "12px 16px",
+                borderColor: "var(--vm-border-emerald)",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+              }}
+            >
+              <span style={{ fontSize: "0.88rem" }}>
+                Mostrando gestiones del vehículo:{" "}
+                <strong style={{ color: "var(--vm-brand-accent)" }}>{matchedListingTitle}</strong>
+              </span>
+              <button
+                type="button"
+                data-testid="btn-clear-inquiry-vehicle-filter"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() => {
+                  setInquiriesViewFilter("all");
+                  setSearchParams({ tab: "inquiries" });
+                }}
+              >
+                Ver todos los vehículos
+              </button>
+            </div>
+          )}
           {hasExecutiveSummary && (
             <section
               data-testid="vm-inquiries-executive-strip"

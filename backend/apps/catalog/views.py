@@ -945,7 +945,7 @@ class FavoriteListToggleView(APIView):
         ser = VehicleListingListSerializer(
             fav_listings,
             many=True,
-            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+            context={"request": request, "favorited_ids": {v.id for v in fav_listings}},
         )
         ser_data = list(ser.data)
 
@@ -2875,7 +2875,22 @@ class PublicListingRegionalTransferMatrixView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import build_regional_transfer_matrix
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        sale_mode_param = str(request.query_params.get("sale_mode") or "").strip()
+        is_auth = bool(request.user and request.user.is_authenticated)
+        cache_key: str | None = None
+        if not is_auth:
+            epoch = get_catalog_cache_epoch()
+            cfg_ver = get_published_bundle().get("version", 1)
+            cache_key = f"vertice:transfer_matrix:v1:e{epoch}:c{cfg_ver}:{slug}:{sale_mode_param or 'auto'}"
+            cached_matrix = cache.get(cache_key)
+            if cached_matrix is not None:
+                return Response(cached_matrix, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
             VehicleListing.objects.select_related("owner").defer(
@@ -2897,11 +2912,13 @@ class PublicListingRegionalTransferMatrixView(APIView):
             )
 
         default_sale_mode = "professional" if listing.owner.seller_type == "professional" else "private"
-        sale_mode = str(request.query_params.get("sale_mode") or default_sale_mode).strip()
+        sale_mode = sale_mode_param or default_sale_mode
         payload = build_regional_transfer_matrix(
             price_eur=listing.price_eur,
             sale_mode=sale_mode,
         )
+        if cache_key is not None and listing.status == "published":
+            cache.set(cache_key, payload, timeout=60)
         return Response(payload, status=status.HTTP_200_OK)
 
 
@@ -4232,14 +4249,25 @@ class PublicListingInspectionGuideView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import build_vehicle_inspection_guide
+        from apps.catalog.models import get_catalog_cache_epoch
+
+        epoch = get_catalog_cache_epoch()
+        cache_key = f"vertice:inspection_guide:v1:e{epoch}:{slug}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
             VehicleListing.objects.select_related("category", "brand").defer("description", "moderation_notes"),
             slug=slug,
             status="published",
         )
-        return Response(build_vehicle_inspection_guide(listing), status=status.HTTP_200_OK)
+        payload = build_vehicle_inspection_guide(listing)
+        cache.set(cache_key, payload, timeout=60)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PublicListingAvailableSlotsView(APIView):
@@ -4264,21 +4292,32 @@ class PublicListingFinancingScenariosView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import compute_financing_term_scenarios
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        try:
+            dp_pct = int(request.query_params.get("down_payment_pct", 20))
+        except (TypeError, ValueError):
+            dp_pct = 20
+
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        cache_key = f"vertice:fin_scenarios:v1:e{epoch}:c{cfg_ver}:{slug}:{dp_pct}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
             VehicleListing.objects.defer("description", "moderation_notes"),
             slug=slug,
             status="published",
         )
-        try:
-            dp_pct = int(request.query_params.get("down_payment_pct", 20))
-        except (TypeError, ValueError):
-            dp_pct = 20
-        return Response(
-            compute_financing_term_scenarios(price_eur=listing.price_eur, down_payment_pct=dp_pct),
-            status=status.HTTP_200_OK,
-        )
+        payload = compute_financing_term_scenarios(price_eur=listing.price_eur, down_payment_pct=dp_pct)
+        cache.set(cache_key, payload, timeout=60)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PublicSmartSearchView(APIView):
@@ -4342,14 +4381,34 @@ class PublicListingSummarySheetView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import build_buyer_plain_summary_sheet
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        cache_key = f"vertice:summary_sheet:v1:e{epoch}:c{cfg_ver}:{slug}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("category", "brand", "owner"),
+            VehicleListing.objects.select_related("category", "brand", "owner").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+            ),
             slug=slug,
             status="published",
         )
-        return Response(build_buyer_plain_summary_sheet(listing), status=status.HTTP_200_OK)
+        payload = build_buyer_plain_summary_sheet(listing)
+        cache.set(cache_key, payload, timeout=60)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PublicListingCashVsFinancingView(APIView):
@@ -4361,7 +4420,14 @@ class PublicListingCashVsFinancingView(APIView):
         from apps.catalog.calculators import compute_cash_vs_financing_comparison
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("category", "brand", "owner"),
+            VehicleListing.objects.select_related("category", "brand", "owner").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+            ),
             slug=slug,
             status="published",
         )

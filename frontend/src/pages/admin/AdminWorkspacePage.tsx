@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CheckSquare,
@@ -24,12 +24,40 @@ import type {
   UserProfile,
   VehicleListing,
 } from "../../types/domain";
-import { AdminConfigCenterTab } from "./AdminConfigCenterTab";
-import { AdminInternalNoticeTab } from "./AdminInternalNoticeTab";
-import { AdminAnalyticsTab } from "./AdminAnalyticsTab";
-import { AdminSecurityCenterTab } from "./AdminSecurityCenterTab";
 import { AdminCommandPalette, type AdminCommandItem } from "./AdminCommandPalette";
-import { ReauthModal } from "../../components/ReauthModal";
+
+const AdminConfigCenterTab = React.lazy(() =>
+  import("./AdminConfigCenterTab").then((m) => ({ default: m.AdminConfigCenterTab }))
+);
+const AdminInternalNoticeTab = React.lazy(() =>
+  import("./AdminInternalNoticeTab").then((m) => ({ default: m.AdminInternalNoticeTab }))
+);
+const AdminAnalyticsTab = React.lazy(() =>
+  import("./AdminAnalyticsTab").then((m) => ({ default: m.AdminAnalyticsTab }))
+);
+const AdminSecurityCenterTab = React.lazy(() =>
+  import("./AdminSecurityCenterTab").then((m) => ({ default: m.AdminSecurityCenterTab }))
+);
+const ReauthModal = React.lazy(() =>
+  import("../../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
+);
+
+const prefetchAdminConfigChunk = () => {
+  void import("./AdminConfigCenterTab");
+};
+const prefetchAdminAnalyticsChunk = () => {
+  void import("./AdminAnalyticsTab");
+};
+const prefetchAdminSecurityChunk = () => {
+  void import("./AdminSecurityCenterTab");
+};
+const prefetchAdminInternalNoticeChunk = () => {
+  void import("./AdminInternalNoticeTab");
+};
+
+const AdminSubtabFallback: React.FC = () => (
+  <div className="vm-skeleton" role="status" aria-live="polite" style={{ height: "220px", borderRadius: "var(--vm-radius-md)" }} />
+);
 
 interface RoleItem {
   slug: string;
@@ -574,6 +602,8 @@ export const AdminWorkspacePage: React.FC = () => {
       if (userRoleFilter === "admin" && u.role_slug !== "admin") return false;
       if (userRoleFilter === "user" && u.role_slug !== "user") return false;
       if (userRoleFilter === "suspended" && u.account_status === "active") return false;
+      if (userRoleFilter === "no_mfa" && u.mfa_enabled) return false;
+      if (userRoleFilter === "active_sessions" && (u.active_sessions_count ?? 0) <= 0) return false;
       const q = userSearch.trim().toLowerCase();
       if (!q) return true;
       return (
@@ -1138,14 +1168,18 @@ export const AdminWorkspacePage: React.FC = () => {
 
   return (
     <div className="vm-container" style={{ paddingTop: "var(--vm-space-5)", paddingBottom: "var(--vm-space-7)" }}>
-      <ReauthModal
-        open={reauthOpen}
-        onClose={() => setReauthOpen(false)}
-        onVerified={() => {
-          setReauthOpen(false);
-          if (pendingOp) void pendingOp();
-        }}
-      />
+      {reauthOpen && (
+        <Suspense fallback={null}>
+          <ReauthModal
+            open={reauthOpen}
+            onClose={() => setReauthOpen(false)}
+            onVerified={() => {
+              setReauthOpen(false);
+              if (pendingOp) void pendingOp();
+            }}
+          />
+        </Suspense>
+      )}
 
       <AdminCommandPalette
         open={paletteOpen}
@@ -1520,6 +1554,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "analytics" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminAnalyticsChunk}
+                  onFocus={prefetchAdminAnalyticsChunk}
                   onClick={() => setTab("analytics")}
                 >
                   <span>Resumen comercial</span>
@@ -1567,6 +1603,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "config" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminConfigChunk}
+                  onFocus={prefetchAdminConfigChunk}
                   onClick={() => setTab("config")}
                 >
                   <span>Personalización y reglas</span>
@@ -1609,6 +1647,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "security" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminSecurityChunk}
+                  onFocus={prefetchAdminSecurityChunk}
                   onClick={() => setTab("security")}
                 >
                   <span>Protección y sesiones</span>
@@ -1618,6 +1658,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "internal_notice" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminInternalNoticeChunk}
+                  onFocus={prefetchAdminInternalNoticeChunk}
                   onClick={() => setTab("internal_notice")}
                 >
                   <span>Aviso interno exclusivo</span>
@@ -1628,18 +1670,28 @@ export const AdminWorkspacePage: React.FC = () => {
         </nav>
 
         <div key={activeTab} className="vm-surface-enter" style={{ minWidth: 0 }}>
-          {activeTab === "config" && canConfig && <AdminConfigCenterTab />}
-          {activeTab === "analytics" && canConfig && <AdminAnalyticsTab />}
+          {activeTab === "config" && canConfig && (
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminConfigCenterTab />
+            </Suspense>
+          )}
+          {activeTab === "analytics" && canConfig && (
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminAnalyticsTab />
+            </Suspense>
+          )}
           {activeTab === "security" && canConfig && (
-            <AdminSecurityCenterTab
-              onLockConsole={handleLockConsole}
-              onRequestReauth={(afterVerified) => {
-                setPendingOp(() => async () => {
-                  afterVerified();
-                });
-                setReauthOpen(true);
-              }}
-            />
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminSecurityCenterTab
+                onLockConsole={handleLockConsole}
+                onRequestReauth={(afterVerified) => {
+                  setPendingOp(() => async () => {
+                    afterVerified();
+                  });
+                  setReauthOpen(true);
+                }}
+              />
+            </Suspense>
           )}
 
           {activeTab === "valuations" && canModerate && (
@@ -4171,15 +4223,20 @@ export const AdminWorkspacePage: React.FC = () => {
                   aria-label="Filtros del directorio de cuentas"
                   style={{ minWidth: 0, maxWidth: "100%" }}
                 >
-                  {[
-                    ["", "Todas las cuentas"],
-                    ["admin", "Administradores"],
-                    ["user", "Usuarios"],
-                    ["suspended", "Cuentas suspendidas"],
-                  ].map(([val, label]) => (
+                  {(
+                    [
+                      ["", "Todas las cuentas", undefined],
+                      ["admin", "Administradores", undefined],
+                      ["user", "Usuarios", undefined],
+                      ["no_mfa", "Sin MFA", "btn-users-filter-no-mfa"],
+                      ["active_sessions", "Con sesión activa", "btn-users-filter-active-sessions"],
+                      ["suspended", "Cuentas suspendidas", undefined],
+                    ] as const
+                  ).map(([val, label, testId]) => (
                     <button
                       key={val}
                       type="button"
+                      data-testid={testId}
                       style={{ flexShrink: 0, whiteSpace: "nowrap" }}
                       className={`vm-btn vm-btn-sm ${userRoleFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
                       onClick={() => setUserRoleFilter(val)}
@@ -4366,7 +4423,11 @@ export const AdminWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {activeTab === "internal_notice" && canInternalNotice && <AdminInternalNoticeTab />}
+          {activeTab === "internal_notice" && canInternalNotice && (
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminInternalNoticeTab />
+            </Suspense>
+          )}
         </div>
       </div>
     </div>

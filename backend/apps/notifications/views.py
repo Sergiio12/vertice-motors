@@ -20,8 +20,10 @@ class SavedSearchAlertListCreateView(APIView):
         mods = get_published_section("modules_features")
         if not mods.get("saved_search_alerts", True):
             return Response({"results": [], "disabled": True})
-        qs = SavedSearchAlert.objects.filter(user=request.user).order_by("-created_at")
-        return Response({"results": SavedSearchAlertSerializer(qs, many=True).data})
+        alerts = list(SavedSearchAlert.objects.filter(user=request.user).order_by("-created_at"))
+        if not alerts:
+            return Response({"results": []})
+        return Response({"results": SavedSearchAlertSerializer(alerts, many=True).data})
 
     def post(self, request):
         mods = get_published_section("modules_features")
@@ -85,12 +87,15 @@ class NotificationListView(APIView):
         if not mods.get("notifications_center", True):
             return Response({"unread_count": 0, "results": [], "disabled": True})
 
-        unread_count = InAppNotification.objects.filter(recipient=request.user, is_read=False).count()
-        qs = InAppNotification.objects.filter(recipient=request.user).order_by("-created_at", "-id")[:60]
+        items = list(InAppNotification.objects.filter(recipient=request.user).order_by("-created_at", "-id")[:60])
+        if len(items) < 60:
+            unread_count = sum(1 for item in items if not item.is_read)
+        else:
+            unread_count = InAppNotification.objects.filter(recipient=request.user, is_read=False).count()
         return Response(
             {
                 "unread_count": unread_count,
-                "results": InAppNotificationSerializer(qs, many=True).data,
+                "results": InAppNotificationSerializer(items, many=True).data,
             }
         )
 
