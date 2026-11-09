@@ -213,9 +213,6 @@ export const HomePage: React.FC = () => {
     const load = async () => {
       setLoading(true);
       try {
-        const listingsPromise = showFeatured
-          ? apiRequest<PaginatedResponse<VehicleListing>>("/api/v1/catalog/listings/?page_size=6")
-          : Promise.resolve(null);
         const curatedPromise = showFeatured
           ? apiRequest<HomeCuratedPayload>("/api/v1/catalog/home-curated/").catch(() => null)
           : Promise.resolve(null);
@@ -223,28 +220,31 @@ export const HomePage: React.FC = () => {
           ? apiRequest<{ results: FaqItem[] }>("/api/v1/cms/faqs/").catch(() => ({ results: [] }))
           : Promise.resolve({ results: [] });
 
-        const [listRes, curatedRes, faqRes] = await Promise.all([
-          listingsPromise,
-          curatedPromise,
-          faqsPromise,
-        ]);
+        const [curatedRes, faqRes] = await Promise.all([curatedPromise, faqsPromise]);
         if (!active) return;
-        if (listRes && Array.isArray(listRes.results)) {
-          setVehicles(listRes.results.slice(0, 6));
-          setTotalPublished(
-            typeof listRes.count === "number" ? listRes.count : listRes.results.length
-          );
-        }
+
         if (curatedRes && Array.isArray(curatedRes.featured_vehicles)) {
           setCurated(curatedRes);
-          if (
+          setVehicles(curatedRes.featured_vehicles.slice(0, 6));
+          setTotalPublished(
             typeof curatedRes.summary?.published_total === "number" &&
-            curatedRes.summary.published_total > 0
-          ) {
-            setTotalPublished(curatedRes.summary.published_total);
+              curatedRes.summary.published_total > 0
+              ? curatedRes.summary.published_total
+              : curatedRes.featured_vehicles.length
+          );
+        } else if (showFeatured) {
+          const listRes = await apiRequest<PaginatedResponse<VehicleListing>>(
+            "/api/v1/catalog/listings/?page_size=6"
+          );
+          if (!active) return;
+          if (listRes && Array.isArray(listRes.results)) {
+            setVehicles(listRes.results.slice(0, 6));
+            setTotalPublished(
+              typeof listRes.count === "number" ? listRes.count : listRes.results.length
+            );
           }
         }
-        setFaqs(faqRes.results || []);
+        setFaqs(faqRes?.results || []);
       } catch {
         if (active) setVehicles([]);
       } finally {

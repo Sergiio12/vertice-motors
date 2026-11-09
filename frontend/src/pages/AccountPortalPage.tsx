@@ -3923,6 +3923,19 @@ export const AccountPortalPage: React.FC = () => {
                         <strong>Respuesta:</strong> {inq.reply_message}
                       </div>
                     )}
+                    {inq.listing_slug && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                        <Link
+                          to={`/vehiculo/${inq.listing_slug}?calc=appointment`}
+                          data-testid="btn-book-from-inquiry"
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                          style={{ minHeight: "36px", padding: "6px 12px", fontSize: "0.8rem" }}
+                        >
+                          <Calendar size={14} aria-hidden="true" />
+                          <span>Solicitar visita</span>
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

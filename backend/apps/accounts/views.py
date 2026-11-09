@@ -864,7 +864,7 @@ class AdminUserListView(APIView):
             qs = qs.filter(models_q_user_search(search))
         if role_filter:
             qs = qs.filter(role_slug=role_filter)
-        users = list(qs[:100])
+        users = list(qs.defer("mfa_secret", "password")[:100])
         serialized = UserProfileSerializer(users, many=True).data
         for raw_u, row in zip(users, serialized, strict=False):
             row["active_sessions_count"] = int(sessions_by_user.get(raw_u.id, 0))
@@ -1468,15 +1468,18 @@ class AdminSecurityPostureView(APIView):
         )
         own_sessions = UserSessionSerializer(active_own_qs[:15], many=True, context={"request": request}).data
 
-        active_platform_sessions = UserSession.objects.filter(is_revoked=False, expires_at__gt=now).count()
-        active_admin_sessions = UserSession.objects.filter(
-            user__role_slug="admin",
-            is_revoked=False,
-            expires_at__gt=now,
-        ).count()
+        from django.db.models import Count, Q
+
+        sess_agg = UserSession.objects.filter(is_revoked=False, expires_at__gt=now).aggregate(
+            total=Count("id"),
+            admins=Count("id", filter=Q(user__role_slug="admin")),
+        )
+        active_platform_sessions = int(sess_agg["total"] or 0)
+        active_admin_sessions = int(sess_agg["admins"] or 0)
         current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
         peer_admin_qs = (
             UserSession.objects.select_related("user")
+            .defer("user__mfa_secret", "user__phone", "user__custom_permissions", "user__password")
             .filter(user__role_slug="admin", is_revoked=False, expires_at__gt=now)
             .order_by("-last_seen_at")[:25]
         )
@@ -1509,7 +1512,7 @@ class AdminSecurityPostureView(APIView):
             + (15 if remaining_backup_codes >= 3 else (8 if remaining_backup_codes >= 1 else 0))
             + 10  # Vinculación de dispositivo y caducidad activa
         )
-        denied_qs = AuditLog.objects.filter(outcome="denied").order_by("-created_at")[:12]
+        denied_qs = AuditLog.objects.defer("metadata").filter(outcome="denied").order_by("-created_at")[:12]
         recent_alerts = [
             {
                 "id": item.id,

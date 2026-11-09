@@ -24,9 +24,18 @@ import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
-import { FinancingSimulator } from "../components/FinancingSimulator";
 import { VehicleCard } from "../components/VehicleCard";
 import type { VehicleListing } from "../types/domain";
+
+const FinancingSimulator = React.lazy(() =>
+  import("../components/FinancingSimulator").then((m) => ({
+    default: m.FinancingSimulator,
+  }))
+);
+
+const prefetchFinancingChunk = () => {
+  void import("../components/FinancingSimulator");
+};
 
 const TransferCostCalculator = React.lazy(() =>
   import("../components/TransferCostCalculator").then((m) => ({
@@ -37,6 +46,22 @@ const TransferCostCalculator = React.lazy(() =>
 const prefetchTransferCostChunk = () => {
   void import("../components/TransferCostCalculator");
 };
+
+type CalcToolTab = "none" | "financing" | "transfer" | "appointment" | "inspection" | "summary";
+
+function resolveCalcTabFromSearch(search: string): CalcToolTab {
+  const raw = new URLSearchParams(search).get("calc");
+  if (
+    raw === "financing" ||
+    raw === "transfer" ||
+    raw === "appointment" ||
+    raw === "inspection" ||
+    raw === "summary"
+  ) {
+    return raw;
+  }
+  return "none";
+}
 
 const FUEL_LABELS: Record<string, string> = {
   gasolina: "Gasolina",
@@ -115,9 +140,9 @@ export const VehicleDetailPage: React.FC = () => {
   const [activeImage, setActiveImage] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [calcTab, setCalcTab] = useState<
-    "none" | "financing" | "transfer" | "appointment" | "inspection" | "summary"
-  >("none");
+  const [calcTab, setCalcTab] = useState<CalcToolTab>(() =>
+    resolveCalcTabFromSearch(location.search)
+  );
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [priceDropAlertActive, setPriceDropAlertActive] = useState(false);
   const [priceDropAlertSaving, setPriceDropAlertSaving] = useState(false);
@@ -393,6 +418,13 @@ export const VehicleDetailPage: React.FC = () => {
   }, [slug]);
 
   useEffect(() => {
+    const requested = resolveCalcTabFromSearch(location.search);
+    if (requested !== "none") {
+      setCalcTab(requested);
+    }
+  }, [location.search]);
+
+  useEffect(() => {
     if (calcTab !== "appointment" || !vehicle) return;
     let active = true;
     apiRequest<{ slots?: AvailableSlotItem[] }>(
@@ -409,6 +441,51 @@ export const VehicleDetailPage: React.FC = () => {
       .catch(() => {
         if (active) setAvailableSlots([]);
       });
+    return () => {
+      active = false;
+    };
+  }, [calcTab, vehicle]);
+
+  useEffect(() => {
+    if (!vehicle) return;
+    let active = true;
+    if (
+      calcTab === "inspection" &&
+      !inspectionLoading &&
+      (!inspectionGuide || inspectionGuide.vehicle_slug !== vehicle.slug)
+    ) {
+      setInspectionLoading(true);
+      apiRequest<InspectionGuideData>(
+        `/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/inspection-guide/`
+      )
+        .then((res) => {
+          if (active) setInspectionGuide(res);
+        })
+        .catch(() => {
+          if (active) setInspectionGuide(null);
+        })
+        .finally(() => {
+          if (active) setInspectionLoading(false);
+        });
+    } else if (
+      calcTab === "summary" &&
+      !summaryLoading &&
+      (!summarySheet || summarySheet.vehicle_title !== vehicle.title)
+    ) {
+      setSummaryLoading(true);
+      apiRequest<SummarySheetData>(
+        `/api/v1/catalog/listings/${encodeURIComponent(vehicle.slug)}/summary-sheet/`
+      )
+        .then((res) => {
+          if (active) setSummarySheet(res);
+        })
+        .catch(() => {
+          if (active) setSummarySheet(null);
+        })
+        .finally(() => {
+          if (active) setSummaryLoading(false);
+        });
+    }
     return () => {
       active = false;
     };
@@ -1232,6 +1309,8 @@ export const VehicleDetailPage: React.FC = () => {
                 type="button"
                 aria-expanded={calcTab === "financing"}
                 className={`vm-btn ${calcTab === "financing" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                onPointerEnter={prefetchFinancingChunk}
+                onFocus={prefetchFinancingChunk}
                 onClick={() => setCalcTab((t) => (t === "financing" ? "none" : "financing"))}
               >
                 Calcular cuota orientativa
@@ -1320,7 +1399,18 @@ export const VehicleDetailPage: React.FC = () => {
           </div>
 
           {calcTab === "financing" && isFeatureEnabled("financing_simulator") && (
-            <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
+            <Suspense
+              fallback={
+                <div
+                  className="vm-card"
+                  style={{ padding: "20px", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}
+                >
+                  Cargando simulador de financiación...
+                </div>
+              }
+            >
+              <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
+            </Suspense>
           )}
           {calcTab === "transfer" && isFeatureEnabled("transfer_cost_calculator") && (
             <Suspense

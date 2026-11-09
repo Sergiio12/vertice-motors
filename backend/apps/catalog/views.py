@@ -113,12 +113,37 @@ class PublicListingCollectionView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        import hashlib
+
+        from django.core.cache import cache
+
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
         mods = get_published_section("modules_features")
         if not mods.get("catalog_public", True):
             return Response(
                 {"error": {"code": "catalog_disabled", "message": "El catálogo público está temporalmente desactivado."}},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+
+        is_auth = bool(request.user and request.user.is_authenticated)
+        list_cache_key: str | None = None
+        if not is_auth:
+            canonical_q = (
+                f"{request.get_host()}|"
+                + "&".join(
+                    f"{k}={','.join(sorted(str(v) for v in vals))}"
+                    for k, vals in sorted(request.query_params.lists())
+                )
+            )
+            q_digest = hashlib.sha256(canonical_q.encode("utf-8")).hexdigest()[:24]
+            epoch = get_catalog_cache_epoch()
+            cfg_ver = get_published_bundle().get("version", 1)
+            list_cache_key = f"vertice:catalog_list:anon:v1:e{epoch}:c{cfg_ver}:{q_digest}"
+            cached_list = cache.get(list_cache_key)
+            if cached_list is not None:
+                return Response(cached_list)
 
         cat_cfg = get_published_section("catalog_schema")
         include_sold = str(request.query_params.get("include_sold", "")).lower() in ("1", "true")
@@ -395,6 +420,8 @@ class PublicListingCollectionView(APIView):
                 },
             }
 
+        if list_cache_key is not None:
+            cache.set(list_cache_key, paginated_resp.data, timeout=60)
         return paginated_resp
 
 
@@ -1067,6 +1094,7 @@ class SellerInquiryListView(APIView):
         items = list(
             SellerContactRequest.objects.filter(listing__owner=request.user)
             .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")
             .order_by("-created_at")[:150]
         )
         total_count = len(items)
@@ -2469,7 +2497,9 @@ class MyAppointmentListView(APIView):
 
     def get(self, request):
         items = list(
-            ViewingAppointment.objects.filter(requester_user=request.user).select_related("listing")[:150]
+            ViewingAppointment.objects.filter(requester_user=request.user)
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")[:150]
         )
         summary = {
             "total_count": len(items),
@@ -2527,6 +2557,7 @@ class MyInquiryListView(APIView):
         items = list(
             SellerContactRequest.objects.filter(owner_filter)
             .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")
             .order_by("-created_at")[:100]
         )
         answered_count = sum(
@@ -2545,7 +2576,9 @@ class SellerAppointmentListView(APIView):
 
     def get(self, request):
         items = list(
-            ViewingAppointment.objects.filter(listing__owner=request.user).select_related("listing")[:150]
+            ViewingAppointment.objects.filter(listing__owner=request.user)
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")[:150]
         )
         summary = {
             "total_count": len(items),
@@ -2795,7 +2828,14 @@ class PublicListingQuoteView(APIView):
         from apps.catalog.calculators import calculate_vehicle_quote
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("owner"),
+            VehicleListing.objects.select_related("owner").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+            ),
             slug=slug,
         )
         is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
@@ -2838,7 +2878,14 @@ class PublicListingRegionalTransferMatrixView(APIView):
         from apps.catalog.calculators import build_regional_transfer_matrix
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("owner"),
+            VehicleListing.objects.select_related("owner").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+            ),
             slug=slug,
         )
         is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
@@ -2931,7 +2978,14 @@ class PublicListingTargetInstallmentView(APIView):
         from apps.catalog.calculators import calculate_target_installment_plan
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("owner"),
+            VehicleListing.objects.select_related("owner").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+            ),
             slug=slug,
         )
         is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
@@ -4181,7 +4235,7 @@ class PublicListingInspectionGuideView(APIView):
         from apps.catalog.calculators import build_vehicle_inspection_guide
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("category", "brand"),
+            VehicleListing.objects.select_related("category", "brand").defer("description", "moderation_notes"),
             slug=slug,
             status="published",
         )
@@ -4196,7 +4250,11 @@ class PublicListingAvailableSlotsView(APIView):
     def get(self, request, slug: str):
         from apps.catalog.calculators import compute_available_appointment_slots
 
-        listing = get_object_or_404(VehicleListing, slug=slug, status="published")
+        listing = get_object_or_404(
+            VehicleListing.objects.defer("description", "moderation_notes"),
+            slug=slug,
+            status="published",
+        )
         return Response({"slots": compute_available_appointment_slots(listing)}, status=status.HTTP_200_OK)
 
 
@@ -4208,7 +4266,11 @@ class PublicListingFinancingScenariosView(APIView):
     def get(self, request, slug: str):
         from apps.catalog.calculators import compute_financing_term_scenarios
 
-        listing = get_object_or_404(VehicleListing, slug=slug, status="published")
+        listing = get_object_or_404(
+            VehicleListing.objects.defer("description", "moderation_notes"),
+            slug=slug,
+            status="published",
+        )
         try:
             dp_pct = int(request.query_params.get("down_payment_pct", 20))
         except (TypeError, ValueError):

@@ -2113,18 +2113,31 @@ export const AdminWorkspacePage: React.FC = () => {
                     <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
                       Prioridad alta
                     </div>
-                    <strong
-                      className="vm-mono"
-                      style={{
-                        fontSize: "1.2rem",
-                        color:
-                          abuseReportsSummary.high_priority_open_count > 0
-                            ? "var(--vm-status-danger)"
-                            : "var(--vm-text-primary)",
-                      }}
-                    >
-                      {abuseReportsSummary.high_priority_open_count}
-                    </strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
+                      <strong
+                        className="vm-mono"
+                        style={{
+                          fontSize: "1.2rem",
+                          color:
+                            abuseReportsSummary.high_priority_open_count > 0
+                              ? "var(--vm-status-danger)"
+                              : "var(--vm-text-primary)",
+                        }}
+                      >
+                        {abuseReportsSummary.high_priority_open_count}
+                      </strong>
+                      {abuseReportsSummary.high_priority_open_count > 0 && reportFilter !== "high" && (
+                        <button
+                          type="button"
+                          data-testid="btn-filter-high-priority-reports"
+                          className="vm-btn vm-btn-secondary vm-btn-sm"
+                          style={{ minHeight: "28px", padding: "3px 10px", fontSize: "0.75rem" }}
+                          onClick={() => setReportFilter("high")}
+                        >
+                          Ver urgentes
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div>
                     <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
