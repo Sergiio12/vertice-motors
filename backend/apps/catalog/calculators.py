@@ -1105,7 +1105,8 @@ def recommend_similar_listings(*, listing: VehicleListing, limit: int = 3) -> li
     candidates = list(
         VehicleListing.objects.filter(status="published", category__is_active=True)
         .exclude(pk=listing.pk)
-        .select_related("category", "brand", "owner")
+        .select_related("category", "brand")
+        .defer("description", "moderation_notes")
         .prefetch_related("images")[:30]
     )
     scored: list[tuple[int, int, VehicleListing, str]] = []
@@ -1185,7 +1186,8 @@ def recommend_vehicles_for_buyer(
 
     candidates = list(
         VehicleListing.objects.filter(status="published", category__is_active=True)
-        .select_related("category", "brand", "owner")
+        .select_related("category", "brand")
+        .defer("description", "moderation_notes")
         .prefetch_related("images")[:60]
     )
 

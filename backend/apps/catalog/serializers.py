@@ -279,10 +279,19 @@ class PublicSellerSummarySerializer(serializers.Serializer):
         if uid is not None and uid in cache_map:
             return cache_map[uid]
 
+        from django.db.models import Count, Q
         from django.utils import timezone
 
-        pub_cnt = VehicleListing.objects.filter(owner_id=uid, status="published").count() if uid else 0
-        sold_cnt = VehicleListing.objects.filter(owner_id=uid, status="sold").count() if uid else 0
+        if uid:
+            counts = VehicleListing.objects.filter(owner_id=uid).aggregate(
+                pub_cnt=Count("id", filter=Q(status="published")),
+                sold_cnt=Count("id", filter=Q(status="sold")),
+            )
+            pub_cnt = int(counts["pub_cnt"] or 0)
+            sold_cnt = int(counts["sold_cnt"] or 0)
+        else:
+            pub_cnt = 0
+            sold_cnt = 0
 
         inquiries = (
             list(
@@ -424,13 +433,18 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
         return obj.cover_image_url or "/media/vehicles/porsche-911-gt.jpg"
 
     def get_gallery_preview_urls(self, obj: VehicleListing) -> list[str]:
+        cached = getattr(obj, "_tier56_gallery_preview_urls", None)
+        if cached is not None:
+            return cached
         imgs = [img.image_url for img in obj.images.all() if img.image_url]
         cover = obj.cover_image_url or "/media/vehicles/porsche-911-gt.jpg"
         ordered: list[str] = []
         for u in [cover, *imgs]:
             if u and u not in ordered:
                 ordered.append(u)
-        return ordered[:5]
+        res = ordered[:5]
+        obj._tier56_gallery_preview_urls = res
+        return res
 
     def get_image_count(self, obj: VehicleListing) -> int:
         return len(self.get_gallery_preview_urls(obj))
@@ -462,9 +476,14 @@ class VehicleListingListSerializer(serializers.ModelSerializer):
         return "Disponible"
 
     def get_equipment_list(self, obj: VehicleListing) -> list[str]:
+        cached = getattr(obj, "_tier56_equipment_list", None)
+        if cached is not None:
+            return cached
         from apps.catalog.calculators import extract_listing_equipment_list
 
-        return extract_listing_equipment_list(obj)
+        res = extract_listing_equipment_list(obj)
+        obj._tier56_equipment_list = res
+        return res
 
     def get_equipment_preview(self, obj: VehicleListing) -> list[str]:
         return self.get_equipment_list(obj)[:3]

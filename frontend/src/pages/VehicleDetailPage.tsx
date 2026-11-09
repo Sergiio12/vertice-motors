@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -24,10 +24,19 @@ import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
-import { TransferCostCalculator } from "../components/TransferCostCalculator";
 import { FinancingSimulator } from "../components/FinancingSimulator";
 import { VehicleCard } from "../components/VehicleCard";
 import type { VehicleListing } from "../types/domain";
+
+const TransferCostCalculator = React.lazy(() =>
+  import("../components/TransferCostCalculator").then((m) => ({
+    default: m.TransferCostCalculator,
+  }))
+);
+
+const prefetchTransferCostChunk = () => {
+  void import("../components/TransferCostCalculator");
+};
 
 const FUEL_LABELS: Record<string, string> = {
   gasolina: "Gasolina",
@@ -1233,6 +1242,8 @@ export const VehicleDetailPage: React.FC = () => {
                 type="button"
                 aria-expanded={calcTab === "transfer"}
                 className={`vm-btn ${calcTab === "transfer" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+                onPointerEnter={prefetchTransferCostChunk}
+                onFocus={prefetchTransferCostChunk}
                 onClick={() => setCalcTab((t) => (t === "transfer" ? "none" : "transfer"))}
               >
                 Calcular gastos de transferencia
@@ -1312,13 +1323,24 @@ export const VehicleDetailPage: React.FC = () => {
             <FinancingSimulator slug={vehicle.slug} priceEur={vehicle.price_eur} />
           )}
           {calcTab === "transfer" && isFeatureEnabled("transfer_cost_calculator") && (
-            <TransferCostCalculator
-              slug={vehicle.slug}
-              priceEur={vehicle.price_eur}
-              sellerType={vehicle.seller?.seller_type === "professional" ? "professional" : "private"}
-              defaultRegion={vehicle.province || "Madrid"}
-              defaultCity={vehicle.city || vehicle.province || "Madrid"}
-            />
+            <Suspense
+              fallback={
+                <div
+                  className="vm-card"
+                  style={{ padding: "20px", fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}
+                >
+                  Cargando calculadora de transferencia...
+                </div>
+              }
+            >
+              <TransferCostCalculator
+                slug={vehicle.slug}
+                priceEur={vehicle.price_eur}
+                sellerType={vehicle.seller?.seller_type === "professional" ? "professional" : "private"}
+                defaultRegion={vehicle.province || "Madrid"}
+                defaultCity={vehicle.city || vehicle.province || "Madrid"}
+              />
+            </Suspense>
           )}
 
           {calcTab === "inspection" && (
@@ -2633,9 +2655,46 @@ export const VehicleDetailPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor="cnt-msg" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "4px" }}>
+                  <label htmlFor="cnt-msg" style={{ display: "block", fontSize: "0.8rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
                     Mensaje
                   </label>
+                  <div
+                    role="group"
+                    aria-label=" Consultas rápidas sugeridas"
+                    style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "8px" }}
+                  >
+                    {[
+                      {
+                        testId: "btn-quick-msg-availability",
+                        label: "¿Sigue disponible?",
+                        text: `Hola, me interesa el ${vehicle.title} (${vehicle.year}) anunciado en ${vehicle.city || vehicle.province}. ¿Sigue disponible para coordinar una visita?`,
+                      },
+                      {
+                        testId: "btn-quick-msg-history",
+                        label: "Historial y libro",
+                        text: `Hola, estoy valorando el ${vehicle.title} y querría confirmar si dispone de libro de mantenimiento sellado e informe de revisiones al día.`,
+                      },
+                      {
+                        testId: "btn-quick-msg-tradein",
+                        label: "Entregar vehículo",
+                        text: `Hola, me interesa el ${vehicle.title}. ¿Valorarían la entrega de mi vehículo actual como parte de la operación?`,
+                      },
+                    ].map((tpl) => (
+                      <button
+                        key={tpl.testId}
+                        type="button"
+                        data-testid={tpl.testId}
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                        style={{ minHeight: "32px", padding: "4px 10px", fontSize: "0.76rem" }}
+                        onClick={() => {
+                          setMessage(tpl.text);
+                          document.getElementById("cnt-msg")?.focus();
+                        }}
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                  </div>
                   <textarea
                     id="cnt-msg"
                     required

@@ -43,9 +43,6 @@ export default defineConfig({
           if (id.includes("node_modules/lucide-react")) {
             return "vendor-icons";
           }
-          if (id.includes("/src/pages/admin/") || id.includes("/src/pages/AdminConsolePage")) {
-            return "console-admin";
-          }
           return undefined;
         },
       },

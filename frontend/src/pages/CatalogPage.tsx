@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { BellPlus, Calculator, Check, LayoutGrid, Link2, RotateCcw, Rows3, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
+import { BellPlus, Calculator, Check, LayoutGrid, Link2, RotateCcw, Rows3, Scale, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
+import { useCompare } from "../context/CompareContext";
 import type { CatalogPulseResponse, PaginatedResponse, VehicleListing } from "../types/domain";
 import { VehicleCard } from "../components/VehicleCard";
 
@@ -36,6 +37,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 export const CatalogPage: React.FC = () => {
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
+  const { addToCompare, clearCompare, openCompareModal } = useCompare();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1783,6 +1785,23 @@ export const CatalogPage: React.FC = () => {
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+          {isFeatureEnabled("vehicle_comparison") && (data?.results?.length ?? 0) >= 2 && (
+            <button
+              type="button"
+              data-testid="btn-compare-top-results"
+              className="vm-btn vm-btn-secondary vm-btn-sm"
+              style={{ minHeight: "36px", padding: "6px 12px", fontSize: "0.79rem" }}
+              onClick={() => {
+                const top = (data?.results ?? []).slice(0, 3);
+                clearCompare();
+                top.forEach((item) => addToCompare(item));
+                openCompareModal();
+              }}
+            >
+              <Scale size={14} aria-hidden="true" />
+              <span>Comparar top {Math.min(3, data?.results?.length ?? 2)}</span>
+            </button>
+          )}
           {queryString.length > 0 && (
             <button
               type="button"

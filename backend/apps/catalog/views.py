@@ -67,7 +67,10 @@ CATALOG_METADATA_CACHE_KEY = "vertice:catalog_metadata:v2"
 def invalidate_catalog_metadata_cache() -> None:
     from django.core.cache import cache
 
-    cache.delete(CATALOG_METADATA_CACHE_KEY)
+    from apps.catalog.models import CATALOG_CACHE_KEYS, bump_catalog_cache_epoch
+
+    cache.delete_many(CATALOG_CACHE_KEYS)
+    bump_catalog_cache_epoch()
 
 
 class CatalogMetadataView(APIView):
@@ -123,7 +126,8 @@ class PublicListingCollectionView(APIView):
 
         qs = (
             VehicleListing.objects.filter(status__in=visible_statuses, category__is_active=True)
-            .select_related("category", "brand", "owner")
+            .select_related("category", "brand")
+            .defer("description", "moderation_notes")
             .prefetch_related("images")
         )
 
@@ -398,6 +402,21 @@ class PublicListingDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        is_auth = bool(request.user and request.user.is_authenticated)
+        detail_cache_key: str | None = None
+        if not is_auth:
+            epoch = get_catalog_cache_epoch()
+            cfg_ver = get_published_bundle().get("version", 1)
+            detail_cache_key = f"vertice:listing_detail:anon:v1:e{epoch}:c{cfg_ver}:{slug}"
+            cached_detail = cache.get(detail_cache_key)
+            if cached_detail is not None:
+                return Response(cached_detail)
+
         listing = get_object_or_404(
             VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
                 "images", "price_history"
@@ -405,8 +424,7 @@ class PublicListingDetailView(APIView):
             slug=slug,
         )
         is_admin = bool(
-            request.user
-            and request.user.is_authenticated
+            is_auth
             and request.user.has_platform_perm("moderation.review_listings")
         )
         cat_cfg = get_published_section("catalog_schema")
@@ -423,7 +441,10 @@ class PublicListingDetailView(APIView):
             listing,
             context={"request": request, "favorited_ids": _user_favorited_ids(request)},
         )
-        return Response(ser.data)
+        payload = ser.data
+        if detail_cache_key is not None and listing.status in visible_statuses:
+            cache.set(detail_cache_key, payload, timeout=60)
+        return Response(payload)
 
 
 class SellerListingListCreateView(APIView):
@@ -890,7 +911,8 @@ class FavoriteListToggleView(APIView):
                 favorited_by__user=request.user,
                 status__in=["published", "sold"],
             )
-            .select_related("category", "brand", "owner")
+            .select_related("category", "brand")
+            .defer("description", "moderation_notes")
             .prefetch_related("images", "price_history")
         )
         ser = VehicleListingListSerializer(
@@ -2196,7 +2218,20 @@ class AdminOperationsCommunicationsView(APIView):
                 ),
                 "created_at": item.created_at.isoformat(),
             }
-            for item in SellerContactRequest.objects.select_related("listing").order_by("-created_at")[:20]
+            for item in SellerContactRequest.objects.select_related("listing")
+            .only(
+                "id",
+                "sender_name",
+                "topic",
+                "status",
+                "replied_at",
+                "created_at",
+                "listing_id",
+                "listing__id",
+                "listing__title",
+                "listing__slug",
+            )
+            .order_by("-created_at")[:20]
         ]
 
         appointments = [
@@ -2211,7 +2246,21 @@ class AdminOperationsCommunicationsView(APIView):
                 "status_label": appointment_status_labels.get(appt.status, appt.status),
                 "created_at": appt.created_at.isoformat(),
             }
-            for appt in ViewingAppointment.objects.select_related("listing").order_by("-created_at")[:20]
+            for appt in ViewingAppointment.objects.select_related("listing")
+            .only(
+                "id",
+                "public_id",
+                "requester_name",
+                "appointment_kind",
+                "scheduled_for",
+                "status",
+                "created_at",
+                "listing_id",
+                "listing__id",
+                "listing__title",
+                "listing__slug",
+            )
+            .order_by("-created_at")[:20]
         ]
 
         return Response({"inquiries": inquiries, "appointments": appointments})
@@ -2634,36 +2683,45 @@ class AdminAbuseReportQueueView(APIView):
         from django.db.models import Count
 
         status_filter = str(request.query_params.get("status", "")).strip()
-        base_all = list(ListingAbuseReport.objects.select_related("listing", "reporter_user")[:200])
+        high_reasons = ListingAbuseReportReadSerializer.HIGH_SEVERITY_REASONS
+        agg = ListingAbuseReport.objects.aggregate(
+            total_count=Count("id"),
+            open_count=Count("id", filter=Q(status="open")),
+            high_priority_open_count=Count("id", filter=Q(status="open", reason__in=high_reasons)),
+            resolved_count=Count("id", filter=Q(status__in=("upheld", "dismissed"))),
+            quarantined_listings_count=Count(
+                "listing_id",
+                filter=Q(status="open", listing__status="pending_moderation"),
+                distinct=True,
+            ),
+        )
         open_counts_by_listing = dict(
             ListingAbuseReport.objects.filter(status="open")
             .values_list("listing_id")
             .annotate(cnt=Count("id"))
         )
-        high_reasons = ListingAbuseReportReadSerializer.HIGH_SEVERITY_REASONS
-        open_items = [r for r in base_all if r.status == "open"]
-        resolved_items = [r for r in base_all if r.status in ("upheld", "dismissed")]
-        quarantined_ids = {
-            r.listing_id
-            for r in open_items
-            if r.listing_id and r.listing and r.listing.status == "pending_moderation"
-        }
         up_cfg = get_published_section("users_permissions")
         quarantine_threshold = max(2, int(up_cfg.get("auto_quarantine_reports_threshold", 3)))
 
+        base_qs = ListingAbuseReport.objects.select_related("listing", "reporter_user").defer(
+            "listing__description",
+            "listing__moderation_notes",
+            "reporter_user__phone",
+            "reporter_user__mfa_secret",
+        )
         if status_filter == "resolved":
-            visible = resolved_items[:100]
+            visible = list(base_qs.filter(status__in=("upheld", "dismissed"))[:100])
         elif status_filter:
-            visible = [r for r in base_all if r.status == status_filter][:100]
+            visible = list(base_qs.filter(status=status_filter)[:100])
         else:
-            visible = base_all[:100]
+            visible = list(base_qs[:100])
 
         summary = {
-            "total_count": len(base_all),
-            "open_count": len(open_items),
-            "high_priority_open_count": sum(1 for r in open_items if r.reason in high_reasons),
-            "resolved_count": len(resolved_items),
-            "quarantined_listings_count": len(quarantined_ids),
+            "total_count": int(agg["total_count"] or 0),
+            "open_count": int(agg["open_count"] or 0),
+            "high_priority_open_count": int(agg["high_priority_open_count"] or 0),
+            "resolved_count": int(agg["resolved_count"] or 0),
+            "quarantined_listings_count": int(agg["quarantined_listings_count"] or 0),
             "auto_quarantine_threshold": quarantine_threshold,
         }
         return Response(
@@ -3006,10 +3064,16 @@ class PublicVehicleCompareView(APIView):
         else:
             share_relative_url = "/comparar"
 
+        from apps.catalog.serializers import build_bulk_seller_stats_cache
+
         serialized = VehicleListingDetailSerializer(
             ordered,
             many=True,
-            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+            context={
+                "request": request,
+                "favorited_ids": _user_favorited_ids(request),
+                "_seller_stats_cache": build_bulk_seller_stats_cache(ordered),
+            },
         ).data
         return Response(
             {
@@ -3256,21 +3320,23 @@ class AdminValuationQueueView(APIView):
 
     def get(self, request):
         status_filter = str(request.query_params.get("status", "")).strip()
-        all_items = list(ValuationReviewRequest.objects.select_related("requester_user", "reviewed_by")[:200])
-        pending_count = sum(1 for v in all_items if v.status == "pending")
-        reviewed_count = sum(1 for v in all_items if v.status == "reviewed")
+        agg = ValuationReviewRequest.objects.aggregate(
+            total_count=Count("id"),
+            pending_count=Count("id", filter=Q(status="pending")),
+            reviewed_count=Count("id", filter=Q(status="reviewed")),
+        )
 
         if status_filter in ("pending", "reviewed", "archived"):
-            visible = [v for v in all_items if v.status == status_filter][:100]
+            visible = list(ValuationReviewRequest.objects.filter(status=status_filter)[:100])
         else:
-            visible = all_items[:100]
+            visible = list(ValuationReviewRequest.objects.all()[:100])
 
         resp = Response(
             {
                 "summary": {
-                    "pending_count": pending_count,
-                    "reviewed_count": reviewed_count,
-                    "total_count": len(all_items),
+                    "pending_count": int(agg["pending_count"] or 0),
+                    "reviewed_count": int(agg["reviewed_count"] or 0),
+                    "total_count": int(agg["total_count"] or 0),
                 },
                 "results": [_serialize_valuation_request(v) for v in visible],
             }
@@ -3551,17 +3617,31 @@ class PublicListingSimilarView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import (
             compute_quick_monthly_from_eur,
             recommend_similar_listings,
         )
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        is_auth = bool(request.user and request.user.is_authenticated)
+        similar_cache_key: str | None = None
+        if not is_auth:
+            epoch = get_catalog_cache_epoch()
+            cfg_ver = get_published_bundle().get("version", 1)
+            similar_cache_key = f"vertice:listing_similar:anon:v1:e{epoch}:c{cfg_ver}:{slug}"
+            cached_similar = cache.get(similar_cache_key)
+            if cached_similar is not None:
+                return Response(cached_similar, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("owner", "category", "brand"),
+            VehicleListing.objects.select_related("category", "brand").defer("description", "moderation_notes"),
             slug=slug,
         )
-        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
-        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        is_owner = is_auth and request.user.pk == listing.owner_id
+        is_mod = is_auth and request.user.has_platform_perm("moderation.review_listings")
         if listing.status != "published" and not (is_owner or is_mod):
             return Response(
                 {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
@@ -3597,7 +3677,10 @@ class PublicListingSimilarView(APIView):
                 "delta_badge_es": delta_badge_es,
             }
             results.append(serialized)
-        return Response({"results": results}, status=status.HTTP_200_OK)
+        payload = {"results": results}
+        if similar_cache_key is not None and listing.status == "published":
+            cache.set(similar_cache_key, payload, timeout=60)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PublicCatalogHomeCuratedView(APIView):
@@ -3644,7 +3727,8 @@ class PublicCatalogHomeCuratedView(APIView):
 
         base_qs = (
             VehicleListing.objects.filter(status="published", category__is_active=True)
-            .select_related("category", "brand", "owner")
+            .select_related("category", "brand")
+            .defer("description", "moderation_notes")
             .prefetch_related("images")
         )
         fav_ids = _user_favorited_ids(request) if is_auth else set()

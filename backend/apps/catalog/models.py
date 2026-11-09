@@ -379,6 +379,8 @@ from django.db.models.signals import post_delete, post_save  # noqa: E402
 from django.dispatch import receiver  # noqa: E402
 
 
+CATALOG_EPOCH_CACHE_KEY = "vertice:catalog_epoch:v1"
+
 CATALOG_CACHE_KEYS = (
     "vertice:catalog_metadata:v2",
     "vertice:home_curated:anon:v1",
@@ -386,6 +388,27 @@ CATALOG_CACHE_KEYS = (
     "vertice:admin_ribbon_global:v1",
     "vertice:admin_analytics_overview:v1",
 )
+
+
+def get_catalog_cache_epoch() -> int:
+    from django.core.cache import cache
+
+    val = cache.get(CATALOG_EPOCH_CACHE_KEY)
+    if val is None:
+        val = 1
+        cache.set(CATALOG_EPOCH_CACHE_KEY, val, timeout=None)
+    return int(val)
+
+
+def bump_catalog_cache_epoch() -> int:
+    from django.core.cache import cache
+
+    try:
+        return int(cache.incr(CATALOG_EPOCH_CACHE_KEY))
+    except ValueError:
+        nxt = int(cache.get(CATALOG_EPOCH_CACHE_KEY) or 1) + 1
+        cache.set(CATALOG_EPOCH_CACHE_KEY, nxt, timeout=None)
+        return nxt
 
 
 @receiver([post_save, post_delete], sender=VehicleListing)
@@ -398,6 +421,7 @@ def _invalidate_catalog_caches(**_kwargs) -> None:
     from django.core.cache import cache
 
     cache.delete_many(CATALOG_CACHE_KEYS)
+    bump_catalog_cache_epoch()
 
 
 @receiver([post_save, post_delete], sender=ValuationReviewRequest)
@@ -408,5 +432,6 @@ def _invalidate_admin_ribbon_cache(**_kwargs) -> None:
     from django.core.cache import cache
 
     cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
+    bump_catalog_cache_epoch()
 
 

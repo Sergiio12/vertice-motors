@@ -1948,13 +1948,52 @@ export const AdminWorkspacePage: React.FC = () => {
                                 }
                               />
                             </div>
-                            <div style={{ display: "grid", gap: "4px" }}>
+                            <div style={{ display: "grid", gap: "6px" }}>
                               <label
                                 htmlFor={`val-note-${val.public_id}`}
                                 style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}
                               >
                                 Observaciones de tasación
                               </label>
+                              <div
+                                role="group"
+                                aria-label="Plantillas rápidas de valoración"
+                                style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}
+                              >
+                                {[
+                                  {
+                                    testId: "btn-val-note-optimal",
+                                    label: "En línea con mercado",
+                                    note: "Valoración alineada con referencias reales de mercado para año, potencia y kilometraje declarados.",
+                                  },
+                                  {
+                                    testId: "btn-val-note-inspection",
+                                    label: "Sujeto a revisión física",
+                                    note: "Horquilla orientativa confirmada, sujeta a verificación presencial de estado estético, neumáticos y libro de mantenimiento.",
+                                  },
+                                  {
+                                    testId: "btn-val-note-mileage",
+                                    label: "Ajustado por kilometraje",
+                                    note: "Importe ponderado conforme al kilometraje acumulado y la rotación actual del segmento.",
+                                  },
+                                ].map((tpl) => (
+                                  <button
+                                    key={tpl.testId}
+                                    type="button"
+                                    data-testid={tpl.testId}
+                                    className="vm-btn vm-btn-secondary vm-btn-sm"
+                                    style={{ minHeight: "30px", padding: "3px 9px", fontSize: "0.75rem" }}
+                                    onClick={() =>
+                                      setValNotesDrafts((prev) => ({
+                                        ...prev,
+                                        [val.public_id]: tpl.note,
+                                      }))
+                                    }
+                                  >
+                                    {tpl.label}
+                                  </button>
+                                ))}
+                              </div>
                               <input
                                 id={`val-note-${val.public_id}`}
                                 type="text"
