@@ -59,6 +59,17 @@ class SavedSearchAlert(models.Model):
         return f"{self.name} ({self.user_id})"
 
 
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=SavedSearchAlert)
+def _invalidate_analytics_on_saved_alert(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:admin_analytics_overview:v1")
+
+
 class InAppNotification(models.Model):
     CATEGORY_CHOICES = [
         ("listing_approved", "Anuncio publicado"),

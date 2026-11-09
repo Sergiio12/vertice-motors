@@ -644,7 +644,9 @@ class VehicleListingWriteSerializer(serializers.Serializer):
         allowed_tags = set(cat_cfg.get("commercial_tags", []))
         attrs["commercial_tags"] = [t for t in attrs.get("commercial_tags", []) if t in allowed_tags][:6]
         attrs["dynamic_attributes"] = validate_dynamic_attributes_for_category(
-            category, attrs.get("dynamic_attributes", {})
+            category,
+            attrs.get("dynamic_attributes", {}),
+            enforce_required=bool(self.context.get("enforce_required_dynamic_attrs", True)),
         )
         attrs["category_obj"] = category
         attrs["brand_obj"] = brand

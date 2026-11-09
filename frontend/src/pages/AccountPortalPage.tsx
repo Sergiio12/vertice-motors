@@ -158,7 +158,7 @@ function formatDateTimeEs(iso: string): string {
 export const AccountPortalPage: React.FC = () => {
   const { user, loading, refreshSession, logout } = useAuth();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled } = usePlatform();
-  const { compared, addToCompare, clearCompare, openCompareModal } = useCompare();
+  const { addToCompare, clearCompare, openCompareModal } = useCompare();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -200,6 +200,7 @@ export const AccountPortalPage: React.FC = () => {
   >("all");
   const [requestsSearch, setRequestsSearch] = useState<string>("");
   const [favorites, setFavorites] = useState<VehicleListing[]>([]);
+  const [favoritesOnlyDrops, setFavoritesOnlyDrops] = useState<boolean>(false);
   const [favoritesPortfolio, setFavoritesPortfolio] = useState<{
     saved_count: number;
     min_price_eur: number;
@@ -827,8 +828,9 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
-  const handleSimulatePriceImpact = async (publicId: string) => {
-    const sim = Number(editPriceEur);
+  const handleSimulatePriceImpact = async (publicId: string, candidateOverrideEur?: number) => {
+    const sim =
+      typeof candidateOverrideEur === "number" ? candidateOverrideEur : Number(editPriceEur);
     if (!Number.isFinite(sim) || sim < 500) return;
     try {
       const res = await apiRequest<{ plain_explanation_es: string }>(
@@ -848,6 +850,60 @@ export const AccountPortalPage: React.FC = () => {
             : "No se pudo simular el impacto del precio.",
       }));
     }
+  };
+
+  const applyQuickOwnPriceAdjustment = (
+    publicId: string,
+    mode: "pct" | "eur",
+    deltaValue: number,
+    fallbackPriceEur: number
+  ) => {
+    const currentBase = Number(editPriceEur) > 0 ? Number(editPriceEur) : fallbackPriceEur;
+    const rawCandidate =
+      mode === "pct" ? currentBase * (1 + deltaValue / 100) : currentBase + deltaValue;
+    const nextPrice = Math.max(500, Math.round(rawCandidate / 100) * 100);
+    setEditPriceEur(String(nextPrice));
+    void handleSimulatePriceImpact(publicId, nextPrice);
+  };
+
+  const handleExportFavoritesTxt = () => {
+    if (favorites.length === 0 || typeof window === "undefined") return;
+    const brandTitle = config.sections.visual_identity.brand_name || "VÉRTICE Motors";
+    const origin = window.location.origin || "https://verticemotors.es";
+    const lines: string[] = [
+      `${brandTitle} — Selección personal de vehículos guardados`,
+      `Unidades guardadas: ${favorites.length}`,
+      favoritesPortfolio ? `Resumen: ${favoritesPortfolio.headline_es}` : "",
+      "------------------------------------------------------------",
+      "",
+    ].filter(Boolean);
+
+    favorites.forEach((veh, idx) => {
+      const monthlyPart =
+        typeof veh.monthly_from_eur === "number" && veh.monthly_from_eur > 0
+          ? ` (desde ${formatPrice(veh.monthly_from_eur)}/mes)`
+          : "";
+      const badgePart = veh.environmental_badge?.label
+        ? ` · Distintivo ${veh.environmental_badge.label}`
+        : "";
+      lines.push(`${idx + 1}. ${veh.title} (${veh.year})`);
+      lines.push(`   Precio: ${formatPrice(veh.price_eur)}${monthlyPart}`);
+      lines.push(
+        `   Datos clave: ${formatMileage(veh.mileage_km)} · ${veh.power_cv} CV · ${veh.city}${badgePart}`
+      );
+      lines.push(`   Ficha: ${origin}/vehiculo/${veh.slug}`);
+      lines.push("");
+    });
+
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "seleccion-vehiculos-guardados.txt";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
   };
 
   const handleEstimateValuation = async () => {
@@ -2023,6 +2079,65 @@ export const AccountPortalPage: React.FC = () => {
                             value={editPriceEur}
                             onChange={(e) => setEditPriceEur(e.target.value)}
                           />
+                          <div
+                            role="group"
+                            aria-label="Ajuste rápido de precio"
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: "6px",
+                              marginTop: "6px",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              data-testid="btn-own-price-minus-3pct"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+                              onClick={() =>
+                                applyQuickOwnPriceAdjustment(
+                                  item.public_id,
+                                  "pct",
+                                  -3,
+                                  item.price_eur
+                                )
+                              }
+                            >
+                              −3 %
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="btn-own-price-minus-5pct"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+                              onClick={() =>
+                                applyQuickOwnPriceAdjustment(
+                                  item.public_id,
+                                  "pct",
+                                  -5,
+                                  item.price_eur
+                                )
+                              }
+                            >
+                              −5 %
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="btn-own-price-minus-1000"
+                              className="vm-btn vm-btn-secondary vm-btn-sm"
+                              style={{ minHeight: "34px", padding: "4px 10px", fontSize: "0.78rem" }}
+                              onClick={() =>
+                                applyQuickOwnPriceAdjustment(
+                                  item.public_id,
+                                  "eur",
+                                  -1000,
+                                  item.price_eur
+                                )
+                              }
+                            >
+                              −1.000 €
+                            </button>
+                          </div>
                           <button
                             type="button"
                             className="vm-btn vm-btn-ghost"
@@ -3082,38 +3197,68 @@ export const AccountPortalPage: React.FC = () => {
                   </div>
                 )}
 
-                {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
-                  <div
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "10px",
-                    }}
-                  >
-                    <span style={{ fontSize: "0.88rem", color: "var(--vm-text-secondary)" }}>
-                      Tienes {favorites.length} vehículos guardados listos para analizar frente a frente.
-                    </span>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                    {(favoritesPortfolio?.price_drops_count ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        data-testid="btn-filter-favorites-price-drop"
+                        aria-pressed={favoritesOnlyDrops}
+                        className={`vm-btn vm-btn-sm ${
+                          favoritesOnlyDrops ? "vm-btn-primary" : "vm-btn-secondary"
+                        }`}
+                        onClick={() => setFavoritesOnlyDrops((prev) => !prev)}
+                      >
+                        Con rebaja reciente ({favoritesPortfolio?.price_drops_count})
+                      </button>
+                    )}
+                    {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
+                      <span style={{ fontSize: "0.88rem", color: "var(--vm-text-secondary)" }}>
+                        Tienes {favorites.length} vehículos guardados listos para analizar frente a frente.
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
                     <button
                       type="button"
+                      data-testid="btn-export-favorites-txt"
                       className="vm-btn vm-btn-secondary vm-btn-sm"
-                      onClick={() => {
-                        clearCompare();
-                        favorites.slice(0, 3).forEach((item) => addToCompare(item));
-                        openCompareModal();
-                      }}
+                      onClick={handleExportFavoritesTxt}
                     >
-                      <Scale size={15} aria-hidden="true" />
-                      <span>
-                        Comparar guardados ({Math.min(favorites.length, 3)})
-                        {compared.length > 0 ? "" : ""}
-                      </span>
+                      <Download size={15} aria-hidden="true" />
+                      <span>Exportar selección (.txt)</span>
                     </button>
+
+                    {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
+                      <button
+                        type="button"
+                        className="vm-btn vm-btn-secondary vm-btn-sm"
+                        onClick={() => {
+                          clearCompare();
+                          favorites.slice(0, 3).forEach((item) => addToCompare(item));
+                          openCompareModal();
+                        }}
+                      >
+                        <Scale size={15} aria-hidden="true" />
+                        <span>Comparar guardados ({Math.min(favorites.length, 3)})</span>
+                      </button>
+                    )}
                   </div>
-                )}
+                </div>
                 <div className="vm-catalog-grid">
-                  {favorites.map((veh) => (
+                  {(favoritesOnlyDrops
+                    ? favorites.filter((veh) => veh.has_recent_price_drop)
+                    : favorites
+                  ).map((veh) => (
                     <VehicleCard
                       key={veh.public_id}
                       vehicle={veh}

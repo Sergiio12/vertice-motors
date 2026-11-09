@@ -373,6 +373,7 @@ export interface VehicleListing {
   year: number;
   price_eur: number;
   monthly_from_eur?: number;
+  has_recent_price_drop?: boolean;
   price_indicator?: MarketPriceIndicator;
   affinity_reason_es?: string;
   comparison_delta?: {

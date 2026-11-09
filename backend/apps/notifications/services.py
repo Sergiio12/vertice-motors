@@ -73,7 +73,8 @@ def emit_user_notification(
     return notif
 
 
-def _listing_matches_alert(listing, alert: SavedSearchAlert) -> bool:
+def _listing_matches_alert(listing, alert: SavedSearchAlert, *, override_price_eur: int | None = None) -> bool:
+    effective_price = int(listing.price_eur if override_price_eur is None else override_price_eur)
     if alert.category_slug and listing.category.slug != alert.category_slug:
         return False
     if alert.brand_slug and listing.brand.slug != alert.brand_slug:
@@ -86,9 +87,9 @@ def _listing_matches_alert(listing, alert: SavedSearchAlert) -> bool:
         prov_norm = alert.province.strip().lower()
         if prov_norm not in listing.province.lower() and prov_norm not in listing.city.lower():
             return False
-    if alert.min_price is not None and listing.price_eur < alert.min_price:
+    if alert.min_price is not None and effective_price < alert.min_price:
         return False
-    if alert.max_price is not None and listing.price_eur > alert.max_price:
+    if alert.max_price is not None and effective_price > alert.max_price:
         return False
     if alert.min_year is not None and listing.year < alert.min_year:
         return False
@@ -160,8 +161,47 @@ def dispatch_saved_search_matches_for_listing(listing) -> int:
     return matched
 
 
+def count_price_drop_watchers(*, listing, previous_price_eur: int, new_price_eur: int) -> int:
+    """Cuenta compradores únicos (favoritos + alertas de bajada activas) que recibirán aviso con la rebaja."""
+    if listing.status != "published" or new_price_eur >= previous_price_eur:
+        return 0
+
+    from apps.catalog.models import Favorite
+
+    watcher_ids: set[int] = set(
+        Favorite.objects.filter(
+            listing=listing,
+            user__is_active=True,
+            user__account_status="active",
+        )
+        .exclude(user_id=listing.owner_id)
+        .values_list("user_id", flat=True)
+    )
+
+    alert_candidates = (
+        SavedSearchAlert.objects.filter(
+            is_active=True,
+            user__is_active=True,
+            user__account_status="active",
+            max_price__isnull=False,
+            max_price__lt=previous_price_eur,
+            max_price__gte=new_price_eur,
+        )
+        .filter(Q(category_slug="") | Q(category_slug=listing.category.slug))
+        .filter(Q(brand_slug="") | Q(brand_slug=listing.brand.slug))
+        .exclude(user_id=listing.owner_id)
+    )
+    for alert in alert_candidates:
+        if alert.user_id in watcher_ids:
+            continue
+        if _listing_matches_alert(listing, alert, override_price_eur=new_price_eur):
+            watcher_ids.add(alert.user_id)
+
+    return len(watcher_ids)
+
+
 def dispatch_price_drop_alerts(*, listing, previous_price_eur: int, new_price_eur: int) -> int:
-    """Notifica a los compradores que tienen en favoritos un vehículo publicado cuando baja su precio."""
+    """Notifica sin duplicados a compradores con favorito o alerta «Avísame si baja de precio» al rebajar importe."""
     if listing.status != "published" or new_price_eur >= previous_price_eur:
         return 0
 
@@ -177,8 +217,11 @@ def dispatch_price_drop_alerts(*, listing, previous_price_eur: int, new_price_eu
         .select_related("user")
     )
     diff = previous_price_eur - new_price_eur
+    notified_users: set[int] = set()
     sent = 0
     for fav in favs:
+        if fav.user_id in notified_users:
+            continue
         emit_user_notification(
             recipient=fav.user,
             category="price_drop",
@@ -191,7 +234,54 @@ def dispatch_price_drop_alerts(*, listing, previous_price_eur: int, new_price_eu
                 "new_price_eur": new_price_eur,
             },
         )
+        notified_users.add(fav.user_id)
         sent += 1
+
+    mods = get_published_section("modules_features")
+    if mods.get("saved_search_alerts", True) and mods.get("notifications_center", True):
+        now = timezone.now()
+        alert_candidates = (
+            SavedSearchAlert.objects.filter(
+                is_active=True,
+                user__is_active=True,
+                user__account_status="active",
+                max_price__isnull=False,
+                max_price__lt=previous_price_eur,
+                max_price__gte=new_price_eur,
+            )
+            .filter(Q(category_slug="") | Q(category_slug=listing.category.slug))
+            .filter(Q(brand_slug="") | Q(brand_slug=listing.brand.slug))
+            .exclude(user_id=listing.owner_id)
+            .select_related("user")
+        )
+        for alert in alert_candidates:
+            if not _listing_matches_alert(listing, alert, override_price_eur=new_price_eur):
+                continue
+            SavedSearchAlert.objects.filter(pk=alert.pk).update(
+                matches_count=F("matches_count") + 1,
+                last_triggered_at=now,
+            )
+            if alert.user_id in notified_users:
+                continue
+            emit_user_notification(
+                recipient=alert.user,
+                category="price_drop",
+                title=f"¡Bajada de precio!: {listing.title}",
+                body=f"{listing.title} ha bajado {diff:,} € y ahora está disponible por {new_price_eur:,} €.".replace(
+                    ",", "."
+                ),
+                action_url=f"/vehiculo/{listing.slug}",
+                metadata={
+                    "listing_public_id": str(listing.public_id),
+                    "alert_public_id": str(alert.public_id),
+                    "previous_price_eur": previous_price_eur,
+                    "new_price_eur": new_price_eur,
+                },
+                enqueue_email=(alert.frequency == "instant"),
+            )
+            notified_users.add(alert.user_id)
+            sent += 1
+
     return sent
 
 

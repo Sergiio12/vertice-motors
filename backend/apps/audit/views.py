@@ -28,7 +28,7 @@ def _filtered_audit_queryset(request):
     outcome = str(request.query_params.get("outcome", "")).strip()
     q = str(request.query_params.get("q", "")).strip()
 
-    qs = AuditLog.objects.all()
+    qs = AuditLog.objects.defer("metadata")
     if domain:
         qs = qs.filter(domain=domain)
     if outcome:

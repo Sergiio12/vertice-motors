@@ -824,7 +824,7 @@ class AdminUserListView(APIView):
     permission_classes = [make_permission_class("users.view_directory")]
 
     def get(self, request):
-        from django.db.models import Count
+        from django.db.models import Count, Q
 
         from apps.catalog.models import VehicleListing
 
@@ -832,12 +832,17 @@ class AdminUserListView(APIView):
         role_filter = str(request.query_params.get("role", "")).strip()
         base_qs = User.objects.exclude(account_status="deleted")
 
-        all_users = list(base_qs.only("id", "role_slug", "account_status", "mfa_enabled")[:500])
-        total_accounts = len(all_users)
-        admin_count = sum(1 for u in all_users if u.role_slug == "admin")
-        user_count = sum(1 for u in all_users if u.role_slug != "admin")
-        suspended_count = sum(1 for u in all_users if u.account_status == "suspended")
-        mfa_enabled_count = sum(1 for u in all_users if u.mfa_enabled)
+        summary_agg = base_qs.aggregate(
+            total_accounts=Count("id"),
+            admin_count=Count("id", filter=Q(role_slug="admin")),
+            suspended_count=Count("id", filter=Q(account_status="suspended")),
+            mfa_enabled_count=Count("id", filter=Q(mfa_enabled=True)),
+        )
+        total_accounts = int(summary_agg["total_accounts"] or 0)
+        admin_count = int(summary_agg["admin_count"] or 0)
+        user_count = max(0, total_accounts - admin_count)
+        suspended_count = int(summary_agg["suspended_count"] or 0)
+        mfa_enabled_count = int(summary_agg["mfa_enabled_count"] or 0)
         mfa_adoption_pct = (
             int(round((mfa_enabled_count * 100) / total_accounts)) if total_accounts > 0 else 0
         )

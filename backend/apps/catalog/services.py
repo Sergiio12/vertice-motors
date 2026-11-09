@@ -10,7 +10,12 @@ from apps.catalog.models import DynamicAttributeDefinition, VehicleCategory, Veh
 from apps.platform_config.services import get_published_section
 
 
-def validate_dynamic_attributes_for_category(category: VehicleCategory, raw_attrs: Any) -> dict[str, Any]:
+def validate_dynamic_attributes_for_category(
+    category: VehicleCategory,
+    raw_attrs: Any,
+    *,
+    enforce_required: bool = True,
+) -> dict[str, Any]:
     if raw_attrs is None:
         raw_attrs = {}
     if not isinstance(raw_attrs, dict):
@@ -23,7 +28,7 @@ def validate_dynamic_attributes_for_category(category: VehicleCategory, raw_attr
     for d in defs:
         val = raw_attrs.get(d.key)
         if val in (None, ""):
-            if d.is_required:
+            if enforce_required and d.is_required:
                 raise ValidationError({f"dynamic_attributes.{d.key}": f"El campo '{d.label}' es obligatorio."})
             continue
 

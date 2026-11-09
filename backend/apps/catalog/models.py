@@ -384,6 +384,7 @@ CATALOG_CACHE_KEYS = (
     "vertice:home_curated:anon:v1",
     "vertice:catalog_pulse:v1",
     "vertice:admin_ribbon_global:v1",
+    "vertice:admin_analytics_overview:v1",
 )
 
 
@@ -392,6 +393,7 @@ CATALOG_CACHE_KEYS = (
 @receiver([post_save, post_delete], sender=ListingPriceHistory)
 @receiver([post_save, post_delete], sender=Brand)
 @receiver([post_save, post_delete], sender=VehicleCategory)
+@receiver([post_save, post_delete], sender=DynamicAttributeDefinition)
 def _invalidate_catalog_caches(**_kwargs) -> None:
     from django.core.cache import cache
 
@@ -405,6 +407,6 @@ def _invalidate_catalog_caches(**_kwargs) -> None:
 def _invalidate_admin_ribbon_cache(**_kwargs) -> None:
     from django.core.cache import cache
 
-    cache.delete("vertice:admin_ribbon_global:v1")
+    cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
 
 

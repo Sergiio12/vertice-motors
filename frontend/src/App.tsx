@@ -6,10 +6,13 @@ import { CompareProvider, useCompare } from "./context/CompareContext";
 import { AdminStatusRibbon } from "./components/AdminStatusRibbon";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
-import { CompareDock, CompareModal } from "./components/CompareModal";
+import { CompareDock } from "./components/CompareDock";
 import { HomePage } from "./pages/HomePage";
 
-// Carga diferida de rutas para reducir al máximo el bundle inicial de portada
+// Carga diferida de rutas y superficies pesadas para reducir al máximo el bundle inicial de portada
+const CompareModal = lazy(() =>
+  import("./components/CompareModal").then((m) => ({ default: m.CompareModal }))
+);
 const CatalogPage = lazy(() =>
   import("./pages/CatalogPage").then((m) => ({ default: m.CatalogPage }))
 );
@@ -121,7 +124,11 @@ export const AppShell: React.FC = () => {
         </Suspense>
       </main>
       <CompareDock />
-      <CompareModal />
+      {isModalOpen && (
+        <Suspense fallback={null}>
+          <CompareModal />
+        </Suspense>
+      )}
       <Footer />
     </div>
   );

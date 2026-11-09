@@ -2008,6 +2008,16 @@ def compute_seller_price_impact_simulation(
     new_monthly = compute_quick_monthly_from_eur(clean_sim)
     qualifies_drop = bool(listing.status == "published" and delta_eur < 0)
 
+    watchers_cnt = 0
+    if qualifies_drop:
+        from apps.notifications.services import count_price_drop_watchers
+
+        watchers_cnt = count_price_drop_watchers(
+            listing=listing,
+            previous_price_eur=current_price,
+            new_price_eur=clean_sim,
+        )
+
     abs_delta_fmt = f"{abs(delta_eur):,} €".replace(",", ".")
     monthly_fmt = f"{new_monthly:,} €/mes".replace(",", ".")
     if delta_eur < 0:
@@ -2016,9 +2026,14 @@ def compute_seller_price_impact_simulation(
             if qualifies_drop
             else ""
         )
+        watchers_msg = (
+            f" Notificará automáticamente a {watchers_cnt} {'comprador' if watchers_cnt == 1 else 'compradores'} con seguimiento activo."
+            if watchers_cnt > 0
+            else ""
+        )
         explanation_es = (
             f"Con una rebaja de {abs_delta_fmt} ({str(delta_pct).replace('.', ',')} %), tu vehículo mostrará la etiqueta "
-            f"«{new_ind['label']}» y una cuota orientativa desde {monthly_fmt}.{spotlight_msg}"
+            f"«{new_ind['label']}» y una cuota orientativa desde {monthly_fmt}.{spotlight_msg}{watchers_msg}"
         )
     elif delta_eur > 0:
         explanation_es = (
@@ -2041,6 +2056,7 @@ def compute_seller_price_impact_simulation(
         "new_market_indicator": new_ind,
         "buyer_monthly_from_eur": int(new_monthly),
         "qualifies_for_homepage_drop_spotlight": qualifies_drop,
+        "newly_notified_watchers_count": watchers_cnt,
         "plain_explanation_es": explanation_es,
     }
 

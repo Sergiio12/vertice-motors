@@ -344,5 +344,5 @@ from django.dispatch import receiver  # noqa: E402
 def _invalidate_admin_ribbon_on_user_change(**_kwargs) -> None:
     from django.core.cache import cache
 
-    cache.delete("vertice:admin_ribbon_global:v1")
+    cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
 

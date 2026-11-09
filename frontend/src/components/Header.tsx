@@ -228,6 +228,8 @@ export const Header: React.FC = () => {
                 {navLinks.length > 0 && <span aria-hidden="true" className="vm-nav-divider" />}
                 <button
                   type="button"
+                  onPointerEnter={() => void import("./CompareModal")}
+                  onFocus={() => void import("./CompareModal")}
                   onClick={openCompareModal}
                   className={`vm-nav-link${compared.length > 0 ? " has-selection" : ""}`}
                 >

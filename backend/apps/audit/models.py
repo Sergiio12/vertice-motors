@@ -66,3 +66,14 @@ class IdempotencyRecord(models.Model):
             models.Index(fields=["created_at"]),
         ]
 
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=AuditLog)
+def _invalidate_analytics_on_audit_log(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete("vertice:admin_analytics_overview:v1")
+

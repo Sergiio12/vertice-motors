@@ -51,10 +51,14 @@ export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [compared]);
 
-  const openCompareModal = useCallback(() => setIsModalOpen(true), []);
+  const openCompareModal = useCallback(() => {
+    void import("../components/CompareModal");
+    setIsModalOpen(true);
+  }, []);
   const closeCompareModal = useCallback(() => setIsModalOpen(false), []);
 
   const toggleCompare = useCallback((vehicle: VehicleListing) => {
+    void import("../components/CompareModal");
     setCompared((prev) => {
       if (prev.some((v) => v.public_id === vehicle.public_id)) {
         return prev.filter((v) => v.public_id !== vehicle.public_id);
@@ -67,6 +71,7 @@ export const CompareProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const addToCompare = useCallback((vehicle: VehicleListing) => {
+    void import("../components/CompareModal");
     setCompared((prev) => {
       if (prev.some((v) => v.public_id === vehicle.public_id)) {
         return prev;

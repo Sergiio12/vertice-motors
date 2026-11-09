@@ -653,7 +653,13 @@ class SellerListingDetailView(APIView):
             **request.data,
         }
 
-        ser = VehicleListingWriteSerializer(data=merged_input, context={"request": request})
+        ser = VehicleListingWriteSerializer(
+            data=merged_input,
+            context={
+                "request": request,
+                "enforce_required_dynamic_attrs": ("dynamic_attributes" in request.data),
+            },
+        )
         ser.is_valid(raise_exception=True)
         v = ser.validated_data
 
@@ -885,7 +891,7 @@ class FavoriteListToggleView(APIView):
                 status__in=["published", "sold"],
             )
             .select_related("category", "brand", "owner")
-            .prefetch_related("images")
+            .prefetch_related("images", "price_history")
         )
         ser = VehicleListingListSerializer(
             fav_listings,
@@ -894,7 +900,6 @@ class FavoriteListToggleView(APIView):
         )
         ser_data = list(ser.data)
 
-        from django.db.models import F
         from apps.catalog.calculators import compute_quick_monthly_from_eur
 
         saved_count = len(fav_listings)
@@ -906,18 +911,18 @@ class FavoriteListToggleView(APIView):
             if str((row.get("environmental_badge") or {}).get("code") or "") in ("0", "ECO")
         )
 
-        listing_ids = [v.id for v in fav_listings]
-        drops_qs = ListingPriceHistory.objects.filter(
-            listing_id__in=listing_ids,
-            new_price_eur__lt=F("previous_price_eur"),
-        )
         dropped_listing_ids: set[int] = set()
         max_drop_eur = 0
-        for h_row in drops_qs.values("listing_id", "previous_price_eur", "new_price_eur"):
-            dropped_listing_ids.add(int(h_row["listing_id"]))
-            diff = int(h_row["previous_price_eur"]) - int(h_row["new_price_eur"])
-            if diff > max_drop_eur:
-                max_drop_eur = diff
+        for v in fav_listings:
+            for h_obj in v.price_history.all():
+                if int(h_obj.new_price_eur) < int(h_obj.previous_price_eur):
+                    dropped_listing_ids.add(int(v.id))
+                    diff = int(h_obj.previous_price_eur) - int(h_obj.new_price_eur)
+                    if diff > max_drop_eur:
+                        max_drop_eur = diff
+
+        for v_obj, row in zip(fav_listings, ser_data, strict=False):
+            row["has_recent_price_drop"] = int(v_obj.id) in dropped_listing_ids
 
         price_drops_count = len(dropped_listing_ids)
         if saved_count == 0:
@@ -1898,136 +1903,189 @@ class AdminAnalyticsOverviewView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def get(self, request):
+        from django.core.cache import cache
+        from django.db import connection
+        from django.db.models import Exists, OuterRef
+
         from apps.audit.models import AuditLog
         from apps.audit.serializers import AuditLogSerializer
         from apps.notifications.models import SavedSearchAlert
 
-        inv_agg = VehicleListing.objects.aggregate(
-            total=Count("id"),
-            published=Count("id", filter=Q(status="published")),
-            featured_published=Count("id", filter=Q(status="published", is_featured=True)),
-            pending_moderation=Count("id", filter=Q(status="pending_moderation")),
-            sold=Count("id", filter=Q(status="sold")),
-            avg_price_eur=Avg("price_eur", filter=Q(status="published")),
-            portfolio_value_eur=Sum("price_eur", filter=Q(status="published")),
-        )
+        can_view_audit = request.user.has_platform_perm("audit.view_logs")
+        cache_key = "vertice:admin_analytics_overview:v1"
+        cached_core = cache.get(cache_key)
 
-        published_without_photos = (
-            VehicleListing.objects.filter(status="published", images__isnull=True).distinct().count()
-        )
-        priority_queue = [
-            {
-                "public_id": str(item.public_id),
-                "title": item.title,
-                "slug": item.slug,
-                "price_eur": int(item.price_eur),
-                "city": item.city,
-                "seller_name": item.owner.full_name or item.owner.email,
-                "created_at": item.created_at.isoformat(),
-            }
-            for item in VehicleListing.objects.filter(status="pending_moderation")
-            .select_related("owner")
-            .order_by("created_at")[:5]
-        ]
-
-        recent_activity = (
-            AuditLogSerializer(AuditLog.objects.all()[:6], many=True).data
-            if request.user.has_platform_perm("audit.view_logs")
-            else []
-        )
-
-        published_total = int(inv_agg["published"] or 0)
-        raw_categories = list(
-            VehicleCategory.objects.filter(is_active=True)
-            .annotate(published_count=Count("listings", filter=Q(listings__status="published")))
-            .values("name", "published_count")
-        )
-        by_category = []
-        for row in raw_categories:
-            share_pct = int(round((row["published_count"] * 100) / published_total)) if published_total > 0 else 0
-            by_category.append(
-                {
-                    "name": row["name"],
-                    "published_count": row["published_count"],
-                    "share_pct": share_pct,
-                    "bar_width_pct": max(4, min(100, share_pct)),
-                }
+        if cached_core is None:
+            inv_agg = VehicleListing.objects.aggregate(
+                total=Count("id"),
+                published=Count("id", filter=Q(status="published")),
+                featured_published=Count("id", filter=Q(status="published", is_featured=True)),
+                without_photos=Count(
+                    "id",
+                    filter=Q(status="published")
+                    & ~Exists(ListingImage.objects.filter(listing_id=OuterRef("pk"))),
+                ),
+                pending_moderation=Count("id", filter=Q(status="pending_moderation")),
+                sold=Count("id", filter=Q(status="sold")),
+                avg_price_eur=Avg("price_eur", filter=Q(status="published")),
+                portfolio_value_eur=Sum("price_eur", filter=Q(status="published")),
             )
 
-        inq_agg = SellerContactRequest.objects.aggregate(
-            total=Count("id"),
-            new_count=Count("id", filter=Q(status="new", replied_at__isnull=True)),
-            answered_count=Count(
-                "id",
-                filter=Q(status__in=["answered", "replied"]) | Q(replied_at__isnull=False),
-            ),
-        )
-        inq_total = int(inq_agg["total"] or 0)
-        inq_answered = int(inq_agg["answered_count"] or 0)
-        response_rate_pct = int(round((inq_answered * 100) / inq_total)) if inq_total > 0 else 100
+            published_without_photos = int(inv_agg["without_photos"] or 0)
+            pending_mod_cnt = int(inv_agg["pending_moderation"] or 0)
+            priority_queue = (
+                [
+                    {
+                        "public_id": str(item.public_id),
+                        "title": item.title,
+                        "slug": item.slug,
+                        "price_eur": int(item.price_eur),
+                        "city": item.city,
+                        "seller_name": item.owner.full_name or item.owner.email,
+                        "created_at": item.created_at.isoformat(),
+                    }
+                    for item in VehicleListing.objects.filter(status="pending_moderation")
+                    .select_related("owner")
+                    .only(
+                        "id",
+                        "public_id",
+                        "title",
+                        "slug",
+                        "price_eur",
+                        "city",
+                        "created_at",
+                        "owner__id",
+                        "owner__full_name",
+                        "owner__email",
+                    )
+                    .order_by("created_at")[:5]
+                ]
+                if pending_mod_cnt > 0
+                else []
+            )
 
-        appt_agg = ViewingAppointment.objects.aggregate(
-            total=Count("id"),
-            pending=Count("id", filter=Q(status="pending")),
-            confirmed=Count("id", filter=Q(status="confirmed")),
-            completed=Count("id", filter=Q(status="completed")),
-        )
+            published_total = int(inv_agg["published"] or 0)
+            raw_categories = list(
+                VehicleCategory.objects.filter(is_active=True)
+                .annotate(published_count=Count("listings", filter=Q(listings__status="published")))
+                .values("name", "published_count")
+            )
+            by_category = []
+            for row in raw_categories:
+                share_pct = int(round((row["published_count"] * 100) / published_total)) if published_total > 0 else 0
+                by_category.append(
+                    {
+                        "name": row["name"],
+                        "published_count": row["published_count"],
+                        "share_pct": share_pct,
+                        "bar_width_pct": max(4, min(100, share_pct)),
+                    }
+                )
+
+            inq_agg = SellerContactRequest.objects.aggregate(
+                total=Count("id"),
+                new_count=Count("id", filter=Q(status="new", replied_at__isnull=True)),
+                answered_count=Count(
+                    "id",
+                    filter=Q(status__in=["answered", "replied"]) | Q(replied_at__isnull=False),
+                ),
+            )
+            inq_total = int(inq_agg["total"] or 0)
+            inq_answered = int(inq_agg["answered_count"] or 0)
+            response_rate_pct = int(round((inq_answered * 100) / inq_total)) if inq_total > 0 else 100
+
+            appt_agg = ViewingAppointment.objects.aggregate(
+                total=Count("id"),
+                pending=Count("id", filter=Q(status="pending")),
+                confirmed=Count("id", filter=Q(status="confirmed")),
+                completed=Count("id", filter=Q(status="completed")),
+            )
+
+            user_agg = User.objects.aggregate(
+                active_users=Count("id", filter=Q(role_slug="user", account_status="active", is_active=True)),
+                active_admins=Count("id", filter=Q(role_slug="admin", account_status="active", is_active=True)),
+                sanctioned_users=Count("id", filter=Q(account_status="suspended")),
+            )
+            active_users_cnt = int(user_agg["active_users"] or 0)
+
+            rep_agg = ListingAbuseReport.objects.aggregate(
+                open_cnt=Count("id", filter=Q(status="open")),
+                resolved_cnt=Count("id", filter=~Q(status="open")),
+            )
+
+            alerts_tbl = connection.ops.quote_name(SavedSearchAlert._meta.db_table)
+            brands_tbl = connection.ops.quote_name(Brand._meta.db_table)
+            attrs_tbl = connection.ops.quote_name(DynamicAttributeDefinition._meta.db_table)
+            with connection.cursor() as cur:
+                cur.execute(
+                    f"SELECT "
+                    f"(SELECT COUNT(*) FROM {alerts_tbl} WHERE is_active = %s), "
+                    f"(SELECT COUNT(*) FROM {brands_tbl} WHERE is_active = %s), "
+                    f"(SELECT COUNT(*) FROM {attrs_tbl} WHERE is_active = %s)",
+                    [True, True, True],
+                )
+                active_alerts_cnt, active_brands_cnt, dyn_attrs_cnt = cur.fetchone()
+
+            recent_audit_rows = AuditLogSerializer(AuditLog.objects.defer("metadata")[:6], many=True).data
+
+            cached_core = {
+                "payload": {
+                    "inventory": {
+                        "total": inv_agg["total"] or 0,
+                        "published": published_total,
+                        "pendingModeration": pending_mod_cnt,
+                        "sold": inv_agg["sold"] or 0,
+                        "avgPublishedPriceEur": int(round(inv_agg["avg_price_eur"] or 0)),
+                        "publishedPortfolioValueEur": int(inv_agg["portfolio_value_eur"] or 0),
+                        "byCategory": by_category,
+                    },
+                    "inquiries": {
+                        "total": inq_total,
+                        "new": inq_agg["new_count"] or 0,
+                        "answered": inq_answered,
+                        "responseRatePct": response_rate_pct,
+                        "activeSavedSearchAlerts": int(active_alerts_cnt or 0),
+                    },
+                    "appointments": {
+                        "total": appt_agg["total"] or 0,
+                        "pending": appt_agg["pending"] or 0,
+                        "confirmed": appt_agg["confirmed"] or 0,
+                        "completed": appt_agg["completed"] or 0,
+                    },
+                    "community": {
+                        "activeUsers": active_users_cnt,
+                        "activeAdmins": int(user_agg["active_admins"] or 0),
+                        "sanctionedUsers": int(user_agg["sanctioned_users"] or 0),
+                        "activeBuyers": active_users_cnt,
+                        "activeSellers": active_users_cnt,
+                        "openAbuseReports": int(rep_agg["open_cnt"] or 0),
+                        "resolvedAbuseReports": int(rep_agg["resolved_cnt"] or 0),
+                    },
+                    "catalogHealth": {
+                        "featuredPublished": int(inv_agg["featured_published"] or 0),
+                        "listingsWithoutPhotos": published_without_photos,
+                        "activeBrands": int(active_brands_cnt or 0),
+                        "dynamicAttributes": int(dyn_attrs_cnt or 0),
+                    },
+                    "marketMix": self._compute_market_mix(
+                        published_total=published_total,
+                        has_inquiries=(inq_total > 0),
+                    ),
+                    "priorityQueue": priority_queue,
+                },
+                "recent_audit_rows": recent_audit_rows,
+            }
+            cache.set(cache_key, cached_core, timeout=30)
 
         return Response(
             {
-                "inventory": {
-                    "total": inv_agg["total"] or 0,
-                    "published": published_total,
-                    "pendingModeration": inv_agg["pending_moderation"] or 0,
-                    "sold": inv_agg["sold"] or 0,
-                    "avgPublishedPriceEur": int(round(inv_agg["avg_price_eur"] or 0)),
-                    "publishedPortfolioValueEur": int(inv_agg["portfolio_value_eur"] or 0),
-                    "byCategory": by_category,
-                },
-                "inquiries": {
-                    "total": inq_total,
-                    "new": inq_agg["new_count"] or 0,
-                    "answered": inq_answered,
-                    "responseRatePct": response_rate_pct,
-                    "activeSavedSearchAlerts": SavedSearchAlert.objects.filter(is_active=True).count(),
-                },
-                "appointments": {
-                    "total": appt_agg["total"] or 0,
-                    "pending": appt_agg["pending"] or 0,
-                    "confirmed": appt_agg["confirmed"] or 0,
-                    "completed": appt_agg["completed"] or 0,
-                },
-                "community": {
-                    "activeUsers": User.objects.filter(
-                        role_slug="user", account_status="active", is_active=True
-                    ).count(),
-                    "activeAdmins": User.objects.filter(
-                        role_slug="admin", account_status="active", is_active=True
-                    ).count(),
-                    "sanctionedUsers": User.objects.filter(account_status="suspended").count(),
-                    "activeBuyers": User.objects.filter(
-                        role_slug="user", account_status="active", is_active=True
-                    ).count(),
-                    "activeSellers": User.objects.filter(
-                        role_slug="user", account_status="active", is_active=True
-                    ).count(),
-                    "openAbuseReports": ListingAbuseReport.objects.filter(status="open").count(),
-                    "resolvedAbuseReports": ListingAbuseReport.objects.exclude(status="open").count(),
-                },
-                "catalogHealth": {
-                    "featuredPublished": int(inv_agg["featured_published"] or 0),
-                    "listingsWithoutPhotos": int(published_without_photos),
-                    "activeBrands": Brand.objects.filter(is_active=True).count(),
-                    "dynamicAttributes": DynamicAttributeDefinition.objects.filter(is_active=True).count(),
-                },
-                "marketMix": self._compute_market_mix(published_total=published_total),
-                "priorityQueue": priority_queue,
-                "recentActivity": recent_activity,
+                **cached_core["payload"],
+                "recentActivity": cached_core["recent_audit_rows"] if can_view_audit else [],
             }
         )
 
     @staticmethod
-    def _compute_market_mix(*, published_total: int) -> dict[str, Any]:
+    def _compute_market_mix(*, published_total: int, has_inquiries: bool = True) -> dict[str, Any]:
         from apps.catalog.calculators import compute_dgt_environmental_badge
 
         fuel_labels = {
@@ -2037,23 +2095,26 @@ class AdminAnalyticsOverviewView(APIView):
             "hibrido_enchufable": "Híbrido enchufable",
             "electrico": "Eléctrico",
         }
-        pub_items = list(
+        grouped_rows = (
             VehicleListing.objects.filter(status="published")
-            .select_related("category")
-            .only("id", "title", "slug", "fuel_type", "year", "category__slug")
+            .values("category__slug", "fuel_type", "year")
+            .annotate(cnt=Count("id"))
+            if published_total > 0
+            else []
         )
         eco_zero = 0
         counts_by_fuel: dict[str, int] = {}
-        for item in pub_items:
-            f_key = str(item.fuel_type or "gasolina").strip().lower()
-            counts_by_fuel[f_key] = counts_by_fuel.get(f_key, 0) + 1
+        for row in grouped_rows:
+            cnt = int(row["cnt"] or 0)
+            f_key = str(row["fuel_type"] or "gasolina").strip().lower()
+            counts_by_fuel[f_key] = counts_by_fuel.get(f_key, 0) + cnt
             badge = compute_dgt_environmental_badge(
-                category_slug=item.category.slug,
+                category_slug=str(row["category__slug"] or "coches"),
                 fuel_type=f_key,
-                year=item.year,
+                year=int(row["year"] or 2020),
             )
             if badge.get("code") in ("0", "ECO"):
-                eco_zero += 1
+                eco_zero += cnt
 
         by_fuel = []
         for f_key, cnt in sorted(counts_by_fuel.items(), key=lambda r: (-r[1], r[0])):
@@ -2073,13 +2134,16 @@ class AdminAnalyticsOverviewView(APIView):
             .annotate(inq_cnt=Count("inquiries"))
             .filter(inq_cnt__gt=0)
             .order_by("-inq_cnt", "-published_at")
+            .values("title", "slug", "inq_cnt")
             .first()
+            if (published_total > 0 and has_inquiries)
+            else None
         )
         top_inquired = (
             {
-                "title": top_row.title,
-                "slug": top_row.slug,
-                "inquiries_count": int(top_row.inq_cnt),
+                "title": top_row["title"],
+                "slug": top_row["slug"],
+                "inquiries_count": int(top_row["inq_cnt"]),
             }
             if top_row
             else None
@@ -3876,28 +3940,48 @@ class SellerDashboardSummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from django.db import connection
         from django.db.models import Sum
 
         from apps.catalog.models import ViewingAppointment
 
-        own_qs = VehicleListing.objects.filter(owner=request.user)
-        published_count = own_qs.filter(status="published").count()
-        pending_moderation_count = own_qs.filter(status="pending_moderation").count()
-        draft_count = own_qs.filter(status="draft").count()
-        sold_count = own_qs.filter(status="sold").count()
-        total_portfolio_eur = int(
-            own_qs.filter(status__in=["published", "pending_moderation"]).aggregate(s=Sum("price_eur"))["s"] or 0
+        own_agg = VehicleListing.objects.filter(owner=request.user).aggregate(
+            total_count=Count("id"),
+            published_count=Count("id", filter=Q(status="published")),
+            pending_moderation_count=Count("id", filter=Q(status="pending_moderation")),
+            draft_count=Count("id", filter=Q(status="draft")),
+            sold_count=Count("id", filter=Q(status="sold")),
+            portfolio_sum=Sum("price_eur", filter=Q(status__in=["published", "pending_moderation"])),
         )
+        total_count = int(own_agg["total_count"] or 0)
+        published_count = int(own_agg["published_count"] or 0)
+        pending_moderation_count = int(own_agg["pending_moderation_count"] or 0)
+        draft_count = int(own_agg["draft_count"] or 0)
+        sold_count = int(own_agg["sold_count"] or 0)
+        total_portfolio_eur = int(own_agg["portfolio_sum"] or 0)
 
-        favorites_received_count = Favorite.objects.filter(listing__owner=request.user).count()
-        unanswered_inquiries_count = SellerContactRequest.objects.filter(
-            listing__owner=request.user,
-            status="new",
-        ).count()
-        pending_appointments_count = ViewingAppointment.objects.filter(
-            listing__owner=request.user,
-            status="pending",
-        ).count()
+        if total_count > 0:
+            listing_tbl = connection.ops.quote_name(VehicleListing._meta.db_table)
+            fav_tbl = connection.ops.quote_name(Favorite._meta.db_table)
+            inq_tbl = connection.ops.quote_name(SellerContactRequest._meta.db_table)
+            appt_tbl = connection.ops.quote_name(ViewingAppointment._meta.db_table)
+            uid = int(request.user.id)
+            with connection.cursor() as cur:
+                cur.execute(
+                    f"SELECT "
+                    f"(SELECT COUNT(*) FROM {fav_tbl} f INNER JOIN {listing_tbl} l ON f.listing_id = l.id WHERE l.owner_id = %s), "
+                    f"(SELECT COUNT(*) FROM {inq_tbl} i INNER JOIN {listing_tbl} l ON i.listing_id = l.id WHERE l.owner_id = %s AND i.status = %s), "
+                    f"(SELECT COUNT(*) FROM {appt_tbl} a INNER JOIN {listing_tbl} l ON a.listing_id = l.id WHERE l.owner_id = %s AND a.status = %s)",
+                    [uid, uid, "new", uid, "pending"],
+                )
+                fav_cnt, inq_cnt, appt_cnt = cur.fetchone()
+            favorites_received_count = int(fav_cnt or 0)
+            unanswered_inquiries_count = int(inq_cnt or 0)
+            pending_appointments_count = int(appt_cnt or 0)
+        else:
+            favorites_received_count = 0
+            unanswered_inquiries_count = 0
+            pending_appointments_count = 0
 
         tips: list[str] = []
         if unanswered_inquiries_count > 0:

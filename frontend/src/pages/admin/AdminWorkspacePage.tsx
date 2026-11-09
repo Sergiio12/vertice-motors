@@ -909,6 +909,9 @@ export const AdminWorkspacePage: React.FC = () => {
         setInspectedListing(null);
       }
       await loadModeration();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+      }
       setFeedback({ ok: true, text: MOD_ACTION_CONFIRMATION_ES[action] });
     } catch (err) {
       setFeedback({
@@ -937,6 +940,9 @@ export const AdminWorkspacePage: React.FC = () => {
       );
       setBulkNotes("");
       await loadModeration();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+      }
       setFeedback({
         ok: true,
         text: `Operación en lote completada sobre ${res.processed_count ?? selectedListingIds.length} anuncios.`,
@@ -2225,6 +2231,9 @@ export const AdminWorkspacePage: React.FC = () => {
                               body: { status: "upheld", resolution_notes: reportNotes[rep.public_id] ?? "" },
                             });
                             await loadAbuseReports();
+                            if (typeof window !== "undefined") {
+                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                            }
                             setFeedback({ ok: true, text: "Incidencia confirmada y gestionada." });
                           }}
                         >
@@ -2243,6 +2252,9 @@ export const AdminWorkspacePage: React.FC = () => {
                               },
                             });
                             await loadAbuseReports();
+                            if (typeof window !== "undefined") {
+                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                            }
                             setFeedback({
                               ok: true,
                               text: "Incidencia confirmada y anuncio retirado cautelarmente del escaparate.",
@@ -2260,6 +2272,9 @@ export const AdminWorkspacePage: React.FC = () => {
                               body: { status: "dismissed", resolution_notes: reportNotes[rep.public_id] ?? "" },
                             });
                             await loadAbuseReports();
+                            if (typeof window !== "undefined") {
+                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                            }
                             setFeedback({ ok: true, text: "Aviso desestimado tras comprobación." });
                           }}
                         >

@@ -45,27 +45,33 @@ export const AdminStatusRibbon: React.FC = () => {
 
   const isAdminSession = Boolean(user && user.role_slug === "admin" && mfaSatisfied);
 
-  const fetchRibbonStatus = useCallback(() => {
-    if (!isAdminSession) {
-      setData(null);
-      return;
-    }
-    apiRequest<{ functional: FunctionalStatusData }>("/api/v1/admin/status-ribbon/")
-      .then((res) => {
-        if (res?.functional) setData(res.functional);
-      })
-      .catch(() => {
-        // Silencioso si expira la sesión
-      });
-  }, [isAdminSession]);
+  const fetchRibbonStatus = useCallback(
+    (forceFresh = false) => {
+      if (!isAdminSession) {
+        setData(null);
+        return;
+      }
+      apiRequest<{ functional: FunctionalStatusData }>(
+        "/api/v1/admin/status-ribbon/",
+        forceFresh ? { bypassCache: true } : undefined
+      )
+        .then((res) => {
+          if (res?.functional) setData(res.functional);
+        })
+        .catch(() => {
+          // Silencioso si expira la sesión
+        });
+    },
+    [isAdminSession]
+  );
 
   useEffect(() => {
-    fetchRibbonStatus();
+    fetchRibbonStatus(false);
   }, [fetchRibbonStatus, location.pathname, location.search]);
 
   useEffect(() => {
     if (!isAdminSession || typeof window === "undefined") return;
-    const onRefresh = () => fetchRibbonStatus();
+    const onRefresh = () => fetchRibbonStatus(true);
     window.addEventListener("vm:admin-ribbon-refresh", onRefresh);
     return () => window.removeEventListener("vm:admin-ribbon-refresh", onRefresh);
   }, [isAdminSession, fetchRibbonStatus]);
