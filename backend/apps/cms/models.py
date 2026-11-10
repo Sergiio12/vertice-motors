@@ -47,4 +47,7 @@ def _invalidate_cms_faqs_cache(**_kwargs) -> None:
 def _invalidate_cms_page_cache(instance: PublicPage, **_kwargs) -> None:
     from django.core.cache import cache
 
+    from apps.catalog.models import bump_catalog_cache_epoch
+
     cache.delete(f"vertice:cms_page:{instance.slug}:v1")
+    bump_catalog_cache_epoch()

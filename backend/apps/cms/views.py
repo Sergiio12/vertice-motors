@@ -246,14 +246,28 @@ def robots_txt_view(request):
 def sitemap_xml_view(request):
     from html import escape
 
-    from apps.catalog.models import VehicleListing
+    from django.core.cache import cache
+
+    from apps.catalog.models import VehicleListing, get_catalog_cache_epoch
 
     base = f"{request.scheme}://{request.get_host()}"
+    epoch = get_catalog_cache_epoch()
+    cache_key = f"vertice:sitemap_xml:v1:e{epoch}:{base}"
+    cached_xml = cache.get(cache_key)
+    if cached_xml is not None:
+        return HttpResponse(cached_xml, content_type="application/xml; charset=utf-8")
+
     urls = [f"{base}/", f"{base}/catalogo"]
-    for page in PublicPage.objects.filter(is_published=True, is_indexable=True):
-        urls.append(f"{base}/p/{escape(page.slug)}")
-    for listing in VehicleListing.objects.filter(status="published")[:200]:
-        urls.append(f"{base}/vehiculo/{escape(listing.slug)}")
+    for page_slug in PublicPage.objects.filter(is_published=True, is_indexable=True).values_list(
+        "slug", flat=True
+    ):
+        urls.append(f"{base}/p/{escape(page_slug)}")
+    for listing_slug in (
+        VehicleListing.objects.filter(status="published")
+        .order_by("-is_featured", "-published_at", "-created_at")
+        .values_list("slug", flat=True)[:200]
+    ):
+        urls.append(f"{base}/vehiculo/{escape(listing_slug)}")
 
     items_xml = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
     xml = (
@@ -261,4 +275,5 @@ def sitemap_xml_view(request):
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         f"{items_xml}</urlset>"
     )
+    cache.set(cache_key, xml, timeout=300)
     return HttpResponse(xml, content_type="application/xml; charset=utf-8")

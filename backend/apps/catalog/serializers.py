@@ -279,8 +279,19 @@ class PublicSellerSummarySerializer(serializers.Serializer):
         if uid is not None and uid in cache_map:
             return cache_map[uid]
 
+        from django.core.cache import cache
         from django.db.models import Count, Q
         from django.utils import timezone
+
+        from apps.catalog.models import get_catalog_cache_epoch
+
+        epoch_cache_key: str | None = None
+        if uid is not None:
+            epoch_cache_key = f"vertice:seller_pub_stats:v1:e{get_catalog_cache_epoch()}:u{uid}"
+            cached_stats = cache.get(epoch_cache_key)
+            if cached_stats is not None:
+                cache_map[uid] = cached_stats
+                return cached_stats
 
         if uid:
             counts = VehicleListing.objects.filter(owner_id=uid).aggregate(
@@ -335,6 +346,8 @@ class PublicSellerSummarySerializer(serializers.Serializer):
         }
         if uid is not None:
             cache_map[uid] = stats
+            if epoch_cache_key is not None:
+                cache.set(epoch_cache_key, stats, timeout=60)
         return stats
 
     def get_display_name(self, user) -> str:

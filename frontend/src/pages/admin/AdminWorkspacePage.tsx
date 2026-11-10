@@ -8,19 +8,15 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
 import type {
-  AdminCmsGovernanceSummary,
   AdminModerationTriageSummary,
   AdminReportsSummary,
   AdminUsersGovernanceSummary,
-  FaqItem,
-  PublicPageData,
   UserProfile,
   VehicleListing,
 } from "../../types/domain";
@@ -38,6 +34,12 @@ const AdminAnalyticsTab = React.lazy(() =>
 const AdminSecurityCenterTab = React.lazy(() =>
   import("./AdminSecurityCenterTab").then((m) => ({ default: m.AdminSecurityCenterTab }))
 );
+const AdminSchemaTab = React.lazy(() =>
+  import("./AdminSchemaTab").then((m) => ({ default: m.AdminSchemaTab }))
+);
+const AdminCmsTab = React.lazy(() =>
+  import("./AdminCmsTab").then((m) => ({ default: m.AdminCmsTab }))
+);
 const ReauthModal = React.lazy(() =>
   import("../../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
 );
@@ -53,6 +55,12 @@ const prefetchAdminSecurityChunk = () => {
 };
 const prefetchAdminInternalNoticeChunk = () => {
   void import("./AdminInternalNoticeTab");
+};
+const prefetchAdminSchemaChunk = () => {
+  void import("./AdminSchemaTab");
+};
+const prefetchAdminCmsChunk = () => {
+  void import("./AdminCmsTab");
 };
 
 const AdminSubtabFallback: React.FC = () => (
@@ -141,13 +149,6 @@ const REPORT_STATUS_ES: Record<string, string> = {
   dismissed: "Desestimado",
 };
 
-const FIELD_TYPE_ES: Record<string, string> = {
-  text: "Texto corto",
-  number: "Valor numérico",
-  select: "Lista de opciones",
-  boolean: "Sí / No",
-};
-
 const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw" | "draft", string> = {
   approve: "Anuncio aprobado y publicado en el escaparate.",
   reject: "Solicitud rechazada con indicaciones para el usuario.",
@@ -161,13 +162,6 @@ function formatCountdownMmSs(seconds: number): string {
   const ss = safe % 60;
   return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
-
-const PROTECTED_CMS_PAGE_SLUGS = new Set([
-  "sobre-nosotros",
-  "aviso-legal-operador",
-  "privacidad",
-  "condiciones-uso",
-]);
 
 export function sanitizeCsvCell(val: string): string {
   const text = String(val ?? "");
@@ -203,52 +197,6 @@ function downloadCsvFile(filename: string, headers: string[], rows: string[][]):
   URL.revokeObjectURL(url);
 }
 
-function renderSafeMarkdownPreview(text: string): React.ReactNode {
-  const blocks = (text || "").split(/\n{2,}/);
-  return blocks.map((rawBlock, idx) => {
-    const trimmed = rawBlock.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith("## ")) {
-      return (
-        <h4 key={idx} style={{ margin: "10px 0 4px", fontSize: "1.02rem" }}>
-          {trimmed.slice(3)}
-        </h4>
-      );
-    }
-    if (trimmed.startsWith("# ")) {
-      return (
-        <h3 key={idx} style={{ margin: "10px 0 4px", fontSize: "1.12rem" }}>
-          {trimmed.slice(2)}
-        </h3>
-      );
-    }
-    const lines = trimmed.split("\n");
-    if (lines.every((l) => l.trim().startsWith("- "))) {
-      return (
-        <ul key={idx} style={{ margin: "4px 0", paddingLeft: "20px", display: "grid", gap: "4px" }}>
-          {lines.map((line, lIdx) => (
-            <li key={lIdx}>{line.trim().slice(2)}</li>
-          ))}
-        </ul>
-      );
-    }
-    const parts = trimmed.split(/(\*\*[^*]+\*\*)/g);
-    return (
-      <p key={idx} style={{ margin: "4px 0", lineHeight: 1.55, color: "var(--vm-text-secondary)" }}>
-        {parts.map((part, pIdx) =>
-          part.startsWith("**") && part.endsWith("**") ? (
-            <strong key={pIdx} style={{ color: "var(--vm-text-primary)" }}>
-              {part.slice(2, -2)}
-            </strong>
-          ) : (
-            <React.Fragment key={pIdx}>{part}</React.Fragment>
-          )
-        )}
-      </p>
-    );
-  });
-}
-
 export const AdminWorkspacePage: React.FC = () => {
   const {
     user,
@@ -260,7 +208,7 @@ export const AdminWorkspacePage: React.FC = () => {
     logout,
     hasPerm,
   } = useAuth();
-  const { formatPrice, formatMileage, metadata, refreshCatalogMetadata } = usePlatform();
+  const { formatPrice, formatMileage, metadata } = usePlatform();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -374,34 +322,6 @@ export const AdminWorkspacePage: React.FC = () => {
   const [confirmUserDeleteId, setConfirmUserDeleteId] = useState<string | null>(null);
   const [rolesList, setRolesList] = useState<RoleItem[]>([]);
 
-  // Características, marcas y CMS
-  const [schemaFilter, setSchemaFilter] = useState<string>("");
-  const [confirmAttrDeleteId, setConfirmAttrDeleteId] = useState<number | null>(null);
-  const [confirmBrandDeleteId, setConfirmBrandDeleteId] = useState<number | null>(null);
-  const [confirmFaqDeleteId, setConfirmFaqDeleteId] = useState<number | null>(null);
-  const [cmsSearch, setCmsSearch] = useState<string>("");
-  const [confirmCmsPageDeleteSlug, setConfirmCmsPageDeleteSlug] = useState<string | null>(null);
-  const [cmsPages, setCmsPages] = useState<PublicPageData[]>([]);
-  const [cmsSummary, setCmsSummary] = useState<AdminCmsGovernanceSummary | null>(null);
-  const [cmsPreviewSlugs, setCmsPreviewSlugs] = useState<Record<string, boolean>>({});
-  const [newPageTitle, setNewPageTitle] = useState<string>("");
-  const [newPageSummary, setNewPageSummary] = useState<string>("");
-  const [newPageBody, setNewPageBody] = useState<string>("");
-  const [cmsFaqs, setCmsFaqs] = useState<FaqItem[]>([]);
-
-  const [newAttrCat, setNewAttrCat] = useState("coches");
-  const [newAttrLabel, setNewAttrLabel] = useState("");
-  const [newAttrType, setNewAttrType] = useState<"text" | "number" | "select">("text");
-  const [newAttrUnit, setNewAttrUnit] = useState("");
-  const [newAttrOptions, setNewAttrOptions] = useState("");
-
-  const [newBrandName, setNewBrandName] = useState("");
-  const [newBrandCountry, setNewBrandCountry] = useState("");
-  const [newBrandCategories, setNewBrandCategories] = useState<string[]>(["coches"]);
-
-  const [newFaqQ, setNewFaqQ] = useState("");
-  const [newFaqA, setNewFaqA] = useState("");
-
   // Seguridad, paleta rápida y desbloqueo MFA en pantalla
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
@@ -460,19 +380,6 @@ export const AdminWorkspacePage: React.FC = () => {
     setRolesList(rRes?.roles ?? []);
   }, [canUsers, mfaLocked]);
 
-  const loadCms = useCallback(async () => {
-    if (!canCms || mfaLocked) return;
-    const [pRes, fRes] = await Promise.all([
-      apiRequest<{ results: PublicPageData[]; summary?: AdminCmsGovernanceSummary }>(
-        "/api/v1/admin/cms/pages/"
-      ),
-      apiRequest<{ results: FaqItem[] }>("/api/v1/admin/cms/faqs/"),
-    ]);
-    setCmsPages(pRes?.results ?? []);
-    setCmsSummary(pRes?.summary ?? null);
-    setCmsFaqs(fRes?.results ?? []);
-  }, [canCms, mfaLocked]);
-
   const loadValuations = useCallback(async () => {
     if (!canModerate || mfaLocked) return;
     const qs = valFilterStatus ? `?status=${encodeURIComponent(valFilterStatus)}` : "";
@@ -484,22 +391,22 @@ export const AdminWorkspacePage: React.FC = () => {
     setValuationsSummary(res?.summary ?? null);
   }, [canModerate, mfaLocked, valFilterStatus]);
 
+  const handleSubtabLoadError = useCallback((err: unknown) => {
+    setFeedback({
+      ok: false,
+      text:
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudieron cargar los datos de administración.",
+    });
+  }, []);
+
   useEffect(() => {
     if (!user || !anyAdminAccess || mfaLocked) return;
-    const handleLoadError = (err: unknown) => {
-      setFeedback({
-        ok: false,
-        text:
-          err instanceof ApiRequestError
-            ? err.message
-            : "No se pudieron cargar los datos de administración.",
-      });
-    };
-    if (activeTab === "moderation") void loadModeration().catch(handleLoadError);
-    if (activeTab === "valuations") void loadValuations().catch(handleLoadError);
-    if (activeTab === "reports") void loadAbuseReports().catch(handleLoadError);
-    if (activeTab === "users") void loadUsersAndRoles().catch(handleLoadError);
-    if (activeTab === "cms") void loadCms().catch(handleLoadError);
+    if (activeTab === "moderation") void loadModeration().catch(handleSubtabLoadError);
+    if (activeTab === "valuations") void loadValuations().catch(handleSubtabLoadError);
+    if (activeTab === "reports") void loadAbuseReports().catch(handleSubtabLoadError);
+    if (activeTab === "users") void loadUsersAndRoles().catch(handleSubtabLoadError);
   }, [
     user,
     anyAdminAccess,
@@ -509,7 +416,7 @@ export const AdminWorkspacePage: React.FC = () => {
     loadValuations,
     loadAbuseReports,
     loadUsersAndRoles,
-    loadCms,
+    handleSubtabLoadError,
   ]);
 
   // Atajo global Ctrl+K / Cmd+K para abrir la paleta rápida de administración
@@ -918,10 +825,6 @@ export const AdminWorkspacePage: React.FC = () => {
     );
   }
 
-  const categoryNameBySlug = Object.fromEntries(
-    (metadata?.categories ?? []).map((c) => [c.slug, c.name])
-  );
-
   const openReportsCount = abuseReports.filter((r) => r.status === "open").length;
   const pendingModCount = modCounts.pending_moderation ?? 0;
 
@@ -996,74 +899,6 @@ export const AdminWorkspacePage: React.FC = () => {
     await loadModeration();
   };
 
-  const handleCreateDynamicAttr = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      await apiRequest("/api/v1/admin/catalog/attributes/", {
-        method: "POST",
-        body: {
-          category_slug: newAttrCat,
-          label: newAttrLabel,
-          field_type: newAttrType,
-          unit: newAttrUnit,
-          options:
-            newAttrType === "select"
-              ? newAttrOptions
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-              : [],
-          is_required: false,
-          is_filterable: newAttrType === "select",
-          display_order: 20,
-          is_active: true,
-        },
-      });
-      setNewAttrLabel("");
-      setNewAttrUnit("");
-      setNewAttrOptions("");
-      await refreshCatalogMetadata();
-      setFeedback({
-        ok: true,
-        text: "Nueva característica añadida y disponible de inmediato en las fichas de vehículos.",
-      });
-    } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No se pudo guardar la característica.",
-      });
-    }
-  };
-
-  const handleCreateBrand = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      await apiRequest("/api/v1/admin/catalog/brands/", {
-        method: "POST",
-        body: {
-          name: newBrandName,
-          country_origin: newBrandCountry,
-          category_slugs: newBrandCategories.length > 0 ? newBrandCategories : ["coches"],
-          is_active: true,
-        },
-      });
-      setNewBrandName("");
-      setNewBrandCountry("");
-      await refreshCatalogMetadata();
-      setFeedback({
-        ok: true,
-        text: "Nueva marca incorporada al catálogo de la tienda.",
-      });
-    } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No se pudo incorporar la marca.",
-      });
-    }
-  };
-
   const handleUpdateUserAccount = async (targetId: string, body: Record<string, unknown>) => {
     setFeedback(null);
     try {
@@ -1125,31 +960,6 @@ export const AdminWorkspacePage: React.FC = () => {
       setFeedback({
         ok: false,
         text: err instanceof ApiRequestError ? err.message : "No se pudo dar de baja la cuenta.",
-      });
-    }
-  };
-
-  const handleCreateFaq = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      await apiRequest("/api/v1/admin/cms/faqs/", {
-        method: "POST",
-        body: {
-          question: newFaqQ,
-          answer: newFaqA,
-          display_order: cmsFaqs.length + 1,
-          is_visible: true,
-        },
-      });
-      setNewFaqQ("");
-      setNewFaqA("");
-      await loadCms();
-      setFeedback({ ok: true, text: "Pregunta frecuente publicada en la ayuda." });
-    } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No se pudo guardar la pregunta frecuente.",
       });
     }
   };
@@ -1614,6 +1424,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "schema" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminSchemaChunk}
+                  onFocus={prefetchAdminSchemaChunk}
                   onClick={() => setTab("schema")}
                 >
                   <span>Características y marcas</span>
@@ -1623,6 +1435,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "cms" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminCmsChunk}
+                  onFocus={prefetchAdminCmsChunk}
                   onClick={() => setTab("cms")}
                 >
                   <span>Páginas informativas y ayuda</span>
@@ -1872,6 +1686,39 @@ export const AdminWorkspacePage: React.FC = () => {
                       }
                     };
 
+                    const handleQuickConfirmOptimal = async () => {
+                      setFeedback(null);
+                      try {
+                        const optimalNote =
+                          draftNotes.trim() ||
+                          "Valoración confirmada en el punto óptimo de mercado según referencias actuales para año, potencia y kilometraje.";
+                        await apiRequest(`/api/v1/admin/valuations/${val.public_id}/review/`, {
+                          method: "POST",
+                          body: {
+                            decision: "review",
+                            admin_appraised_eur: val.estimated_ideal_eur,
+                            admin_notes: optimalNote,
+                          },
+                        });
+                        await loadValuations();
+                        if (typeof window !== "undefined") {
+                          window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                        }
+                        setFeedback({
+                          ok: true,
+                          text: `Tasación ${val.reference_code} confirmada en punto óptimo (${formatPrice(val.estimated_ideal_eur)}).`,
+                        });
+                      } catch (err) {
+                        setFeedback({
+                          ok: false,
+                          text:
+                            err instanceof ApiRequestError
+                              ? err.message
+                              : "No se pudo actualizar la tasación.",
+                        });
+                      }
+                    };
+
                     return (
                       <article
                         key={val.public_id}
@@ -2067,6 +1914,14 @@ export const AdminWorkspacePage: React.FC = () => {
                                 onClick={() => void handleDecide("review")}
                               >
                                 Confirmar tasación
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="btn-quick-confirm-optimal-valuation"
+                                className="vm-btn vm-btn-secondary"
+                                onClick={() => void handleQuickConfirmOptimal()}
+                              >
+                                Confirmar en punto óptimo ({formatPrice(val.estimated_ideal_eur)})
                               </button>
                               <button
                                 type="button"
@@ -2895,1223 +2750,19 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "schema" && canSchema && (
-            <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
-              <section
-                data-testid="vm-admin-schema-summary-strip"
-                className="vm-panel"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                  gap: "10px",
-                  padding: "14px 16px",
-                }}
-              >
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "var(--vm-radius-sm)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    border: "1px solid var(--vm-border-subtle)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                    Categorías activas
-                  </div>
-                  <strong
-                    className="vm-mono"
-                    style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {(metadata?.categories ?? []).length}
-                  </strong>
-                </div>
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "var(--vm-radius-sm)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    border: "1px solid var(--vm-border-subtle)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                    Marcas con stock
-                  </div>
-                  <strong
-                    className="vm-mono"
-                    style={{
-                      fontSize: "1.1rem",
-                      color: "var(--vm-brand-accent)",
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    {
-                      (metadata?.brands ?? []).filter(
-                        (b) => (b.published_listings_count ?? 0) > 0
-                      ).length
-                    }{" "}
-                    / {(metadata?.brands ?? []).length}
-                  </strong>
-                </div>
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "var(--vm-radius-sm)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    border: "1px solid var(--vm-border-subtle)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                    Unidades publicadas
-                  </div>
-                  <strong
-                    className="vm-mono"
-                    style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {(metadata?.brands ?? []).reduce(
-                      (acc, b) => acc + (b.published_listings_count ?? 0),
-                      0
-                    )}
-                  </strong>
-                </div>
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "var(--vm-radius-sm)",
-                    backgroundColor: "var(--vm-bg-elevated)",
-                    border: "1px solid var(--vm-border-subtle)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                    Atributos filtrables
-                  </div>
-                  <strong
-                    className="vm-mono"
-                    style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {(metadata?.dynamicAttributes ?? []).filter((d) => d.is_filterable).length}
-                  </strong>
-                </div>
-              </section>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-                  gap: "var(--vm-space-5)",
-                }}
-              >
-                <form onSubmit={handleCreateDynamicAttr} className="vm-panel" style={{ display: "grid", gap: "14px" }}>
-                  <div>
-                    <h2 style={{ marginTop: 0, marginBottom: "4px", fontSize: "1.25rem" }}>
-                      Añadir característica a las fichas de vehículos
-                    </h2>
-                    <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      Escriba únicamente el nombre comercial del dato; la plataforma lo incorpora automáticamente a los formularios y fichas.
-                    </p>
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                      gap: "12px",
-                    }}
-                  >
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="da-cat">
-                        Tipo de vehículo
-                      </label>
-                      <select
-                        id="da-cat"
-                        className="vm-select"
-                        value={newAttrCat}
-                        onChange={(e) => setNewAttrCat(e.target.value)}
-                      >
-                        {metadata?.categories.map((c) => (
-                          <option key={c.slug} value={c.slug}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="da-label">
-                        Nombre de la característica
-                      </label>
-                      <input
-                        id="da-label"
-                        type="text"
-                        required
-                        className="vm-input"
-                        placeholder="Ej. Autonomía homologada"
-                        value={newAttrLabel}
-                        onChange={(e) => setNewAttrLabel(e.target.value)}
-                      />
-                    </div>
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="da-type">
-                        Formato de respuesta
-                      </label>
-                      <select
-                        id="da-type"
-                        className="vm-select"
-                        value={newAttrType}
-                        onChange={(e) => setNewAttrType(e.target.value as "text" | "number" | "select")}
-                      >
-                        <option value="text">Texto corto</option>
-                        <option value="number">Valor numérico</option>
-                        <option value="select">Lista de opciones</option>
-                      </select>
-                    </div>
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="da-unit">
-                        Unidad de medida (opcional)
-                      </label>
-                      <input
-                        id="da-unit"
-                        type="text"
-                        className="vm-input"
-                        placeholder="Ej. km, kWh, plazas"
-                        value={newAttrUnit}
-                        onChange={(e) => setNewAttrUnit(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  {newAttrType === "select" && (
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="da-opts">
-                        Opciones disponibles (separadas por comas)
-                      </label>
-                      <input
-                        id="da-opts"
-                        type="text"
-                        className="vm-input"
-                        placeholder="Ej. Tracción total, Tracción trasera, Tracción delantera"
-                        value={newAttrOptions}
-                        onChange={(e) => setNewAttrOptions(e.target.value)}
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
-                      Guardar característica
-                    </button>
-                  </div>
-                </form>
-
-                <form
-                  onSubmit={handleCreateBrand}
-                  className="vm-panel"
-                  style={{ display: "grid", gap: "14px", alignContent: "start" }}
-                >
-                  <div>
-                    <h2 style={{ marginTop: 0, marginBottom: "4px", fontSize: "1.25rem" }}>
-                      Incorporar nueva marca oficial
-                    </h2>
-                    <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      Añada fabricantes de coches o motocicletas para que los vendedores puedan seleccionarlos al publicar.
-                    </p>
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-                      gap: "12px",
-                    }}
-                  >
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="nb-name">
-                        Nombre de la marca
-                      </label>
-                      <input
-                        id="nb-name"
-                        type="text"
-                        required
-                        className="vm-input"
-                        placeholder="Ej. Alpine, Aprilia..."
-                        value={newBrandName}
-                        onChange={(e) => setNewBrandName(e.target.value)}
-                      />
-                    </div>
-                    <div className="vm-field">
-                      <label className="vm-label" htmlFor="nb-country">
-                        País de origen
-                      </label>
-                      <input
-                        id="nb-country"
-                        type="text"
-                        className="vm-input"
-                        placeholder="Ej. Francia, Italia..."
-                        value={newBrandCountry}
-                        onChange={(e) => setNewBrandCountry(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
-                    <span className="vm-label" style={{ margin: 0 }}>
-                      Disponible en:
-                    </span>
-                    {metadata?.categories.map((cat) => {
-                      const checked = newBrandCategories.includes(cat.slug);
-                      return (
-                        <label
-                          key={cat.slug}
-                          style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              setNewBrandCategories((prev) =>
-                                e.target.checked
-                                  ? [...prev, cat.slug]
-                                  : prev.filter((item) => item !== cat.slug)
-                              );
-                            }}
-                          />
-                          <span>{cat.name}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <div>
-                    <button type="submit" className="vm-btn vm-btn-secondary vm-btn-sm">
-                      Incorporar marca
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              <div className="vm-panel" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-                <div>
-                  <strong style={{ fontSize: "0.95rem" }}>Buscador rápido del catálogo</strong>
-                  <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
-                    Localice al instante marcas o características activas por nombre o país.
-                  </p>
-                </div>
-                <input
-                  type="search"
-                  aria-label="Filtrar marcas o características"
-                  placeholder="Filtrar marcas o características..."
-                  className="vm-input"
-                  style={{ maxWidth: "300px", minHeight: "38px" }}
-                  value={schemaFilter}
-                  onChange={(e) => setSchemaFilter(e.target.value)}
-                />
-              </div>
-
-              <section className="vm-panel">
-                <h3 style={{ marginTop: 0 }}>Características activas en las fichas</h3>
-                <div style={{ display: "grid", gap: "8px" }}>
-                  {(metadata?.dynamicAttributes ?? [])
-                    .filter((attr) => {
-                      const q = schemaFilter.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        attr.label.toLowerCase().includes(q) ||
-                        (attr.category_name ?? "").toLowerCase().includes(q)
-                      );
-                    })
-                    .map((attr) => {
-                    const catTitle =
-                      attr.category_name ?? categoryNameBySlug[attr.category_slug] ?? "Vehículos";
-                    const typeTitle =
-                      attr.field_type_label ?? FIELD_TYPE_ES[attr.field_type] ?? "Texto corto";
-                    return (
-                      <div
-                        key={attr.id}
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: "8px",
-                          paddingBottom: "8px",
-                          borderBottom: "1px solid var(--vm-border-subtle)",
-                          fontSize: "0.9375rem",
-                        }}
-                      >
-                        <span>
-                          <span className="vm-badge" style={{ marginRight: "8px" }}>
-                            {catTitle}
-                          </span>
-                          <strong>{attr.label}</strong>
-                        </span>
-                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                          <span style={{ color: "var(--vm-text-secondary)", fontSize: "0.85rem" }}>
-                            {typeTitle} {attr.unit ? `(${attr.unit})` : ""} ·{" "}
-                            {attr.is_required ? "Obligatorio al publicar" : "Opcional"}
-                          </span>
-                          {typeof attr.id === "number" && (
-                            <>
-                              <button
-                                type="button"
-                                className="vm-btn vm-btn-ghost vm-btn-sm"
-                                style={{ minHeight: "32px", padding: "3px 10px", fontSize: "0.78rem" }}
-                                onClick={async () => {
-                                  try {
-                                    await apiRequest(`/api/v1/admin/catalog/attributes/${attr.id}/`, {
-                                      method: "PATCH",
-                                      body: { is_required: !attr.is_required },
-                                    });
-                                    await refreshCatalogMetadata();
-                                    setFeedback({
-                                      ok: true,
-                                      text: `Característica «${attr.label}» actualizada.`,
-                                    });
-                                  } catch (err) {
-                                    setFeedback({
-                                      ok: false,
-                                      text:
-                                        err instanceof ApiRequestError
-                                          ? err.message
-                                          : "No se pudo actualizar la característica.",
-                                    });
-                                  }
-                                }}
-                              >
-                                {attr.is_required ? "Hacer opcional" : "Hacer obligatorio"}
-                              </button>
-
-                              {confirmAttrDeleteId !== attr.id ? (
-                                <button
-                                  type="button"
-                                  aria-label={`Retirar característica ${attr.label}`}
-                                  className="vm-btn vm-btn-ghost vm-btn-sm"
-                                  style={{
-                                    minHeight: "32px",
-                                    padding: "3px 10px",
-                                    fontSize: "0.78rem",
-                                    color: "var(--vm-status-danger)",
-                                  }}
-                                  onClick={() => setConfirmAttrDeleteId(attr.id)}
-                                >
-                                  Retirar
-                                </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    aria-label={`Confirmar retirada de ${attr.label}`}
-                                    className="vm-btn vm-btn-secondary vm-btn-sm"
-                                    style={{
-                                      minHeight: "32px",
-                                      padding: "3px 10px",
-                                      fontSize: "0.78rem",
-                                      borderColor: "var(--vm-status-danger)",
-                                      color: "var(--vm-status-danger)",
-                                    }}
-                                    onClick={async () => {
-                                      try {
-                                        await apiRequest(`/api/v1/admin/catalog/attributes/${attr.id}/`, {
-                                          method: "DELETE",
-                                        });
-                                        setConfirmAttrDeleteId(null);
-                                        await refreshCatalogMetadata();
-                                        setFeedback({
-                                          ok: true,
-                                          text: `Característica «${attr.label}» retirada de las fichas.`,
-                                        });
-                                      } catch (err) {
-                                        setConfirmAttrDeleteId(null);
-                                        setFeedback({
-                                          ok: false,
-                                          text:
-                                            err instanceof ApiRequestError
-                                              ? err.message
-                                              : "No se pudo retirar la característica.",
-                                        });
-                                      }
-                                    }}
-                                  >
-                                    Confirmar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="vm-btn vm-btn-ghost vm-btn-sm"
-                                    style={{ minHeight: "32px", padding: "3px 10px", fontSize: "0.78rem" }}
-                                    onClick={() => setConfirmAttrDeleteId(null)}
-                                  >
-                                    Cancelar
-                                  </button>
-                                </>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="vm-panel">
-                <h3 style={{ marginTop: 0 }}>Marcas oficiales registradas</h3>
-                <div style={{ display: "grid", gap: "8px" }}>
-                  {(metadata?.brands ?? [])
-                    .filter((br) => {
-                      const q = schemaFilter.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        br.name.toLowerCase().includes(q) ||
-                        (br.country_origin ?? "").toLowerCase().includes(q)
-                      );
-                    })
-                    .map((br) => (
-                    <div
-                      key={br.slug}
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "8px",
-                        paddingBottom: "8px",
-                        borderBottom: "1px solid var(--vm-border-subtle)",
-                        fontSize: "0.9375rem",
-                      }}
-                    >
-                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                        <strong>{br.name}</strong>
-                        {br.country_origin && (
-                          <span style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
-                            ({br.country_origin})
-                          </span>
-                        )}
-                        {(br.category_slugs ?? []).map((cs) => (
-                          <span key={cs} className="vm-badge" style={{ fontSize: "0.75rem" }}>
-                            {categoryNameBySlug[cs] ?? cs}
-                          </span>
-                        ))}
-                        {typeof br.published_listings_count === "number" && (
-                          <span
-                            className={`vm-badge ${br.published_listings_count > 0 ? "vm-badge-accent" : ""}`}
-                            style={{ fontSize: "0.75rem", fontVariantNumeric: "tabular-nums" }}
-                          >
-                            {br.published_listings_count}{" "}
-                            {br.published_listings_count === 1 ? "publicado" : "publicados"}
-                          </span>
-                        )}
-                      </div>
-
-                      {typeof br.id === "number" && (
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          {confirmBrandDeleteId !== br.id ? (
-                            <button
-                              type="button"
-                              aria-label={`Retirar marca ${br.name}`}
-                              className="vm-btn vm-btn-ghost vm-btn-sm"
-                              style={{
-                                minHeight: "32px",
-                                padding: "3px 10px",
-                                fontSize: "0.78rem",
-                                color: "var(--vm-status-danger)",
-                              }}
-                              onClick={() => setConfirmBrandDeleteId(br.id)}
-                            >
-                              Retirar
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`Confirmar retirada de ${br.name}`}
-                                className="vm-btn vm-btn-secondary vm-btn-sm"
-                                style={{
-                                  minHeight: "32px",
-                                  padding: "3px 10px",
-                                  fontSize: "0.78rem",
-                                  borderColor: "var(--vm-status-danger)",
-                                  color: "var(--vm-status-danger)",
-                                }}
-                                onClick={async () => {
-                                  try {
-                                    await apiRequest(`/api/v1/admin/catalog/brands/${br.id}/`, {
-                                      method: "DELETE",
-                                    });
-                                    setConfirmBrandDeleteId(null);
-                                    await refreshCatalogMetadata();
-                                    setFeedback({
-                                      ok: true,
-                                      text: `Marca «${br.name}» retirada del catálogo.`,
-                                    });
-                                  } catch (err) {
-                                    setConfirmBrandDeleteId(null);
-                                    setFeedback({
-                                      ok: false,
-                                      text:
-                                        err instanceof ApiRequestError
-                                          ? err.message
-                                          : "No se pudo retirar la marca porque tiene vehículos asociados.",
-                                    });
-                                  }
-                                }}
-                              >
-                                Confirmar
-                              </button>
-                              <button
-                                type="button"
-                                className="vm-btn vm-btn-ghost vm-btn-sm"
-                                style={{ minHeight: "32px", padding: "3px 10px", fontSize: "0.78rem" }}
-                                onClick={() => setConfirmBrandDeleteId(null)}
-                              >
-                                Cancelar
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminSchemaTab onFeedback={setFeedback} />
+            </Suspense>
           )}
 
           {activeTab === "cms" && canCms && (
-            <div style={{ display: "grid", gap: "var(--vm-space-6)" }}>
-              {cmsSummary && (
-                <section
-                  data-testid="vm-admin-cms-governance-strip"
-                  className="vm-panel"
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                    gap: "10px",
-                    padding: "14px 16px",
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "var(--vm-radius-sm)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-subtle)",
-                    }}
-                  >
-                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                      Páginas publicadas
-                    </div>
-                    <strong
-                      className="vm-mono"
-                      style={{
-                        fontSize: "1.1rem",
-                        color: "var(--vm-brand-accent)",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {cmsSummary.published_pages_count} / {cmsSummary.total_pages}
-                    </strong>
-                  </div>
-                  <div
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "var(--vm-radius-sm)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-subtle)",
-                    }}
-                  >
-                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                      Páginas ocultas
-                    </div>
-                    <strong
-                      className="vm-mono"
-                      style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {cmsSummary.hidden_pages_count}
-                    </strong>
-                  </div>
-                  <div
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "var(--vm-radius-sm)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-subtle)",
-                    }}
-                  >
-                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                      Legales protegidas
-                    </div>
-                    <strong
-                      className="vm-mono"
-                      style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {cmsSummary.protected_legal_count}
-                    </strong>
-                  </div>
-                  <div
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "var(--vm-radius-sm)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-subtle)",
-                    }}
-                  >
-                    <div style={{ fontSize: "0.78rem", color: "var(--vm-text-primary)" }}>
-                      FAQs visibles
-                    </div>
-                    <strong
-                      className="vm-mono"
-                      style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {cmsSummary.visible_faqs_count}
-                    </strong>
-                  </div>
-                </section>
-              )}
-
-              <section className="vm-panel" style={{ display: "grid", gap: "16px" }}>
-                <div>
-                  <h2 style={{ marginTop: 0, marginBottom: "4px" }}>Páginas informativas de la tienda</h2>
-                  <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                    Edite libremente el texto legal y corporativo en español, cree páginas adicionales y compruebe su presentación antes de guardar.
-                  </p>
-                </div>
-
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!newPageTitle.trim() || !newPageBody.trim()) return;
-                    try {
-                      const created = await apiRequest<PublicPageData>("/api/v1/admin/cms/pages/", {
-                        method: "POST",
-                        body: {
-                          title: newPageTitle.trim(),
-                          summary: newPageSummary.trim() || newPageTitle.trim(),
-                          body_markdown: newPageBody.trim(),
-                          is_published: true,
-                        },
-                      });
-                      setCmsPages((prev) => [...prev, created]);
-                      setNewPageTitle("");
-                      setNewPageSummary("");
-                      setNewPageBody("");
-                      setFeedback({
-                        ok: true,
-                        text: `Nueva página informativa «${created.title}» publicada con éxito.`,
-                      });
-                    } catch (err) {
-                      setFeedback({
-                        ok: false,
-                        text: err instanceof ApiRequestError ? err.message : "No se pudo crear la página informativa.",
-                      });
-                    }
-                  }}
-                  style={{
-                    padding: "16px",
-                    background: "var(--vm-bg-elevated)",
-                    borderRadius: "var(--vm-radius-md)",
-                    border: "1px solid var(--vm-border-subtle)",
-                    display: "grid",
-                    gap: "12px",
-                  }}
-                >
-                  <strong>Nueva página informativa</strong>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                      gap: "10px",
-                    }}
-                  >
-                    <div className="vm-field">
-                      <label htmlFor="cms-new-title" className="vm-label">
-                        Título de la nueva página
-                      </label>
-                      <input
-                        id="cms-new-title"
-                        type="text"
-                        className="vm-input"
-                        placeholder="Ej. Guía de compra y entrega"
-                        value={newPageTitle}
-                        onChange={(e) => setNewPageTitle(e.target.value)}
-                      />
-                    </div>
-                    <div className="vm-field">
-                      <label htmlFor="cms-new-summary" className="vm-label">
-                        Resumen breve de la página
-                      </label>
-                      <input
-                        id="cms-new-summary"
-                        type="text"
-                        className="vm-input"
-                        placeholder="Ej. Pasos previos recomendados antes de formalizar la operación"
-                        value={newPageSummary}
-                        onChange={(e) => setNewPageSummary(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="vm-field">
-                    <label htmlFor="cms-new-body" className="vm-label">
-                      Contenido de la nueva página
-                    </label>
-                    <textarea
-                      id="cms-new-body"
-                      rows={4}
-                      className="vm-textarea"
-                      placeholder="## Apartado principal&#10;&#10;Redacte aquí el contenido informativo en español..."
-                      value={newPageBody}
-                      onChange={(e) => setNewPageBody(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <button
-                      type="submit"
-                      className="vm-btn vm-btn-secondary vm-btn-sm"
-                      disabled={!newPageTitle.trim() || !newPageBody.trim()}
-                    >
-                      Publicar nueva página
-                    </button>
-                  </div>
-                </form>
-
-                {cmsPages.length > 0 && (
-                  <div className="vm-field">
-                    <label htmlFor="cms-search-pages" className="vm-label">
-                      Filtrar páginas informativas
-                    </label>
-                    <input
-                      id="cms-search-pages"
-                      type="search"
-                      className="vm-input"
-                      placeholder="Buscar página por título o contenido..."
-                      value={cmsSearch}
-                      onChange={(e) => setCmsSearch(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                {cmsPages
-                  .filter((pg) => {
-                    const q = cmsSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return (
-                      pg.title.toLowerCase().includes(q) ||
-                      (pg.summary || "").toLowerCase().includes(q) ||
-                      pg.body_markdown.toLowerCase().includes(q)
-                    );
-                  })
-                  .map((pg) => {
-                  const previewActive = Boolean(cmsPreviewSlugs[pg.slug]);
-                  const isProtectedPage = PROTECTED_CMS_PAGE_SLUGS.has(pg.slug);
-                  const appendSnippet = (snippet: string) => {
-                    setCmsPages((prev) =>
-                      prev.map((item) =>
-                        item.slug === pg.slug
-                          ? {
-                              ...item,
-                              body_markdown: `${item.body_markdown.trimEnd()}\n\n${snippet}`,
-                            }
-                          : item
-                      )
-                    );
-                  };
-
-                  return (
-                    <div
-                      key={pg.slug}
-                      style={{
-                        padding: "16px",
-                        background: "var(--vm-bg-elevated)",
-                        borderRadius: "var(--vm-radius-md)",
-                        border: "1px solid var(--vm-border-subtle)",
-                        display: "grid",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                          <strong>{pg.title}</strong>
-                          {isProtectedPage && (
-                            <span className="vm-badge">Página legal obligatoria</span>
-                          )}
-                        </div>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                          <label
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "6px",
-                              fontSize: "0.8rem",
-                              color: "var(--vm-text-secondary)",
-                              cursor: "pointer",
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={pg.is_published !== false}
-                              onChange={(e) =>
-                                setCmsPages((prev) =>
-                                  prev.map((item) =>
-                                    item.slug === pg.slug
-                                      ? { ...item, is_published: e.target.checked }
-                                      : item
-                                  )
-                                )
-                              }
-                            />
-                            <span>Visible en tienda</span>
-                          </label>
-                          <button
-                            type="button"
-                            className={`vm-btn vm-btn-sm ${previewActive ? "vm-btn-secondary" : "vm-btn-ghost"}`}
-                            onClick={() =>
-                              setCmsPreviewSlugs((prev) => ({ ...prev, [pg.slug]: !prev[pg.slug] }))
-                            }
-                          >
-                            <Sparkles size={14} aria-hidden="true" />
-                            <span>{previewActive ? "Ocultar vista previa" : "Vista previa"}</span>
-                          </button>
-                          {pg.is_published !== false ? (
-                            <Link to={`/p/${pg.slug}`} className="vm-btn vm-btn-ghost vm-btn-sm">
-                              Abrir vista pública
-                            </Link>
-                          ) : (
-                            <span className="vm-badge" style={{ fontSize: "0.75rem" }}>
-                              Oculta al público
-                            </span>
-                          )}
-                          {!isProtectedPage &&
-                            (confirmCmsPageDeleteSlug === pg.slug ? (
-                              <span style={{ display: "inline-flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-                                <button
-                                  type="button"
-                                  aria-label={`Confirmar eliminación de ${pg.title}`}
-                                  className="vm-btn vm-btn-secondary vm-btn-sm"
-                                  style={{
-                                    borderColor: "var(--vm-status-danger)",
-                                    color: "var(--vm-status-danger)",
-                                  }}
-                                  onClick={async () => {
-                                    try {
-                                      await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
-                                        method: "DELETE",
-                                      });
-                                      setConfirmCmsPageDeleteSlug(null);
-                                      setCmsPages((prev) => prev.filter((item) => item.slug !== pg.slug));
-                                      setFeedback({
-                                        ok: true,
-                                        text: `Página «${pg.title}» eliminada.`,
-                                      });
-                                    } catch (err) {
-                                      setFeedback({
-                                        ok: false,
-                                        text:
-                                          err instanceof ApiRequestError
-                                            ? err.message
-                                            : "No se pudo eliminar la página.",
-                                      });
-                                    }
-                                  }}
-                                >
-                                  Confirmar eliminación
-                                </button>
-                                <button
-                                  type="button"
-                                  className="vm-btn vm-btn-ghost vm-btn-sm"
-                                  onClick={() => setConfirmCmsPageDeleteSlug(null)}
-                                >
-                                  Cancelar
-                                </button>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                aria-label={`Eliminar página ${pg.title}`}
-                                className="vm-btn vm-btn-ghost vm-btn-sm"
-                                style={{ color: "var(--vm-status-danger)" }}
-                                onClick={() => setConfirmCmsPageDeleteSlug(pg.slug)}
-                              >
-                                Eliminar
-                              </button>
-                            ))}
-                          <button
-                            type="button"
-                            className="vm-btn vm-btn-primary vm-btn-sm"
-                            onClick={async () => {
-                              try {
-                                await apiRequest(`/api/v1/admin/cms/pages/${pg.slug}/`, {
-                                  method: "PATCH",
-                                  body: {
-                                    title: pg.title,
-                                    summary: pg.summary,
-                                    body_markdown: pg.body_markdown,
-                                    is_published: pg.is_published !== false,
-                                  },
-                                });
-                                setFeedback({ ok: true, text: `Página «${pg.title}» guardada con éxito.` });
-                              } catch (err) {
-                                setFeedback({
-                                  ok: false,
-                                  text:
-                                    err instanceof ApiRequestError
-                                      ? err.message
-                                      : "No se pudo guardar la página.",
-                                });
-                              }
-                            }}
-                          >
-                            Guardar cambios
-                          </button>
-                        </div>
-                      </div>
-                      <input
-                        type="text"
-                        aria-label={`Título de ${pg.title}`}
-                        className="vm-input"
-                        value={pg.title}
-                        onChange={(e) =>
-                          setCmsPages((prev) =>
-                            prev.map((item) =>
-                              item.slug === pg.slug ? { ...item, title: e.target.value } : item
-                            )
-                          )
-                        }
-                      />
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-                        <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
-                          Insertar formato rápido:
-                        </span>
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-ghost vm-btn-sm"
-                          style={{ fontSize: "0.78rem", minHeight: "30px", paddingBlock: "3px" }}
-                          onClick={() => appendSnippet("## Nuevo apartado informativo")}
-                        >
-                          + Subtítulo
-                        </button>
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-ghost vm-btn-sm"
-                          style={{ fontSize: "0.78rem", minHeight: "30px", paddingBlock: "3px" }}
-                          onClick={() => appendSnippet("**Dato importante para el cliente:** escriba aquí el detalle.")}
-                        >
-                          + Frase destacada
-                        </button>
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-ghost vm-btn-sm"
-                          style={{ fontSize: "0.78rem", minHeight: "30px", paddingBlock: "3px" }}
-                          onClick={() => appendSnippet("- Primer punto claro\n- Segundo punto claro")}
-                        >
-                          + Lista de puntos
-                        </button>
-                      </div>
-
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: previewActive ? "repeat(auto-fit, minmax(260px, 1fr))" : "1fr",
-                          gap: "12px",
-                        }}
-                      >
-                        <textarea
-                          rows={6}
-                          aria-label={`Contenido de ${pg.title}`}
-                          className="vm-textarea"
-                          value={pg.body_markdown}
-                          onChange={(e) =>
-                            setCmsPages((prev) =>
-                              prev.map((item) =>
-                                item.slug === pg.slug ? { ...item, body_markdown: e.target.value } : item
-                              )
-                            )
-                          }
-                        />
-                        {previewActive && (
-                          <div
-                            aria-label={`Vista previa formateada de ${pg.title}`}
-                            style={{
-                              padding: "14px",
-                              borderRadius: "var(--vm-radius-md)",
-                              background: "var(--vm-bg-primary)",
-                              border: "1px solid var(--vm-border-subtle)",
-                              fontSize: "0.9rem",
-                            }}
-                          >
-                            {renderSafeMarkdownPreview(pg.body_markdown)}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </section>
-
-              <section className="vm-panel" style={{ display: "grid", gap: "14px" }}>
-                <div>
-                  <h2 style={{ marginTop: 0, marginBottom: "4px" }}>Preguntas frecuentes publicadas ({cmsFaqs.length})</h2>
-                  <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                    Respuestas visibles en portada y en la ayuda de la tienda para resolver dudas habituales de clientes.
-                  </p>
-                </div>
-
-                {cmsFaqs.length === 0 ? (
-                  <p style={{ margin: 0, color: "var(--vm-text-secondary)" }}>
-                    Todavía no hay preguntas frecuentes registradas.
-                  </p>
-                ) : (
-                  <div style={{ display: "grid", gap: "12px" }}>
-                    {cmsFaqs.map((faq) => (
-                      <div
-                        key={faq.id}
-                        style={{
-                          padding: "14px",
-                          background: "var(--vm-bg-elevated)",
-                          borderRadius: "var(--vm-radius-md)",
-                          border: "1px solid var(--vm-border-subtle)",
-                          display: "grid",
-                          gap: "8px",
-                        }}
-                      >
-                        <input
-                          type="text"
-                          aria-label={`Pregunta frecuente: ${faq.question}`}
-                          className="vm-input"
-                          value={faq.question}
-                          onChange={(e) =>
-                            setCmsFaqs((prev) =>
-                              prev.map((f) => (f.id === faq.id ? { ...f, question: e.target.value } : f))
-                            )
-                          }
-                        />
-                        <textarea
-                          rows={2}
-                          aria-label={`Respuesta para: ${faq.question}`}
-                          className="vm-textarea"
-                          value={faq.answer}
-                          onChange={(e) =>
-                            setCmsFaqs((prev) =>
-                              prev.map((f) => (f.id === faq.id ? { ...f, answer: e.target.value } : f))
-                            )
-                          }
-                        />
-                        <div style={{ display: "flex", gap: "8px", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-                          <span className={`vm-badge ${faq.is_visible ? "vm-badge-accent" : ""}`}>
-                            {faq.is_visible ? "Visible en tienda" : "Oculta temporalmente"}
-                          </span>
-
-                          <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-                            <button
-                              type="button"
-                              className="vm-btn vm-btn-ghost vm-btn-sm"
-                              onClick={async () => {
-                                const nextVisible = !faq.is_visible;
-                                await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
-                                  method: "PATCH",
-                                  body: {
-                                    question: faq.question,
-                                    answer: faq.answer,
-                                    is_visible: nextVisible,
-                                  },
-                                });
-                                setCmsFaqs((prev) =>
-                                  prev.map((f) => (f.id === faq.id ? { ...f, is_visible: nextVisible } : f))
-                                );
-                                setFeedback({
-                                  ok: true,
-                                  text: nextVisible
-                                    ? "Pregunta frecuente publicada nuevamente en la tienda."
-                                    : "Pregunta frecuente ocultada temporalmente sin perder su texto.",
-                                });
-                              }}
-                            >
-                              {faq.is_visible ? "Ocultar en tienda" : "Mostrar en tienda"}
-                            </button>
-
-                            <button
-                              type="button"
-                              className="vm-btn vm-btn-secondary vm-btn-sm"
-                              onClick={async () => {
-                                await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
-                                  method: "PATCH",
-                                  body: {
-                                    question: faq.question,
-                                    answer: faq.answer,
-                                    is_visible: faq.is_visible,
-                                  },
-                                });
-                                setFeedback({ ok: true, text: "Pregunta frecuente actualizada." });
-                              }}
-                            >
-                              Guardar respuesta
-                            </button>
-
-                            {confirmFaqDeleteId === faq.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="vm-btn vm-btn-secondary vm-btn-sm"
-                                  style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
-                                  onClick={async () => {
-                                    await apiRequest(`/api/v1/admin/cms/faqs/${faq.id}/`, {
-                                      method: "DELETE",
-                                    });
-                                    setConfirmFaqDeleteId(null);
-                                    await loadCms();
-                                    setFeedback({ ok: true, text: "Pregunta frecuente retirada de la tienda." });
-                                  }}
-                                >
-                                  Confirmar retirada
-                                </button>
-                                <button
-                                  type="button"
-                                  className="vm-btn vm-btn-ghost vm-btn-sm"
-                                  onClick={() => setConfirmFaqDeleteId(null)}
-                                >
-                                  Cancelar
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                className="vm-btn vm-btn-ghost vm-btn-sm"
-                                onClick={() => setConfirmFaqDeleteId(faq.id)}
-                              >
-                                Retirar
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              <form onSubmit={handleCreateFaq} className="vm-panel" style={{ display: "grid", gap: "12px" }}>
-                <h2 style={{ marginTop: 0, fontSize: "1.15rem" }}>Añadir nueva pregunta frecuente</h2>
-                <div className="vm-field">
-                  <label className="vm-label" htmlFor="faq-q">
-                    Pregunta habitual del cliente
-                  </label>
-                  <input
-                    id="faq-q"
-                    type="text"
-                    required
-                    className="vm-input"
-                    value={newFaqQ}
-                    onChange={(e) => setNewFaqQ(e.target.value)}
-                  />
-                </div>
-                <div className="vm-field">
-                  <label className="vm-label" htmlFor="faq-a">
-                    Respuesta clara
-                  </label>
-                  <textarea
-                    id="faq-a"
-                    rows={3}
-                    required
-                    className="vm-textarea"
-                    value={newFaqA}
-                    onChange={(e) => setNewFaqA(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <button type="submit" className="vm-btn vm-btn-primary vm-btn-sm">
-                    Publicar pregunta frecuente
-                  </button>
-                </div>
-              </form>
-            </div>
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminCmsTab
+                mfaLocked={mfaLocked}
+                onFeedback={setFeedback}
+                onLoadError={handleSubtabLoadError}
+              />
+            </Suspense>
           )}
 
           {activeTab === "users" && canUsers && (

@@ -2901,7 +2901,39 @@ export const VehicleDetailPage: React.FC = () => {
           aria-label="Vehículos similares disponibles"
           style={{ marginTop: "clamp(2.5rem, 5vw, 3.75rem)" }}
         >
-          <h2 style={{ margin: "0 0 18px", fontSize: "1.35rem" }}>Vehículos similares disponibles</h2>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              marginBottom: "18px",
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: "1.35rem" }}>Vehículos similares disponibles</h2>
+            {similarVehicles.length >= 2 && isFeatureEnabled("vehicle_comparison") && (
+              <button
+                type="button"
+                data-testid="btn-compare-all-similar"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                style={{ minHeight: "38px" }}
+                onPointerEnter={() => void import("../components/CompareModal")}
+                onFocus={() => void import("../components/CompareModal")}
+                onClick={() => {
+                  clearCompare();
+                  addToCompare(vehicle);
+                  similarVehicles.slice(0, 3).forEach((sim) => addToCompare(sim));
+                  openCompareModal();
+                }}
+              >
+                <Scale size={15} aria-hidden="true" />
+                <span>
+                  Comparar con las similares ({1 + similarVehicles.slice(0, 3).length})
+                </span>
+              </button>
+            )}
+          </div>
           <div className="vm-catalog-grid vm-stagger-grid">
             {similarVehicles.slice(0, 3).map((sim) => (
               <div key={sim.public_id} style={{ display: "grid", gap: "8px", alignContent: "start", minWidth: 0 }}>

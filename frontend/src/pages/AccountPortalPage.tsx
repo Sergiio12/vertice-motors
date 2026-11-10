@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import {
   Calendar,
   Check,
@@ -7,21 +7,15 @@ import {
   Download,
   Edit3,
   Heart,
-  Lock,
-  LogOut,
   MessageSquare,
   PlusCircle,
-  Scale,
   Shield,
-  Trash2,
   Upload,
   UserCheck,
 } from "lucide-react";
-import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
+import { apiRequest, ApiRequestError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
-import { useCompare } from "../context/CompareContext";
-import { VehicleCard } from "../components/VehicleCard";
 import type {
   AppointmentsSummary,
   BuyerInquiriesSummary,
@@ -29,20 +23,29 @@ import type {
   VehicleListing,
 } from "../types/domain";
 
-const ReauthModal = React.lazy(() =>
-  import("../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
+const AccountFavoritesAlertsTab = React.lazy(() =>
+  import("./account/AccountFavoritesAlertsTab").then((m) => ({
+    default: m.AccountFavoritesAlertsTab,
+  }))
+);
+const AccountProfileSecurityTab = React.lazy(() =>
+  import("./account/AccountProfileSecurityTab").then((m) => ({
+    default: m.AccountProfileSecurityTab,
+  }))
+);
+
+const prefetchAccountFavoritesChunk = () => {
+  void import("./account/AccountFavoritesAlertsTab");
+};
+const prefetchAccountProfileChunk = () => {
+  void import("./account/AccountProfileSecurityTab");
+};
+
+const AccountSubtabFallback: React.FC = () => (
+  <div className="vm-skeleton" role="status" aria-live="polite" style={{ height: "220px", borderRadius: "var(--vm-radius-md)" }} />
 );
 
 type PortalTab = "requests" | "publish" | "favorites" | "inquiries" | "profile";
-
-interface SessionItem {
-  session_token: string;
-  user_agent: string;
-  device_summary_es?: string;
-  created_at: string;
-  last_seen_at: string;
-  is_current: boolean;
-}
 
 interface InquiryItem {
   id: number;
@@ -73,21 +76,6 @@ interface AppointmentItem {
   seller_response: string;
   status: string;
   created_at: string;
-}
-
-interface SavedSearchAlertItem {
-  public_id: string;
-  name: string;
-  criteria_summary_es: string;
-  live_matches_count: number;
-  best_match?: {
-    title: string;
-    slug: string;
-    price_eur: number;
-    year: number;
-  } | null;
-  catalog_url: string;
-  is_active: boolean;
 }
 
 interface NotificationItem {
@@ -159,11 +147,9 @@ function formatDateTimeEs(iso: string): string {
 }
 
 export const AccountPortalPage: React.FC = () => {
-  const { user, loading, refreshSession, logout } = useAuth();
+  const { user, loading } = useAuth();
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled } = usePlatform();
-  const { addToCompare, clearCompare, openCompareModal } = useCompare();
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
 
   useEffect(() => {
     document.title = `Mi cuenta — ${config.sections.visual_identity.brand_name || "VÉRTICE Motors"}`;
@@ -202,24 +188,8 @@ export const AccountPortalPage: React.FC = () => {
     "all" | "published" | "pending_moderation" | "with_unanswered"
   >("all");
   const [requestsSearch, setRequestsSearch] = useState<string>("");
-  const [favorites, setFavorites] = useState<VehicleListing[]>([]);
-  const [favoritesOnlyDrops, setFavoritesOnlyDrops] = useState<boolean>(false);
-  const [favoritesPortfolio, setFavoritesPortfolio] = useState<{
-    saved_count: number;
-    min_price_eur: number;
-    max_price_eur: number;
-    min_monthly_from_eur: number;
-    eco_zero_count: number;
-    price_drops_count: number;
-    max_price_drop_eur: number;
-    headline_es: string;
-  } | null>(null);
-  const [savedAlerts, setSavedAlerts] = useState<SavedSearchAlertItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [sessions, setSessions] = useState<SessionItem[]>([]);
-  const [backupCodesRemaining, setBackupCodesRemaining] = useState<number | null>(null);
-  const [generatedBackupCodes, setGeneratedBackupCodes] = useState<string[]>([]);
   const [sentInquiries, setSentInquiries] = useState<InquiryItem[]>([]);
   const [receivedInquiries, setReceivedInquiries] = useState<InquiryItem[]>([]);
   const [myAppointments, setMyAppointments] = useState<AppointmentItem[]>([]);
@@ -371,30 +341,6 @@ export const AccountPortalPage: React.FC = () => {
     };
   }, [photoFiles]);
 
-  // Edición de perfil, sesiones, reautenticación RGPD y borrado de cuenta
-  const [fullName, setFullName] = useState(user?.full_name ?? "");
-  const [phone, setPhone] = useState(user?.phone ?? "");
-  const [userCity, setUserCity] = useState(user?.city ?? "");
-  const [profileMsg, setProfileMsg] = useState("");
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [pendingSensitiveOp, setPendingSensitiveOp] = useState<(() => Promise<void>) | null>(null);
-  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
-  const [deletePassword, setDeletePassword] = useState("");
-  const [deleteError, setDeleteError] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [pwdSaving, setPwdSaving] = useState(false);
-  const [pwdFeedback, setPwdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [backupCopied, setBackupCopied] = useState(false);
-
-  useEffect(() => {
-    if (user) {
-      setFullName(user.full_name || "");
-      setPhone(user.phone || "");
-      setUserCity(user.city || "");
-    }
-  }, [user]);
-
   const loadRequests = useCallback(async () => {
     setLoadingTab(true);
     try {
@@ -429,39 +375,6 @@ export const AccountPortalPage: React.FC = () => {
       setLoadingTab(false);
     }
   }, [isAdmin]);
-
-  const loadFavorites = useCallback(async () => {
-    setLoadingTab(true);
-    try {
-      const [favRes, alertsRes] = await Promise.all([
-        apiRequest<{
-          results: VehicleListing[];
-          portfolio_summary?: {
-            saved_count: number;
-            min_price_eur: number;
-            max_price_eur: number;
-            min_monthly_from_eur: number;
-            eco_zero_count: number;
-            price_drops_count: number;
-            max_price_drop_eur: number;
-            headline_es: string;
-          };
-        }>("/api/v1/favorites/", {
-          bypassCache: true,
-        }).catch(() => ({ results: [], portfolio_summary: undefined })),
-        isFeatureEnabled("saved_search_alerts")
-          ? apiRequest<{ results?: SavedSearchAlertItem[] }>("/api/v1/alerts/saved-searches/", {
-              bypassCache: true,
-            }).catch(() => ({ results: [] }))
-          : Promise.resolve({ results: [] }),
-      ]);
-      setFavorites(Array.isArray(favRes?.results) ? favRes.results : []);
-      setFavoritesPortfolio(favRes?.portfolio_summary ?? null);
-      setSavedAlerts(Array.isArray(alertsRes?.results) ? alertsRes.results : []);
-    } finally {
-      setLoadingTab(false);
-    }
-  }, [isFeatureEnabled]);
 
   const notificationsEnabled = isFeatureEnabled("notifications_center");
   const loadNotifications = useCallback(async () => {
@@ -517,33 +430,6 @@ export const AccountPortalPage: React.FC = () => {
     }
   }, [loadNotifications]);
 
-  const loadSecurity = useCallback(async () => {
-    try {
-      const [res, backupRes] = await Promise.all([
-        apiRequest<{ sessions?: SessionItem[]; results?: SessionItem[] }>(
-          "/api/v1/auth/sessions/",
-          { bypassCache: true }
-        ).catch(() => ({ sessions: [] as SessionItem[], results: [] as SessionItem[] })),
-        user?.mfa_enabled
-          ? apiRequest<{ remaining_count?: number }>("/api/v1/auth/mfa/backup-codes/", {
-              bypassCache: true,
-            }).catch(() => ({ remaining_count: undefined }))
-          : Promise.resolve({ remaining_count: undefined }),
-      ]);
-      const list = Array.isArray(res?.sessions)
-        ? res.sessions
-        : Array.isArray(res?.results)
-        ? res.results
-        : [];
-      setSessions(list);
-      if (typeof backupRes?.remaining_count === "number") {
-        setBackupCodesRemaining(backupRes.remaining_count);
-      }
-    } catch {
-      setSessions([]);
-    }
-  }, [user?.mfa_enabled]);
-
   const userIdentityKey = user ? user.public_id || user.email || "authenticated" : "";
   const urlInquiryFilter = searchParams.get("filter") ?? "";
 
@@ -566,10 +452,8 @@ export const AccountPortalPage: React.FC = () => {
   useEffect(() => {
     if (!userIdentityKey) return;
     if (activeTab === "requests") void loadRequests();
-    if (activeTab === "favorites") void loadFavorites();
     if (activeTab === "inquiries") void loadInquiriesAndAppointments();
-    if (activeTab === "profile") void loadSecurity();
-  }, [userIdentityKey, activeTab, loadRequests, loadFavorites, loadInquiriesAndAppointments, loadSecurity]);
+  }, [userIdentityKey, activeTab, loadRequests, loadInquiriesAndAppointments]);
 
   if (loading) {
     return (
@@ -888,46 +772,6 @@ export const AccountPortalPage: React.FC = () => {
     void handleSimulatePriceImpact(publicId, nextPrice);
   };
 
-  const handleExportFavoritesTxt = () => {
-    if (favorites.length === 0 || typeof window === "undefined") return;
-    const brandTitle = config.sections.visual_identity.brand_name || "VÉRTICE Motors";
-    const origin = window.location.origin || "https://verticemotors.es";
-    const lines: string[] = [
-      `${brandTitle} — Selección personal de vehículos guardados`,
-      `Unidades guardadas: ${favorites.length}`,
-      favoritesPortfolio ? `Resumen: ${favoritesPortfolio.headline_es}` : "",
-      "------------------------------------------------------------",
-      "",
-    ].filter(Boolean);
-
-    favorites.forEach((veh, idx) => {
-      const monthlyPart =
-        typeof veh.monthly_from_eur === "number" && veh.monthly_from_eur > 0
-          ? ` (desde ${formatPrice(veh.monthly_from_eur)}/mes)`
-          : "";
-      const badgePart = veh.environmental_badge?.label
-        ? ` · Distintivo ${veh.environmental_badge.label}`
-        : "";
-      lines.push(`${idx + 1}. ${veh.title} (${veh.year})`);
-      lines.push(`   Precio: ${formatPrice(veh.price_eur)}${monthlyPart}`);
-      lines.push(
-        `   Datos clave: ${formatMileage(veh.mileage_km)} · ${veh.power_cv} CV · ${veh.city}${badgePart}`
-      );
-      lines.push(`   Ficha: ${origin}/vehiculo/${veh.slug}`);
-      lines.push("");
-    });
-
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "seleccion-vehiculos-guardados.txt";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
-  };
-
   const handleEstimateValuation = async () => {
     setValuationLoading(true);
     try {
@@ -997,107 +841,6 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileMsg("");
-    try {
-      await apiRequest("/api/v1/auth/profile/", {
-        method: "PATCH",
-        body: { full_name: fullName.trim(), phone: phone.trim(), city: userCity.trim() },
-      });
-      await refreshSession();
-      setProfileMsg("Datos actualizados correctamente.");
-    } catch (err) {
-      setProfileMsg(err instanceof ApiRequestError ? err.message : "No se pudo actualizar el perfil.");
-    }
-  };
-
-  const executeGdprExport = async () => {
-    if (!user) return;
-    const payload = await apiRequest<Record<string, unknown>>("/api/v1/auth/gdpr/export/", {
-      bypassCache: true,
-    });
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `vertice-motors-datos-${user.public_id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setProfileMsg("Archivo de datos personales descargado.");
-  };
-
-  const handleDownloadGdpr = async () => {
-    setProfileMsg("");
-    try {
-      await executeGdprExport();
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingSensitiveOp(() => executeGdprExport);
-        setReauthOpen(true);
-        return;
-      }
-      setProfileMsg(
-        err instanceof ApiRequestError ? err.message : "No se pudo descargar el archivo de portabilidad."
-      );
-    }
-  };
-
-  const executeRegenerateBackupCodes = async () => {
-    const res = await apiRequest<{ backup_codes?: string[]; remaining_count?: number }>(
-      "/api/v1/auth/mfa/backup-codes/regenerate/",
-      { method: "POST" }
-    );
-    if (Array.isArray(res?.backup_codes)) {
-      setGeneratedBackupCodes(res.backup_codes);
-    }
-    if (typeof res?.remaining_count === "number") {
-      setBackupCodesRemaining(res.remaining_count);
-    }
-    setProfileMsg("Nuevos códigos MFA de respaldo generados. Guárdalos en un lugar seguro.");
-  };
-
-  const handleRegenerateBackupCodes = async () => {
-    setProfileMsg("");
-    try {
-      await executeRegenerateBackupCodes();
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingSensitiveOp(() => executeRegenerateBackupCodes);
-        setReauthOpen(true);
-        return;
-      }
-      setProfileMsg(
-        err instanceof ApiRequestError
-          ? err.message
-          : "No se pudieron regenerar los códigos de respaldo."
-      );
-    }
-  };
-
-  const handleToggleAlertActive = async (alert: SavedSearchAlertItem) => {
-    try {
-      await apiRequest(`/api/v1/alerts/saved-searches/${alert.public_id}/`, {
-        method: "PATCH",
-        body: { is_active: !alert.is_active },
-      });
-      await loadFavorites();
-    } catch {
-      // Silencioso
-    }
-  };
-
-  const handleDeleteAlert = async (publicId: string) => {
-    try {
-      await apiRequest(`/api/v1/alerts/saved-searches/${publicId}/`, {
-        method: "DELETE",
-      });
-      await loadFavorites();
-    } catch {
-      // Silencioso
-    }
-  };
-
   const handleMarkAllNotificationsRead = async () => {
     try {
       await apiRequest("/api/v1/notifications/read-all/", { method: "POST" });
@@ -1113,45 +856,6 @@ export const AccountPortalPage: React.FC = () => {
       await loadNotifications();
     } catch {
       // Silencioso
-    }
-  };
-
-  const handleRevokeSession = async (sessionToken: string) => {
-    try {
-      await apiRequest(`/api/v1/auth/sessions/${encodeURIComponent(sessionToken)}/revoke/`, {
-        method: "POST",
-      });
-      setProfileMsg("Sesión cerrada correctamente.");
-      await loadSecurity();
-    } catch {
-      setProfileMsg("No se pudo cerrar esa sesión.");
-    }
-  };
-
-  const handleRevokeOtherSessions = async () => {
-    try {
-      await apiRequest("/api/v1/auth/sessions/revoke-others/", { method: "POST" });
-      setProfileMsg("Se han cerrado todas las demás sesiones activas.");
-      await loadSecurity();
-    } catch {
-      setProfileMsg("No se pudieron cerrar las demás sesiones.");
-    }
-  };
-
-  const handleDeleteAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setDeleteError("");
-    try {
-      await apiRequest("/api/v1/auth/account/delete/", {
-        method: "POST",
-        body: { password: deletePassword },
-      });
-      await logout();
-      navigate("/");
-    } catch (err) {
-      setDeleteError(
-        err instanceof ApiRequestError ? err.message : "No se pudo eliminar la cuenta."
-      );
     }
   };
 
@@ -1244,39 +948,8 @@ export const AccountPortalPage: React.FC = () => {
     }
   };
 
-  const handleToggleFavorite = async (publicId: string) => {
-    try {
-      await apiRequest("/api/v1/favorites/", {
-        method: "POST",
-        body: { listing_public_id: publicId },
-      });
-      await loadFavorites();
-    } catch {
-      // Silencioso
-    }
-  };
-
-  const otherActiveSessionsCount = sessions.filter((s) => !s.is_current).length;
-
   return (
     <div className="vm-container vm-page-shell">
-      {reauthOpen && (
-        <Suspense fallback={null}>
-          <ReauthModal
-            open={reauthOpen}
-            onClose={() => setReauthOpen(false)}
-            onVerified={() => {
-              setReauthOpen(false);
-              if (pendingSensitiveOp) {
-                void pendingSensitiveOp().catch(() => {
-                  setProfileMsg("No se pudo completar la operación solicitada.");
-                });
-              }
-            }}
-          />
-        </Suspense>
-      )}
-
       <div
         className="vm-page-hero-band"
         style={{
@@ -1345,6 +1018,8 @@ export const AccountPortalPage: React.FC = () => {
             role="tab"
             aria-selected={activeTab === "favorites"}
             className={`vm-btn ${activeTab === "favorites" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+            onPointerEnter={prefetchAccountFavoritesChunk}
+            onFocus={prefetchAccountFavoritesChunk}
             onClick={() => setTab("favorites")}
           >
             <Heart size={16} aria-hidden="true" />
@@ -1374,6 +1049,8 @@ export const AccountPortalPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === "profile"}
           className={`vm-btn ${activeTab === "profile" ? "vm-btn-primary" : "vm-btn-secondary"}`}
+          onPointerEnter={prefetchAccountProfileChunk}
+          onFocus={prefetchAccountProfileChunk}
           onClick={() => setTab("profile")}
         >
           <UserCheck size={16} aria-hidden="true" />
@@ -3158,284 +2835,9 @@ export const AccountPortalPage: React.FC = () => {
 
       {/* Pestaña 3: Vehículos guardados y alertas de búsqueda */}
       {activeTab === "favorites" && (
-        <div style={{ display: "grid", gap: "20px" }}>
-          <section>
-            {loadingTab ? (
-              <div className="vm-skeleton" style={{ height: "200px" }} />
-            ) : favorites.length === 0 ? (
-              <div className="vm-card" style={{ padding: "28px", textAlign: "center" }}>
-                <p style={{ margin: "0 auto 14px", color: "var(--vm-text-secondary)" }}>
-                  Aún no tienes vehículos guardados.
-                </p>
-                <Link to="/catalogo" className="vm-btn vm-btn-secondary">
-                  Explorar catálogo
-                </Link>
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: "14px" }}>
-                {favoritesPortfolio && (
-                  <div
-                    data-testid="vm-favorites-portfolio-summary"
-                    className="vm-card"
-                    style={{
-                      padding: "16px 18px",
-                      display: "grid",
-                      gap: "12px",
-                      borderColor: "var(--vm-border-emerald)",
-                      minWidth: 0,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <strong style={{ display: "block", fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
-                          Resumen de tu selección guardada
-                        </strong>
-                        <span style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
-                          {favoritesPortfolio.headline_es}
-                        </span>
-                      </div>
-
-                      {favoritesPortfolio.price_drops_count > 0 && (
-                        <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.76rem" }}>
-                          Hasta −{formatPrice(favoritesPortfolio.max_price_drop_eur)} en rebajas
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
-                        gap: "10px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          padding: "8px 12px",
-                          borderRadius: "var(--vm-radius-sm)",
-                          backgroundColor: "var(--vm-bg-elevated)",
-                          border: "1px solid var(--vm-border-subtle)",
-                        }}
-                      >
-                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
-                          Desde contado
-                        </span>
-                        <strong className="vm-mono" style={{ fontSize: "0.96rem", color: "var(--vm-brand-accent)" }}>
-                          {formatPrice(favoritesPortfolio.min_price_eur)}
-                        </strong>
-                      </div>
-
-                      <div
-                        style={{
-                          padding: "8px 12px",
-                          borderRadius: "var(--vm-radius-sm)",
-                          backgroundColor: "var(--vm-bg-elevated)",
-                          border: "1px solid var(--vm-border-subtle)",
-                        }}
-                      >
-                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
-                          Cuota mínima
-                        </span>
-                        <strong className="vm-mono" style={{ fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
-                          {formatPrice(favoritesPortfolio.min_monthly_from_eur)}/mes
-                        </strong>
-                      </div>
-
-                      <div
-                        style={{
-                          padding: "8px 12px",
-                          borderRadius: "var(--vm-radius-sm)",
-                          backgroundColor: "var(--vm-bg-elevated)",
-                          border: "1px solid var(--vm-border-subtle)",
-                        }}
-                      >
-                        <span style={{ display: "block", fontSize: "0.75rem", color: "var(--vm-text-secondary)" }}>
-                          Etiqueta ECO / 0
-                        </span>
-                        <strong className="vm-mono" style={{ fontSize: "0.96rem", color: "var(--vm-text-primary)" }}>
-                          {favoritesPortfolio.eco_zero_count} de {favoritesPortfolio.saved_count}
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                  }}
-                >
-                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                    {(favoritesPortfolio?.price_drops_count ?? 0) > 0 && (
-                      <button
-                        type="button"
-                        data-testid="btn-filter-favorites-price-drop"
-                        aria-pressed={favoritesOnlyDrops}
-                        className={`vm-btn vm-btn-sm ${
-                          favoritesOnlyDrops ? "vm-btn-primary" : "vm-btn-secondary"
-                        }`}
-                        onClick={() => setFavoritesOnlyDrops((prev) => !prev)}
-                      >
-                        Con rebaja reciente ({favoritesPortfolio?.price_drops_count})
-                      </button>
-                    )}
-                    {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
-                      <span style={{ fontSize: "0.88rem", color: "var(--vm-text-secondary)" }}>
-                        Tienes {favorites.length} vehículos guardados listos para analizar frente a frente.
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                    <button
-                      type="button"
-                      data-testid="btn-export-favorites-txt"
-                      className="vm-btn vm-btn-secondary vm-btn-sm"
-                      onClick={handleExportFavoritesTxt}
-                    >
-                      <Download size={15} aria-hidden="true" />
-                      <span>Exportar selección (.txt)</span>
-                    </button>
-
-                    {isFeatureEnabled("vehicle_comparison") && favorites.length >= 2 && (
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-secondary vm-btn-sm"
-                        onClick={() => {
-                          clearCompare();
-                          favorites.slice(0, 3).forEach((item) => addToCompare(item));
-                          openCompareModal();
-                        }}
-                      >
-                        <Scale size={15} aria-hidden="true" />
-                        <span>Comparar guardados ({Math.min(favorites.length, 3)})</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="vm-catalog-grid">
-                  {(favoritesOnlyDrops
-                    ? favorites.filter((veh) => veh.has_recent_price_drop)
-                    : favorites
-                  ).map((veh) => (
-                    <VehicleCard
-                      key={veh.public_id}
-                      vehicle={veh}
-                      onToggleFavorite={handleToggleFavorite}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {isFeatureEnabled("saved_search_alerts") && savedAlerts.length > 0 && (
-            <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
-              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Alertas de búsqueda guardadas</h2>
-              <div style={{ display: "grid", gap: "10px" }}>
-                {savedAlerts.map((alert) => (
-                  <div
-                    key={alert.public_id}
-                    style={{
-                      padding: "14px 16px",
-                      borderRadius: "var(--vm-radius-md)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-subtle)",
-                      display: "flex",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "12px",
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                        <strong style={{ fontSize: "0.95rem" }}>{alert.name}</strong>
-                        <span
-                          className={`vm-badge ${alert.is_active ? "vm-badge-accent" : ""}`}
-                          style={{ fontSize: "0.75rem" }}
-                        >
-                          {alert.is_active ? "Activa" : "Pausada"}
-                        </span>
-                        <span style={{ fontSize: "0.8rem", color: "var(--vm-text-secondary)" }}>
-                          {alert.live_matches_count} disponibles
-                        </span>
-                      </div>
-                      <div style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
-                        {alert.criteria_summary_es}
-                      </div>
-                      {alert.best_match && (
-                        <div style={{ marginTop: "6px" }}>
-                          <Link
-                            to={`/vehiculo/${alert.best_match.slug}`}
-                            data-testid="vm-saved-alert-best-match"
-                            style={{
-                              display: "inline-flex",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: "6px",
-                              fontSize: "0.8rem",
-                              color: "var(--vm-brand-accent)",
-                              fontWeight: 600,
-                              textDecoration: "none",
-                            }}
-                          >
-                            <span>Mejor unidad actual: {alert.best_match.title}</span>
-                            <span className="vm-mono">· {formatPrice(alert.best_match.price_eur)}</span>
-                          </Link>
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                      <Link
-                        to={alert.catalog_url || "/catalogo"}
-                        className="vm-btn vm-btn-secondary"
-                        style={{ minHeight: "36px", padding: "4px 12px", fontSize: "0.8rem" }}
-                      >
-                        Ver resultados
-                      </Link>
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-ghost"
-                        style={{ minHeight: "36px", padding: "4px 10px", fontSize: "0.8rem" }}
-                        onClick={() => void handleToggleAlertActive(alert)}
-                      >
-                        {alert.is_active ? "Pausar" : "Activar"}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Eliminar alerta ${alert.name}`}
-                        className="vm-btn vm-btn-ghost"
-                        style={{
-                          minHeight: "36px",
-                          padding: "4px 10px",
-                          fontSize: "0.8rem",
-                          color: "var(--vm-status-danger)",
-                        }}
-                        onClick={() => void handleDeleteAlert(alert.public_id)}
-                      >
-                        Eliminar
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
+        <Suspense fallback={<AccountSubtabFallback />}>
+          <AccountFavoritesAlertsTab />
+        </Suspense>
       )}
 
       {/* Pestaña 4: Bandeja de consultas, citas y avisos */}
@@ -4067,402 +3469,9 @@ export const AccountPortalPage: React.FC = () => {
 
       {/* Pestaña 5: Perfil, sesiones y portabilidad RGPD */}
       {activeTab === "profile" && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
-            gap: "20px",
-            alignItems: "start",
-          }}
-        >
-          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "16px" }}>
-            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Datos personales</h2>
-            <form onSubmit={handleSaveProfile} style={{ display: "grid", gap: "12px" }}>
-              <div>
-                <label htmlFor="prf-name" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
-                  Nombre completo
-                </label>
-                <input
-                  id="prf-name"
-                  className="vm-input"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor="prf-phone" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
-                  Teléfono
-                </label>
-                <input
-                  id="prf-phone"
-                  className="vm-input"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor="prf-city" style={{ display: "block", fontSize: "0.8rem", marginBottom: "4px" }}>
-                  Ciudad
-                </label>
-                <input
-                  id="prf-city"
-                  className="vm-input"
-                  value={userCity}
-                  onChange={(e) => setUserCity(e.target.value)}
-                />
-              </div>
-
-              {profileMsg && (
-                <div role="status" style={{ fontSize: "0.85rem", color: "var(--vm-brand-accent)" }}>
-                  {profileMsg}
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-                <button type="submit" className="vm-btn vm-btn-primary">
-                  Guardar perfil
-                </button>
-                <button type="button" className="vm-btn vm-btn-secondary" onClick={handleDownloadGdpr}>
-                  <Download size={15} aria-hidden="true" />
-                  <span>Descargar mis datos (RGPD)</span>
-                </button>
-              </div>
-            </form>
-
-            <div style={{ paddingTop: "12px", borderTop: "1px solid var(--vm-border-subtle)" }}>
-              {!deleteAccountOpen ? (
-                <button
-                  type="button"
-                  className="vm-btn vm-btn-ghost"
-                  onClick={() => setDeleteAccountOpen(true)}
-                  style={{ color: "var(--vm-status-danger)", paddingLeft: 0, fontSize: "0.82rem" }}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                  <span>Solicitar baja y anonimización de cuenta</span>
-                </button>
-              ) : (
-                <form onSubmit={handleDeleteAccount} style={{ display: "grid", gap: "10px" }}>
-                  <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
-                    Esta acción retirará tus anuncios activos, revocará tus sesiones y anonimizará tus datos personales de forma irreversible.
-                  </p>
-                  <div>
-                    <label htmlFor="del-acc-pwd" style={{ display: "block", fontSize: "0.78rem", marginBottom: "4px" }}>
-                      Confirma tu contraseña actual
-                    </label>
-                    <input
-                      id="del-acc-pwd"
-                      type="password"
-                      required
-                      className="vm-input"
-                      value={deletePassword}
-                      onChange={(e) => setDeletePassword(e.target.value)}
-                    />
-                  </div>
-                  {deleteError && (
-                    <div role="alert" style={{ fontSize: "0.82rem", color: "var(--vm-status-danger)" }}>
-                      {deleteError}
-                    </div>
-                  )}
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      type="submit"
-                      className="vm-btn vm-btn-secondary"
-                      style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
-                    >
-                      Confirmar eliminación definitiva
-                    </button>
-                    <button
-                      type="button"
-                      className="vm-btn vm-btn-ghost"
-                      onClick={() => {
-                        setDeleteAccountOpen(false);
-                        setDeletePassword("");
-                        setDeleteError("");
-                      }}
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          </section>
-
-          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Lock size={18} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
-              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Cambiar contraseña</h2>
-            </div>
-            <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
-              Al actualizar tu contraseña se mantiene activa esta sesión y se cierran de inmediato el resto de dispositivos abiertos por seguridad.
-            </p>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setPwdSaving(true);
-                setPwdFeedback(null);
-                try {
-                  const res = await apiRequest<{
-                    updated: boolean;
-                    revoked_other_sessions: number;
-                    csrfToken?: string;
-                  }>("/api/v1/auth/password/change/", {
-                    method: "POST",
-                    body: {
-                      current_password: currentPassword,
-                      new_password: newPassword,
-                    },
-                  });
-                  if (res.csrfToken) {
-                    setCsrfToken(res.csrfToken);
-                  }
-                  setCurrentPassword("");
-                  setNewPassword("");
-                  const extra = res.revoked_other_sessions || 0;
-                  setPwdFeedback({
-                    ok: true,
-                    text:
-                      extra > 0
-                        ? `Contraseña actualizada correctamente (${extra} sesiones adicionales cerradas).`
-                        : "Contraseña actualizada correctamente.",
-                  });
-                  await refreshSession();
-                } catch (err) {
-                  setPwdFeedback({
-                    ok: false,
-                    text:
-                      err instanceof ApiRequestError
-                        ? err.message
-                        : "No se pudo actualizar la contraseña.",
-                  });
-                } finally {
-                  setPwdSaving(false);
-                }
-              }}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
-                gap: "12px",
-                alignItems: "end",
-              }}
-            >
-              <div>
-                <label htmlFor="pwd-current" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
-                  Contraseña actual
-                </label>
-                <input
-                  id="pwd-current"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  className="vm-input"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pwd-new" style={{ display: "block", fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginBottom: "6px" }}>
-                  Nueva contraseña (mínimo 10 caracteres)
-                </label>
-                <input
-                  id="pwd-new"
-                  type="password"
-                  required
-                  minLength={10}
-                  autoComplete="new-password"
-                  className="vm-input"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <button
-                  type="submit"
-                  className="vm-btn vm-btn-primary"
-                  disabled={pwdSaving}
-                  style={{ width: "100%" }}
-                >
-                  {pwdSaving ? "Actualizando..." : "Actualizar contraseña"}
-                </button>
-              </div>
-            </form>
-
-            {pwdFeedback && (
-              <div
-                role={pwdFeedback.ok ? "status" : "alert"}
-                className={`vm-alert ${pwdFeedback.ok ? "vm-alert-success" : "vm-alert-error"}`}
-              >
-                {pwdFeedback.text}
-              </div>
-            )}
-          </section>
-
-          <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Sesiones activas</h2>
-              {otherActiveSessionsCount > 0 && (
-                <button
-                  type="button"
-                  className="vm-btn vm-btn-ghost"
-                  onClick={handleRevokeOtherSessions}
-                  style={{ fontSize: "0.8rem" }}
-                >
-                  <LogOut size={14} aria-hidden="true" />
-                  <span>Cerrar demás sesiones</span>
-                </button>
-              )}
-            </div>
-
-            <div style={{ display: "grid", gap: "10px" }}>
-              {sessions.length === 0 ? (
-                <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.88rem" }}>
-                  Sesión actual protegida mediante cookies HttpOnly.
-                </p>
-              ) : (
-                sessions.map((s) => {
-                  const deviceLabel = s.device_summary_es || s.user_agent || "Navegador web";
-                  return (
-                    <div
-                      key={s.session_token}
-                      style={{
-                        padding: "12px 14px",
-                        borderRadius: "var(--vm-radius-md)",
-                        backgroundColor: "var(--vm-bg-elevated)",
-                        border: "1px solid var(--vm-border-subtle)",
-                        display: "flex",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "10px",
-                        fontSize: "0.84rem",
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          {deviceLabel}
-                          {s.is_current ? " (sesión actual)" : ""}
-                        </div>
-                        {s.last_seen_at && (
-                          <div style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)", marginTop: "2px" }}>
-                            Última actividad: {formatDateTimeEs(s.last_seen_at)}
-                          </div>
-                        )}
-                      </div>
-
-                      {!s.is_current && (
-                        <button
-                          type="button"
-                          aria-label={`Cerrar sesión en ${deviceLabel}`}
-                          className="vm-btn vm-btn-secondary"
-                          onClick={() => void handleRevokeSession(s.session_token)}
-                          style={{ minHeight: "38px", padding: "4px 12px", fontSize: "0.78rem" }}
-                        >
-                          Cerrar sesión
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {user.mfa_enabled && (
-              <div
-                style={{
-                  marginTop: "6px",
-                  paddingTop: "14px",
-                  borderTop: "1px solid var(--vm-border-subtle)",
-                  display: "grid",
-                  gap: "10px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>
-                      Códigos MFA de respaldo
-                    </div>
-                    <div style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
-                      {backupCodesRemaining !== null
-                        ? `${backupCodesRemaining} disponibles para acceso de emergencia`
-                        : "Códigos de un solo uso para recuperar el acceso"}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="vm-btn vm-btn-secondary"
-                    style={{ minHeight: "38px", padding: "4px 12px", fontSize: "0.8rem" }}
-                    onClick={() => void handleRegenerateBackupCodes()}
-                  >
-                    Regenerar códigos de respaldo
-                  </button>
-                </div>
-
-                {generatedBackupCodes.length > 0 && (
-                  <div style={{ display: "grid", gap: "8px" }}>
-                    <div
-                      style={{
-                        padding: "12px",
-                        borderRadius: "var(--vm-radius-md)",
-                        backgroundColor: "var(--vm-bg-elevated)",
-                        border: "1px solid var(--vm-border-emerald)",
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))",
-                        gap: "8px",
-                      }}
-                    >
-                      {generatedBackupCodes.map((code) => (
-                        <code
-                          key={code}
-                          className="vm-mono"
-                          style={{
-                            fontSize: "0.84rem",
-                            fontWeight: 700,
-                            color: "var(--vm-accent-ink)",
-                            textAlign: "center",
-                            padding: "4px 6px",
-                            backgroundColor: "var(--vm-bg-surface)",
-                            borderRadius: "var(--vm-radius-sm)",
-                          }}
-                        >
-                          {code}
-                        </code>
-                      ))}
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-secondary vm-btn-sm"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard?.writeText(generatedBackupCodes.join("\n"));
-                            setBackupCopied(true);
-                            window.setTimeout(() => setBackupCopied(false), 2200);
-                          } catch {
-                            setBackupCopied(true);
-                          }
-                        }}
-                      >
-                        {backupCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                        <span>{backupCopied ? "Códigos copiados" : "Copiar códigos"}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
+        <Suspense fallback={<AccountSubtabFallback />}>
+          <AccountProfileSecurityTab />
+        </Suspense>
       )}
       </div>
     </div>

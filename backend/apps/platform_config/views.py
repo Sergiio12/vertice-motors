@@ -506,7 +506,7 @@ class AdminStatusRibbonView(APIView):
 
     def get(self, request):
         from django.core.cache import cache
-        from django.db.models import Count
+        from django.db import connection
 
         from apps.accounts.models import User
         from apps.catalog.models import (
@@ -517,24 +517,54 @@ class AdminStatusRibbonView(APIView):
             ViewingAppointment,
         )
         from apps.notifications.models import InAppNotification
+        from apps.platform_config.models import PlatformConfigState
+        from apps.platform_config.services import get_published_section
 
         cache_key = "vertice:admin_ribbon_global:v1"
         global_metrics = cache.get(cache_key)
-        if global_metrics is None:
-            state = get_or_bootstrap_state()
-            published_cfg = deep_merge_with_defaults(state.published_config)
-            ops_cfg = published_cfg.get("operational", {})
+        unread_notifications: int | None = None
 
-            status_map = dict(
-                VehicleListing.objects.values_list("status").annotate(total=Count("id"))
-            )
-            user_status_map = dict(
-                User.objects.values_list("account_status").annotate(total=Count("id"))
-            )
-            pending_valuations = ValuationReviewRequest.objects.filter(status="pending").count()
-            open_reports = ListingAbuseReport.objects.filter(status="open").count()
-            unread_inquiries = SellerContactRequest.objects.filter(status="new").count()
-            pending_appointments = ViewingAppointment.objects.filter(status="pending").count()
+        if global_metrics is None:
+            ops_cfg = get_published_section("operational")
+            qn = connection.ops.quote_name
+            listing_tbl = qn(VehicleListing._meta.db_table)
+            user_tbl = qn(User._meta.db_table)
+            val_tbl = qn(ValuationReviewRequest._meta.db_table)
+            rep_tbl = qn(ListingAbuseReport._meta.db_table)
+            inq_tbl = qn(SellerContactRequest._meta.db_table)
+            appt_tbl = qn(ViewingAppointment._meta.db_table)
+            cfg_tbl = qn(PlatformConfigState._meta.db_table)
+            notif_tbl = qn(InAppNotification._meta.db_table)
+
+            with connection.cursor() as cur:
+                cur.execute(
+                    f"SELECT "
+                    f"(SELECT COUNT(*) FROM {listing_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {listing_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {listing_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {user_tbl} WHERE account_status = %s), "
+                    f"(SELECT COUNT(*) FROM {user_tbl} WHERE account_status = %s), "
+                    f"(SELECT COUNT(*) FROM {val_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {rep_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {appt_tbl} WHERE status = %s), "
+                    f"(SELECT has_unpublished_changes FROM {cfg_tbl} WHERE singleton_key = %s LIMIT 1), "
+                    f"(SELECT COUNT(*) FROM {notif_tbl} WHERE recipient_id = %s AND NOT is_read)",
+                    [
+                        "published",
+                        "draft",
+                        "pending_moderation",
+                        "active",
+                        "suspended",
+                        "pending",
+                        "open",
+                        "new",
+                        "pending",
+                        "primary",
+                        int(request.user.id),
+                    ],
+                )
+                row = cur.fetchone()
 
             read_only = bool(ops_cfg.get("read_only_marketplace", False))
             maintenance = bool(ops_cfg.get("maintenance_banner_active", False))
@@ -549,23 +579,25 @@ class AdminStatusRibbonView(APIView):
                 "platform_mode": platform_mode,
                 "read_only": read_only,
                 "maintenance_active": maintenance,
-                "published_listings": int(status_map.get("published", 0)),
-                "draft_listings": int(status_map.get("draft", 0)),
-                "pending_requests": int(status_map.get("pending_moderation", 0)),
-                "pending_valuations": pending_valuations,
-                "active_users": int(user_status_map.get("active", 0)),
-                "sanctioned_users": int(user_status_map.get("suspended", 0)),
-                "open_reports": open_reports,
-                "unread_inquiries": unread_inquiries,
-                "pending_appointments": pending_appointments,
-                "has_unpublished_draft": state.has_unpublished_changes,
+                "published_listings": int(row[0] or 0),
+                "draft_listings": int(row[1] or 0),
+                "pending_requests": int(row[2] or 0),
+                "active_users": int(row[3] or 0),
+                "sanctioned_users": int(row[4] or 0),
+                "pending_valuations": int(row[5] or 0),
+                "open_reports": int(row[6] or 0),
+                "unread_inquiries": int(row[7] or 0),
+                "pending_appointments": int(row[8] or 0),
+                "has_unpublished_draft": bool(row[9]),
             }
+            unread_notifications = int(row[10] or 0)
             cache.set(cache_key, global_metrics, timeout=60)
 
-        unread_notifications = InAppNotification.objects.filter(
-            recipient=request.user,
-            is_read=False,
-        ).count()
+        if unread_notifications is None:
+            unread_notifications = InAppNotification.objects.filter(
+                recipient=request.user,
+                is_read=False,
+            ).count()
 
         return Response(
             {

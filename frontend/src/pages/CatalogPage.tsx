@@ -100,6 +100,10 @@ export const CatalogPage: React.FC = () => {
   const q = searchParams.get("q") ?? "";
   const [qInput, setQInput] = useState(() => searchParams.get("q") ?? "");
   const qDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [typedDrafts, setTypedDrafts] = useState<Record<string, string>>({});
+  const typedDebounceRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
 
   useEffect(() => {
     setQInput(q);
@@ -108,6 +112,7 @@ export const CatalogPage: React.FC = () => {
   useEffect(() => {
     return () => {
       if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
+      Object.values(typedDebounceRef.current).forEach((t) => clearTimeout(t));
     };
   }, []);
   const province = searchParams.get("province") ?? "";
@@ -257,18 +262,31 @@ export const CatalogPage: React.FC = () => {
     };
   }, [queryString]);
 
-  const updateFilter = (key: string, value: string) => {
+  const updateFilter = (key: string, value: string, opts?: { replace?: boolean }) => {
     if (key === "q") {
       if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
       setQInput(value);
     }
-    setSearchParams(
+    if (typedDebounceRef.current[key]) {
+      clearTimeout(typedDebounceRef.current[key]);
+      delete typedDebounceRef.current[key];
+    }
+    setTypedDrafts((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setSearchParamsRef.current(
       (prev) => {
         const next = new URLSearchParams(prev);
         if (value) {
           next.set(key, value);
         } else {
           next.delete(key);
+        }
+        if (key === "origin_city" && !value) {
+          next.delete("distance_km");
         }
         if (key === "category") {
           if (value && next.get("brand")) {
@@ -290,15 +308,32 @@ export const CatalogPage: React.FC = () => {
         }
         return next;
       },
-      { replace: key === "q" }
+      { replace: opts?.replace ?? key === "q" }
     );
+  };
+
+  const updateDebouncedFilter = (key: string, value: string) => {
+    setTypedDrafts((prev) => ({ ...prev, [key]: value }));
+    if (typedDebounceRef.current[key]) {
+      clearTimeout(typedDebounceRef.current[key]);
+    }
+    typedDebounceRef.current[key] = setTimeout(() => {
+      delete typedDebounceRef.current[key];
+      updateFilter(key, value, { replace: true });
+    }, 160);
+  };
+
+  const flushDebouncedFilter = (key: string) => {
+    if (typedDebounceRef.current[key] && key in typedDrafts) {
+      updateFilter(key, typedDrafts[key] ?? "", { replace: true });
+    }
   };
 
   const handleQInputChange = (value: string) => {
     setQInput(value);
     if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
     qDebounceRef.current = setTimeout(() => {
-      setSearchParams(
+      setSearchParamsRef.current(
         (prev) => {
           const next = new URLSearchParams(prev);
           if (value) {
@@ -917,8 +952,12 @@ export const CatalogPage: React.FC = () => {
                 step="1000"
                 className="vm-input"
                 placeholder="Desde"
-                value={minPrice}
-                onChange={(e) => updateFilter("min_price", e.target.value)}
+                value={typedDrafts.min_price ?? minPrice}
+                onChange={(e) => updateDebouncedFilter("min_price", e.target.value)}
+                onBlur={() => flushDebouncedFilter("min_price")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") flushDebouncedFilter("min_price");
+                }}
               />
             </div>
 
@@ -933,8 +972,12 @@ export const CatalogPage: React.FC = () => {
                 step="1000"
                 className="vm-input"
                 placeholder="Sin límite"
-                value={maxPrice}
-                onChange={(e) => updateFilter("max_price", e.target.value)}
+                value={typedDrafts.max_price ?? maxPrice}
+                onChange={(e) => updateDebouncedFilter("max_price", e.target.value)}
+                onBlur={() => flushDebouncedFilter("max_price")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") flushDebouncedFilter("max_price");
+                }}
               />
             </div>
 
@@ -949,8 +992,12 @@ export const CatalogPage: React.FC = () => {
                 max="2030"
                 className="vm-input"
                 placeholder="Ej. 2021"
-                value={minYear}
-                onChange={(e) => updateFilter("min_year", e.target.value)}
+                value={typedDrafts.min_year ?? minYear}
+                onChange={(e) => updateDebouncedFilter("min_year", e.target.value)}
+                onBlur={() => flushDebouncedFilter("min_year")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") flushDebouncedFilter("min_year");
+                }}
               />
             </div>
 
@@ -965,8 +1012,12 @@ export const CatalogPage: React.FC = () => {
                 step="5000"
                 className="vm-input"
                 placeholder="Sin límite"
-                value={maxMileage}
-                onChange={(e) => updateFilter("max_mileage", e.target.value)}
+                value={typedDrafts.max_mileage ?? maxMileage}
+                onChange={(e) => updateDebouncedFilter("max_mileage", e.target.value)}
+                onBlur={() => flushDebouncedFilter("max_mileage")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") flushDebouncedFilter("max_mileage");
+                }}
               />
             </div>
 
@@ -978,8 +1029,12 @@ export const CatalogPage: React.FC = () => {
                 id="flt-prov"
                 className="vm-input"
                 placeholder="Ej. Madrid, Cáceres..."
-                value={province}
-                onChange={(e) => updateFilter("province", e.target.value)}
+                value={typedDrafts.province ?? province}
+                onChange={(e) => updateDebouncedFilter("province", e.target.value)}
+                onBlur={() => flushDebouncedFilter("province")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") flushDebouncedFilter("province");
+                }}
               />
             </div>
 
@@ -992,18 +1047,11 @@ export const CatalogPage: React.FC = () => {
                 list="vm-origin-cities-list"
                 className="vm-input"
                 placeholder="Ej. Cáceres, Madrid..."
-                value={originCity}
-                onChange={(e) => {
-                  const nextCity = e.target.value;
-                  const next = new URLSearchParams(searchParams);
-                  if (nextCity) {
-                    next.set("origin_city", nextCity);
-                  } else {
-                    next.delete("origin_city");
-                    next.delete("distance_km");
-                  }
-                  next.delete("page");
-                  setSearchParams(next, { replace: true });
+                value={typedDrafts.origin_city ?? originCity}
+                onChange={(e) => updateDebouncedFilter("origin_city", e.target.value)}
+                onBlur={() => flushDebouncedFilter("origin_city")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") flushDebouncedFilter("origin_city");
                 }}
               />
               <datalist id="vm-origin-cities-list">

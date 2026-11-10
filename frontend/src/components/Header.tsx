@@ -39,6 +39,10 @@ function prefetchRouteChunk(href: string): void {
     void import("../pages/AuthPage").catch(() => prefetchedRoutes.delete(path));
   } else if (path === "/ayuda") {
     void import("../pages/HelpManualPage").catch(() => prefetchedRoutes.delete(path));
+  } else if (path.startsWith("/p/") || path.startsWith("/pagina/")) {
+    void import("../pages/PublicContentPage").catch(() => prefetchedRoutes.delete(path));
+  } else if (path === "/comparar") {
+    void import("../pages/ComparePage").catch(() => prefetchedRoutes.delete(path));
   }
 }
 

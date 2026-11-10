@@ -444,10 +444,20 @@ class PublicListingDetailView(APIView):
             if cached_detail is not None:
                 return Response(cached_detail)
 
+        deferred_detail_fields = [
+            "owner__password",
+            "owner__mfa_secret",
+            "owner__phone",
+            "owner__custom_permissions",
+            "owner__sanction_reason",
+        ]
+        if not is_auth:
+            deferred_detail_fields.append("moderation_notes")
+
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
-                "images", "price_history"
-            ),
+            VehicleListing.objects.select_related("category", "brand", "owner")
+            .defer(*deferred_detail_fields)
+            .prefetch_related("images", "price_history"),
             slug=slug,
         )
         is_admin = bool(
@@ -464,9 +474,14 @@ class PublicListingDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        fav_ids = (
+            {listing.pk}
+            if is_auth and Favorite.objects.filter(user_id=request.user.id, listing_id=listing.pk).exists()
+            else set()
+        )
         ser = VehicleListingDetailSerializer(
             listing,
-            context={"request": request, "favorited_ids": _user_favorited_ids(request)},
+            context={"request": request, "favorited_ids": fav_ids},
         )
         payload = ser.data
         if detail_cache_key is not None and listing.status in visible_statuses:
@@ -3511,10 +3526,44 @@ class PublicListingSafeDossierView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import build_safe_purchase_dossier
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            down_payment_pct = int(data.get("down_payment_pct", 20))
+            months = int(data.get("months", 60))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": {"code": "invalid_dossier_params", "message": "Parámetros de simulación no válidos."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        explicit_region = str(data.get("region") or "").strip()[:64]
+        explicit_sale_mode = str(data.get("sale_mode") or "").strip()[:32]
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        cache_key = (
+            f"vertice:safe_dossier:v1:e{epoch}:c{cfg_ver}:{slug}:"
+            f"{explicit_region}:{explicit_sale_mode}:{down_payment_pct}:{months}"
+        )
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
-            VehicleListing.objects.select_related("owner", "category", "brand"),
+            VehicleListing.objects.select_related("owner", "category", "brand").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+                "owner__sanction_reason",
+            ),
             slug=slug,
         )
         is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
@@ -3525,18 +3574,9 @@ class PublicListingSafeDossierView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        data = request.data if isinstance(request.data, dict) else {}
         default_sale_mode = "professional" if listing.owner.seller_type == "professional" else "private"
-        region = str(data.get("region") or listing.province or "Madrid").strip()
-        sale_mode = str(data.get("sale_mode") or default_sale_mode).strip()
-        try:
-            down_payment_pct = int(data.get("down_payment_pct", 20))
-            months = int(data.get("months", 60))
-        except (TypeError, ValueError):
-            return Response(
-                {"error": {"code": "invalid_dossier_params", "message": "Parámetros de simulación no válidos."}},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        region = explicit_region or str(listing.province or "Madrid").strip()
+        sale_mode = explicit_sale_mode or default_sale_mode
 
         dossier = build_safe_purchase_dossier(
             listing=listing,
@@ -3545,6 +3585,8 @@ class PublicListingSafeDossierView(APIView):
             down_payment_pct=down_payment_pct,
             months=months,
         )
+        if listing.status == "published":
+            cache.set(cache_key, dossier, timeout=60)
         return Response(dossier, status=status.HTTP_200_OK)
 
 
@@ -3594,19 +3636,11 @@ class PublicListingOwnershipCostView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, slug: str):
-        from apps.catalog.calculators import calculate_annual_ownership_cost
+        from django.core.cache import cache
 
-        listing = get_object_or_404(
-            VehicleListing.objects.select_related("owner", "category", "brand"),
-            slug=slug,
-        )
-        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
-        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
-        if listing.status != "published" and not (is_owner or is_mod):
-            return Response(
-                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        from apps.catalog.calculators import calculate_annual_ownership_cost
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
 
         data = request.data if isinstance(request.data, dict) else {}
         try:
@@ -3617,7 +3651,36 @@ class PublicListingOwnershipCostView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        cache_key = f"vertice:ownership_cost:v1:e{epoch}:c{cfg_ver}:{slug}:{annual_km}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("owner", "category", "brand").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+                "owner__sanction_reason",
+            ),
+            slug=slug,
+        )
+        is_owner = request.user.is_authenticated and request.user.pk == listing.owner_id
+        is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+        if listing.status != "published" and not (is_owner or is_mod):
+            return Response(
+                {"error": {"code": "listing_unavailable", "message": "El vehículo no está disponible públicamente."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
         result = calculate_annual_ownership_cost(listing=listing, annual_km=annual_km)
+        if listing.status == "published":
+            cache.set(cache_key, result, timeout=60)
         return Response(result, status=status.HTTP_200_OK)
 
 
@@ -4276,14 +4339,27 @@ class PublicListingAvailableSlotsView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
+        from django.core.cache import cache
+        from django.utils import timezone
+
         from apps.catalog.calculators import compute_available_appointment_slots
+        from apps.catalog.models import get_catalog_cache_epoch
+
+        epoch = get_catalog_cache_epoch()
+        hour_bucket = timezone.localtime(timezone.now()).strftime("%Y%m%d%H")
+        cache_key = f"vertice:avail_slots:v1:e{epoch}:{hour_bucket}:{slug}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
             VehicleListing.objects.defer("description", "moderation_notes"),
             slug=slug,
             status="published",
         )
-        return Response({"slots": compute_available_appointment_slots(listing)}, status=status.HTTP_200_OK)
+        payload = {"slots": compute_available_appointment_slots(listing)}
+        cache.set(cache_key, payload, timeout=60)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class PublicListingFinancingScenariosView(APIView):
@@ -4417,7 +4493,29 @@ class PublicListingCashVsFinancingView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, slug: str):
+        from django.core.cache import cache
+
         from apps.catalog.calculators import compute_cash_vs_financing_comparison
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
+
+        body = request.data if isinstance(request.data, dict) else {}
+        explicit_region = str(body.get("region") or "")[:64]
+        try:
+            dp_pct = float(body.get("down_payment_pct", 20.0))
+        except (TypeError, ValueError):
+            dp_pct = 20.0
+        try:
+            months = int(body.get("months", 60))
+        except (TypeError, ValueError):
+            months = 60
+
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        cache_key = f"vertice:cash_vs_fin:v1:e{epoch}:c{cfg_ver}:{slug}:{explicit_region}:{dp_pct:.2f}:{months}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
 
         listing = get_object_or_404(
             VehicleListing.objects.select_related("category", "brand", "owner").defer(
@@ -4427,26 +4525,19 @@ class PublicListingCashVsFinancingView(APIView):
                 "owner__mfa_secret",
                 "owner__password",
                 "owner__custom_permissions",
+                "owner__sanction_reason",
             ),
             slug=slug,
             status="published",
         )
-        body = request.data if isinstance(request.data, dict) else {}
-        region = str(body.get("region") or listing.province or "Madrid")[:64]
-        try:
-            dp_pct = float(body.get("down_payment_pct", 20.0))
-        except (TypeError, ValueError):
-            dp_pct = 20.0
-        try:
-            months = int(body.get("months", 60))
-        except (TypeError, ValueError):
-            months = 60
+        region = explicit_region or str(listing.province or "Madrid")[:64]
         result = compute_cash_vs_financing_comparison(
             listing,
             region=region,
             down_payment_pct=dp_pct,
             months=months,
         )
+        cache.set(cache_key, result, timeout=60)
         return Response(result, status=status.HTTP_200_OK)
 
 
@@ -4561,20 +4652,11 @@ class PublicListingResidualValueView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, slug: str):
-        from apps.catalog.calculators import calculate_residual_value_projection
+        from django.core.cache import cache
 
-        listing = get_object_or_404(
-            VehicleListing.objects.select_related("category", "brand", "owner"),
-            slug=slug,
-        )
-        if listing.status != "published":
-            is_owner = request.user.is_authenticated and listing.owner_id == request.user.id
-            is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
-            if not (is_owner or is_mod):
-                return Response(
-                    {"error": {"code": "listing_unavailable", "message": "Vehículo no disponible."}},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+        from apps.catalog.calculators import calculate_residual_value_projection
+        from apps.catalog.models import get_catalog_cache_epoch
+        from apps.platform_config.services import get_published_bundle
 
         body = request.data if isinstance(request.data, dict) else {}
         try:
@@ -4591,11 +4673,41 @@ class PublicListingResidualValueView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        cache_key = f"vertice:residual_val:v1:e{epoch}:c{cfg_ver}:{slug}:{annual_km}:{horizon_years}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
+
+        listing = get_object_or_404(
+            VehicleListing.objects.select_related("category", "brand", "owner").defer(
+                "description",
+                "moderation_notes",
+                "owner__phone",
+                "owner__mfa_secret",
+                "owner__password",
+                "owner__custom_permissions",
+                "owner__sanction_reason",
+            ),
+            slug=slug,
+        )
+        if listing.status != "published":
+            is_owner = request.user.is_authenticated and listing.owner_id == request.user.id
+            is_mod = request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings")
+            if not (is_owner or is_mod):
+                return Response(
+                    {"error": {"code": "listing_unavailable", "message": "Vehículo no disponible."}},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
         payload = calculate_residual_value_projection(
             listing,
             annual_km=annual_km,
             horizon_years=horizon_years,
         )
+        if listing.status == "published":
+            cache.set(cache_key, payload, timeout=60)
         return Response(payload, status=status.HTTP_200_OK)
 
 
