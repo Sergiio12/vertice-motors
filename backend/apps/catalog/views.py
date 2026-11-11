@@ -496,8 +496,16 @@ class SellerListingListCreateView(APIView):
         from apps.catalog.serializers import build_bulk_seller_stats_cache
 
         is_admin = request.user.has_platform_perm("moderation.review_listings")
-        base_qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
-            "images", "price_history"
+        base_qs = (
+            VehicleListing.objects.select_related("category", "brand", "owner")
+            .defer(
+                "owner__password",
+                "owner__mfa_secret",
+                "owner__phone",
+                "owner__custom_permissions",
+                "owner__sanction_reason",
+            )
+            .prefetch_related("images", "price_history")
         )
         if is_admin and str(request.query_params.get("scope", "")).strip() == "all":
             qs = base_qs.order_by("-updated_at")[:150]
@@ -1243,8 +1251,16 @@ class AdminModerationQueueView(APIView):
         from apps.catalog.serializers import build_bulk_seller_stats_cache
 
         status_filter = str(request.query_params.get("status", "")).strip()
-        qs = VehicleListing.objects.select_related("category", "brand", "owner").prefetch_related(
-            "images", "price_history"
+        qs = (
+            VehicleListing.objects.select_related("category", "brand", "owner")
+            .defer(
+                "owner__password",
+                "owner__mfa_secret",
+                "owner__phone",
+                "owner__custom_permissions",
+                "owner__sanction_reason",
+            )
+            .prefetch_related("images", "price_history")
         )
         if status_filter:
             qs = qs.filter(status=status_filter)
@@ -3089,12 +3105,50 @@ class PublicVehicleCompareView(APIView):
 
         clean_ids = [str(i).strip() for i in (raw_public_ids or []) if str(i).strip()][:3]
         clean_slugs = [str(s).strip() for s in (raw_slugs or []) if str(s).strip()][:3]
+        clean_priority = (
+            priority_profile
+            if priority_profile in ("balanced", "economy", "performance", "urban_eco")
+            else "balanced"
+        )
+
+        is_auth = bool(request.user and request.user.is_authenticated)
+        compare_cache_key: str | None = None
+        if not is_auth and (clean_ids or clean_slugs):
+            import hashlib
+
+            from django.core.cache import cache
+
+            from apps.catalog.models import get_catalog_cache_epoch
+            from apps.platform_config.services import get_published_bundle
+
+            epoch = get_catalog_cache_epoch()
+            cfg_ver = get_published_bundle().get("version", 1)
+            raw_sig = (
+                f"ids={','.join(clean_ids)}|slugs={','.join(clean_slugs)}|"
+                f"r={clean_region}|km={annual_km}|y={horizon_years}|p={clean_priority}"
+            )
+            sig = hashlib.sha256(raw_sig.encode("utf-8")).hexdigest()[:24]
+            compare_cache_key = f"vertice:compare_matrix:anon:v1:e{epoch}:c{cfg_ver}:{sig}"
+            cached_compare = cache.get(compare_cache_key)
+            if cached_compare is not None:
+                return Response(cached_compare)
+
+        deferred_fields = [
+            "owner__password",
+            "owner__mfa_secret",
+            "owner__phone",
+            "owner__custom_permissions",
+            "owner__sanction_reason",
+        ]
+        if not is_auth:
+            deferred_fields.append("moderation_notes")
 
         if clean_ids:
             qs = (
                 VehicleListing.objects.filter(public_id__in=clean_ids, status="published")
                 .select_related("category", "brand", "owner")
-                .prefetch_related("images")
+                .defer(*deferred_fields)
+                .prefetch_related("images", "price_history")
             )
             by_pid = {str(v.public_id): v for v in qs}
             ordered = [by_pid[pid] for pid in clean_ids if pid in by_pid]
@@ -3102,7 +3156,8 @@ class PublicVehicleCompareView(APIView):
             qs = (
                 VehicleListing.objects.filter(slug__in=clean_slugs, status="published")
                 .select_related("category", "brand", "owner")
-                .prefetch_related("images")
+                .defer(*deferred_fields)
+                .prefetch_related("images", "price_history")
             )
             by_slug = {v.slug: v for v in qs}
             ordered = [by_slug[s] for s in clean_slugs if s in by_slug]
@@ -3130,11 +3185,6 @@ class PublicVehicleCompareView(APIView):
         from urllib.parse import urlencode
 
         published_slugs = ",".join(v.slug for v in ordered)
-        clean_priority = (
-            priority_profile
-            if priority_profile in ("balanced", "economy", "performance", "urban_eco")
-            else "balanced"
-        )
         if published_slugs:
             qs_str = urlencode(
                 {
@@ -3161,25 +3211,28 @@ class PublicVehicleCompareView(APIView):
                 "_seller_stats_cache": build_bulk_seller_stats_cache(ordered),
             },
         ).data
-        return Response(
-            {
-                "vehicles": serialized,
-                "remaining_slots": max(0, 3 - len(ordered)),
-                "share_relative_url": share_relative_url,
-                "profile": {
-                    "region": clean_region,
-                    "annual_km": annual_km,
-                    "horizon_years": horizon_years,
-                },
-                "highlights": compute_comparison_highlights(
-                    ordered,
-                    region=clean_region,
-                    annual_km=annual_km,
-                    horizon_years=horizon_years,
-                    priority_profile=priority_profile,
-                ),
-            }
-        )
+        payload = {
+            "vehicles": serialized,
+            "remaining_slots": max(0, 3 - len(ordered)),
+            "share_relative_url": share_relative_url,
+            "profile": {
+                "region": clean_region,
+                "annual_km": annual_km,
+                "horizon_years": horizon_years,
+            },
+            "highlights": compute_comparison_highlights(
+                ordered,
+                region=clean_region,
+                annual_km=annual_km,
+                horizon_years=horizon_years,
+                priority_profile=priority_profile,
+            ),
+        }
+        if compare_cache_key is not None:
+            from django.core.cache import cache
+
+            cache.set(compare_cache_key, payload, timeout=300)
+        return Response(payload)
 
 
 class PublicSellerNetProceedsView(APIView):
@@ -3500,6 +3553,113 @@ class AdminValuationReviewView(APIView):
             )
 
         resp = Response(_serialize_valuation_request(item))
+        resp["Cache-Control"] = "no-store, private"
+        return resp
+
+
+class AdminValuationBulkReviewView(APIView):
+    """Confirmación o archivo en lote (atómico y auditado) de solicitudes de revisión de tasación."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+
+    def post(self, request):
+        from apps.notifications.models import InAppNotification
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_ids = data.get("public_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_public_ids",
+                        "message": "Seleccione al menos una solicitud de tasación pendiente.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        clean_ids = [str(pid).strip() for pid in raw_ids if str(pid).strip()][:50]
+        decision = str(data.get("decision") or "review").strip()
+        if decision not in ("review", "archive"):
+            return Response(
+                {"error": {"code": "invalid_decision", "message": "La acción debe ser 'review' o 'archive'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        explicit_notes = str(data.get("admin_notes") or "").strip()[:1500]
+        default_note = (
+            "Confirmado en el punto óptimo estimado de mercado."
+            if decision == "review"
+            else ""
+        )
+        final_notes = explicit_notes or default_note
+        now = timezone.now()
+
+        with transaction.atomic():
+            items = list(
+                ValuationReviewRequest.objects.select_for_update().filter(
+                    public_id__in=clean_ids,
+                    status="pending",
+                )
+            )
+            notifications_to_create: list[InAppNotification] = []
+            for item in items:
+                item.status = "reviewed" if decision == "review" else "archived"
+                if decision == "review":
+                    item.admin_appraised_eur = item.estimated_ideal_eur
+                item.admin_notes = final_notes
+                item.reviewed_by = request.user
+                item.reviewed_at = now
+                item.save(
+                    update_fields=[
+                        "status",
+                        "admin_appraised_eur",
+                        "admin_notes",
+                        "reviewed_by",
+                        "reviewed_at",
+                    ]
+                )
+                if decision == "review" and item.requester_user_id:
+                    notifications_to_create.append(
+                        InAppNotification(
+                            recipient_id=item.requester_user_id,
+                            category="moderation",
+                            title=f"Tasación revisada: {item.brand_name} {item.model_name}",
+                            body=(
+                                f"Administración ha revisado tu solicitud ({item.reference_code}) con una valoración "
+                                f"orientativa de {item.admin_appraised_eur:,} €.".replace(",", ".")
+                            ),
+                            action_url="/mi-cuenta?tab=publish",
+                        )
+                    )
+
+            if notifications_to_create:
+                InAppNotification.objects.bulk_create(notifications_to_create)
+
+            record_audit_event(
+                domain="moderation",
+                action=f"valuation_bulk_{'reviewed' if decision == 'review' else 'archived'}",
+                summary=(
+                    f"Resolución en lote de {len(items)} solicitudes de tasación "
+                    f"({'confirmadas en punto óptimo' if decision == 'review' else 'archivadas'})."
+                ),
+                actor=request.user,
+                request=request,
+                target_type="ValuationReviewRequest",
+                target_id=",".join(str(i.public_id) for i in items)[:96],
+                metadata={
+                    "processed_count": len(items),
+                    "decision": decision,
+                },
+            )
+
+        resp = Response(
+            {
+                "processed_count": len(items),
+                "decision": decision,
+                "results": [_serialize_valuation_request(i) for i in items],
+            }
+        )
         resp["Cache-Control"] = "no-store, private"
         return resp
 

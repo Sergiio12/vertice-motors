@@ -98,6 +98,11 @@ urlpatterns = [
     path("admin/moderation/reports/", views.AdminAbuseReportQueueView.as_view(), name="admin-moderation-reports"),
     path("admin/moderation/reports/<uuid:public_id>/", views.AdminAbuseReportDetailView.as_view(), name="admin-moderation-report-detail"),
     path("admin/valuations/", views.AdminValuationQueueView.as_view(), name="admin-valuations-queue"),
+    path(
+        "admin/valuations/bulk-review/",
+        views.AdminValuationBulkReviewView.as_view(),
+        name="admin-valuations-bulk-review",
+    ),
     path("admin/valuations/<uuid:public_id>/review/", views.AdminValuationReviewView.as_view(), name="admin-valuation-review"),
     path("admin/catalog/categories/", views.AdminCategoryManageView.as_view(), name="admin-catalog-categories"),
     path("admin/catalog/categories/<int:pk>/", views.AdminCategoryDetailView.as_view(), name="admin-catalog-category-detail"),

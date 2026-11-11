@@ -15,8 +15,6 @@ import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
 import type {
   AdminModerationTriageSummary,
-  AdminReportsSummary,
-  AdminUsersGovernanceSummary,
   UserProfile,
   VehicleListing,
 } from "../../types/domain";
@@ -40,6 +38,12 @@ const AdminSchemaTab = React.lazy(() =>
 const AdminCmsTab = React.lazy(() =>
   import("./AdminCmsTab").then((m) => ({ default: m.AdminCmsTab }))
 );
+const AdminReportsTab = React.lazy(() =>
+  import("./AdminReportsTab").then((m) => ({ default: m.AdminReportsTab }))
+);
+const AdminUsersDirectoryTab = React.lazy(() =>
+  import("./AdminUsersDirectoryTab").then((m) => ({ default: m.AdminUsersDirectoryTab }))
+);
 const ReauthModal = React.lazy(() =>
   import("../../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
 );
@@ -62,40 +66,16 @@ const prefetchAdminSchemaChunk = () => {
 const prefetchAdminCmsChunk = () => {
   void import("./AdminCmsTab");
 };
+const prefetchAdminReportsChunk = () => {
+  void import("./AdminReportsTab");
+};
+const prefetchAdminUsersChunk = () => {
+  void import("./AdminUsersDirectoryTab");
+};
 
 const AdminSubtabFallback: React.FC = () => (
   <div className="vm-skeleton" role="status" aria-live="polite" style={{ height: "220px", borderRadius: "var(--vm-radius-md)" }} />
 );
-
-interface RoleItem {
-  slug: string;
-  name: string;
-  description: string;
-  hierarchy_level: number;
-  is_system: boolean;
-  requires_mfa: boolean;
-  permissions: string[];
-}
-
-interface AbuseReportItem {
-  public_id: string;
-  listing_title: string;
-  listing_slug: string;
-  listing_status: string;
-  listing_status_label?: string;
-  reporter_identifier: string;
-  reason: string;
-  reason_label?: string;
-  severity_tier?: "high" | "standard";
-  severity_label_es?: string;
-  open_reports_on_listing?: number;
-  details: string;
-  status: string;
-  status_label?: string;
-  resolution_notes: string;
-  resolved_at: string | null;
-  created_at: string;
-}
 
 interface ValuationQueueItem {
   public_id: string;
@@ -132,21 +112,6 @@ const LISTING_STATUS_ES: Record<string, string> = {
   sold: "Vendido",
   rejected: "Devuelto para corrección",
   withdrawn: "Retirado",
-};
-
-const REPORT_REASON_ES: Record<string, string> = {
-  precio_enganoso: "Precio o condiciones engañosas",
-  kilometraje_manipulado: "Inconsistencia de kilometraje o historial",
-  suplantacion: "Suplantación o fotografías ajenas",
-  datos_incorrectos: "Datos erróneos del vehículo",
-  fraud_suspected: "Sospecha de condiciones irregulares",
-  otro: "Otra incidencia comunicada",
-};
-
-const REPORT_STATUS_ES: Record<string, string> = {
-  open: "Pendiente de revisión",
-  upheld: "Confirmado y aplicado",
-  dismissed: "Desestimado",
 };
 
 const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw" | "draft", string> = {
@@ -276,14 +241,8 @@ export const AdminWorkspacePage: React.FC = () => {
   const [confirmModDeleteId, setConfirmModDeleteId] = useState<string | null>(null);
   const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
 
-  // Avisos de usuarios
-  const [abuseReports, setAbuseReports] = useState<AbuseReportItem[]>([]);
-  const [abuseReportsSummary, setAbuseReportsSummary] = useState<AdminReportsSummary | null>(null);
-  const [reportFilter, setReportFilter] = useState<string>(() =>
-    searchParams.get("tab") === "reports" ? searchParams.get("status") ?? "" : ""
-  );
-  const [reportSearch, setReportSearch] = useState<string>("");
-  const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
+  // Avisos de usuarios (contador sincronizado desde pestaña diferida)
+  const [openReportsCount, setOpenReportsCount] = useState<number>(0);
 
   // Tasaciones recibidas por revisar
   const [valuationsList, setValuationsList] = useState<ValuationQueueItem[]>([]);
@@ -299,6 +258,7 @@ export const AdminWorkspacePage: React.FC = () => {
   const [valSearch, setValSearch] = useState<string>("");
   const [valAmountDrafts, setValAmountDrafts] = useState<Record<string, string>>({});
   const [valNotesDrafts, setValNotesDrafts] = useState<Record<string, string>>({});
+  const [bulkValuationsSaving, setBulkValuationsSaving] = useState(false);
 
   const urlStatusParam = searchParams.get("status") ?? "";
   useEffect(() => {
@@ -307,20 +267,12 @@ export const AdminWorkspacePage: React.FC = () => {
       setModFilter(urlStatusParam);
     } else if (activeTab === "valuations" && (urlStatusParam === "pending" || urlStatusParam === "reviewed")) {
       setValFilterStatus(urlStatusParam);
-    } else if (activeTab === "reports") {
-      setReportFilter(urlStatusParam);
     }
   }, [activeTab, urlStatusParam]);
 
-  // Cuentas de usuarios y roles
+  // Cuentas de usuarios cargadas bajo demanda (alimenta paleta Ctrl+K)
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
-  const [usersGovernanceSummary, setUsersGovernanceSummary] =
-    useState<AdminUsersGovernanceSummary | null>(null);
   const [userSearch, setUserSearch] = useState<string>("");
-  const [userRoleFilter, setUserRoleFilter] = useState<string>("");
-  const [sanctionNotes, setSanctionNotes] = useState<Record<string, string>>({});
-  const [confirmUserDeleteId, setConfirmUserDeleteId] = useState<string | null>(null);
-  const [rolesList, setRolesList] = useState<RoleItem[]>([]);
 
   // Seguridad, paleta rápida y desbloqueo MFA en pantalla
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -358,28 +310,6 @@ export const AdminWorkspacePage: React.FC = () => {
     setSelectedListingIds([]);
   }, [canModerate, mfaLocked, modFilter]);
 
-  const loadAbuseReports = useCallback(async () => {
-    if (!canModerate || mfaLocked) return;
-    const res = await apiRequest<{ results: AbuseReportItem[]; summary?: AdminReportsSummary }>(
-      "/api/v1/admin/moderation/reports/"
-    );
-    setAbuseReports(res?.results ?? []);
-    setAbuseReportsSummary(res?.summary ?? null);
-  }, [canModerate, mfaLocked]);
-
-  const loadUsersAndRoles = useCallback(async () => {
-    if (!canUsers || mfaLocked) return;
-    const [uRes, rRes] = await Promise.all([
-      apiRequest<{ results: UserProfile[]; summary?: AdminUsersGovernanceSummary }>(
-        "/api/v1/admin/users/"
-      ),
-      apiRequest<{ roles: RoleItem[] }>("/api/v1/admin/roles/"),
-    ]);
-    setUsersList(uRes?.results ?? []);
-    setUsersGovernanceSummary(uRes?.summary ?? null);
-    setRolesList(rRes?.roles ?? []);
-  }, [canUsers, mfaLocked]);
-
   const loadValuations = useCallback(async () => {
     if (!canModerate || mfaLocked) return;
     const qs = valFilterStatus ? `?status=${encodeURIComponent(valFilterStatus)}` : "";
@@ -405,8 +335,6 @@ export const AdminWorkspacePage: React.FC = () => {
     if (!user || !anyAdminAccess || mfaLocked) return;
     if (activeTab === "moderation") void loadModeration().catch(handleSubtabLoadError);
     if (activeTab === "valuations") void loadValuations().catch(handleSubtabLoadError);
-    if (activeTab === "reports") void loadAbuseReports().catch(handleSubtabLoadError);
-    if (activeTab === "users") void loadUsersAndRoles().catch(handleSubtabLoadError);
   }, [
     user,
     anyAdminAccess,
@@ -414,8 +342,6 @@ export const AdminWorkspacePage: React.FC = () => {
     activeTab,
     loadModeration,
     loadValuations,
-    loadAbuseReports,
-    loadUsersAndRoles,
     handleSubtabLoadError,
   ]);
 
@@ -451,7 +377,7 @@ export const AdminWorkspacePage: React.FC = () => {
       await apiRequest("/api/v1/admin/security/lock-session/", { method: "POST", body: {} });
       setModListings([]);
       setUsersList([]);
-      setAbuseReports([]);
+      setOpenReportsCount(0);
       setInspectedListing(null);
       setPaletteOpen(false);
       await refreshSession();
@@ -486,40 +412,6 @@ export const AdminWorkspacePage: React.FC = () => {
       );
     });
   }, [modListings, modCategoryFilter, modReadinessFilter, modSearch]);
-
-  const filteredAbuseReports = useMemo(() => {
-    const q = reportSearch.trim().toLowerCase();
-    return abuseReports.filter((r) => {
-      if (reportFilter === "open" && r.status !== "open") return false;
-      if (reportFilter === "resolved" && r.status === "open") return false;
-      if (reportFilter === "high" && r.severity_tier !== "high") return false;
-      if (!q) return true;
-      const reasonText = (r.reason_label ?? REPORT_REASON_ES[r.reason] ?? r.reason).toLowerCase();
-      return (
-        r.listing_title.toLowerCase().includes(q) ||
-        r.details.toLowerCase().includes(q) ||
-        r.reporter_identifier.toLowerCase().includes(q) ||
-        reasonText.includes(q)
-      );
-    });
-  }, [abuseReports, reportFilter, reportSearch]);
-
-  const filteredUsers = useMemo(() => {
-    return usersList.filter((u) => {
-      if (userRoleFilter === "admin" && u.role_slug !== "admin") return false;
-      if (userRoleFilter === "user" && u.role_slug !== "user") return false;
-      if (userRoleFilter === "suspended" && u.account_status === "active") return false;
-      if (userRoleFilter === "no_mfa" && u.mfa_enabled) return false;
-      if (userRoleFilter === "active_sessions" && (u.active_sessions_count ?? 0) <= 0) return false;
-      const q = userSearch.trim().toLowerCase();
-      if (!q) return true;
-      return (
-        u.full_name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.role_name.toLowerCase().includes(q)
-      );
-    });
-  }, [usersList, userRoleFilter, userSearch]);
 
   const filteredValuations = useMemo(() => {
     const q = valSearch.trim().toLowerCase();
@@ -825,7 +717,6 @@ export const AdminWorkspacePage: React.FC = () => {
     );
   }
 
-  const openReportsCount = abuseReports.filter((r) => r.status === "open").length;
   const pendingModCount = modCounts.pending_moderation ?? 0;
 
   const handleModAction = async (
@@ -897,71 +788,6 @@ export const AdminWorkspacePage: React.FC = () => {
       prev && prev.public_id === publicId ? { ...prev, is_featured: nextFeatured } : prev
     );
     await loadModeration();
-  };
-
-  const handleUpdateUserAccount = async (targetId: string, body: Record<string, unknown>) => {
-    setFeedback(null);
-    try {
-      await apiRequest(`/api/v1/admin/users/${targetId}/`, {
-        method: "PATCH",
-        body,
-      });
-      await loadUsersAndRoles();
-      setFeedback({ ok: true, text: "Cuenta actualizada correctamente." });
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingOp(() => () => handleUpdateUserAccount(targetId, body));
-        setReauthOpen(true);
-        return;
-      }
-      setFeedback({ ok: false, text: err instanceof ApiRequestError ? err.message : "Operación denegada." });
-    }
-  };
-
-  const handleRevokeUserSessions = async (targetUser: UserProfile) => {
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ revoked_count: number }>(
-        `/api/v1/admin/users/${targetUser.public_id}/revoke-sessions/`,
-        { method: "POST", body: {} }
-      );
-      setFeedback({
-        ok: true,
-        text: `Sesiones cerradas remotamente para ${targetUser.full_name} (${res.revoked_count ?? 0} dispositivos).`,
-      });
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingOp(() => () => handleRevokeUserSessions(targetUser));
-        setReauthOpen(true);
-        return;
-      }
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No fue posible cerrar las sesiones de la cuenta.",
-      });
-    }
-  };
-
-  const handleDeleteUserAccount = async (targetId: string) => {
-    setFeedback(null);
-    try {
-      await apiRequest(`/api/v1/admin/users/${targetId}/`, {
-        method: "DELETE",
-      });
-      setConfirmUserDeleteId(null);
-      await loadUsersAndRoles();
-      setFeedback({ ok: true, text: "Cuenta de usuario eliminada." });
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "reauth_required") {
-        setPendingOp(() => () => handleDeleteUserAccount(targetId));
-        setReauthOpen(true);
-        return;
-      }
-      setFeedback({
-        ok: false,
-        text: err instanceof ApiRequestError ? err.message : "No se pudo dar de baja la cuenta.",
-      });
-    }
   };
 
   const toggleSelectListing = (publicId: string) => {
@@ -1397,6 +1223,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "reports" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminReportsChunk}
+                  onFocus={prefetchAdminReportsChunk}
                   onClick={() => setTab("reports")}
                 >
                   <span>Avisos de usuarios</span>
@@ -1452,6 +1280,8 @@ export const AdminWorkspacePage: React.FC = () => {
                 <button
                   type="button"
                   className={`vm-admin-nav-btn ${activeTab === "users" ? "vm-admin-nav-btn--active" : ""}`}
+                  onPointerEnter={prefetchAdminUsersChunk}
+                  onFocus={prefetchAdminUsersChunk}
                   onClick={() => setTab("users")}
                 >
                   <span>Cuentas de usuarios</span>
@@ -1603,43 +1433,100 @@ export const AdminWorkspacePage: React.FC = () => {
                   onChange={(e) => setValSearch(e.target.value)}
                   style={{ flex: "1 1 260px", maxWidth: "460px" }}
                 />
-                {filteredValuations.length > 0 && (
-                  <button
-                    type="button"
-                    className="vm-btn vm-btn-ghost vm-btn-sm"
-                    onClick={() =>
-                      downloadCsvFile(
-                        "tasaciones-vertice-motors.csv",
-                        [
-                          "Referencia",
-                          "Estado",
-                          "Marca",
-                          "Modelo",
-                          "Año",
-                          "Kilometraje",
-                          "Solicitante",
-                          "Correo",
-                          "Óptimo estimado EUR",
-                          "Tasado admin EUR",
-                        ],
-                        filteredValuations.map((v) => [
-                          v.reference_code,
-                          v.status_label_es,
-                          v.brand_name,
-                          v.model_name,
-                          String(v.year),
-                          String(v.mileage_km),
-                          v.requester_name,
-                          v.requester_email,
-                          String(v.estimated_ideal_eur),
-                          String(v.admin_appraised_eur ?? ""),
-                        ])
-                      )
-                    }
-                  >
-                    Exportar CSV
-                  </button>
-                )}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  {(() => {
+                    const pendingVisibleIds = filteredValuations
+                      .filter((v) => v.status === "pending")
+                      .map((v) => v.public_id);
+                    if (pendingVisibleIds.length < 2) return null;
+                    return (
+                      <button
+                        type="button"
+                        data-testid="btn-bulk-confirm-optimal-valuations"
+                        className="vm-btn vm-btn-primary vm-btn-sm"
+                        disabled={bulkValuationsSaving}
+                        onClick={async () => {
+                          setFeedback(null);
+                          setBulkValuationsSaving(true);
+                          try {
+                            const res = await apiRequest<{ processed_count: number }>(
+                              "/api/v1/admin/valuations/bulk-review/",
+                              {
+                                method: "POST",
+                                body: {
+                                  public_ids: pendingVisibleIds,
+                                  decision: "review",
+                                },
+                              }
+                            );
+                            await loadValuations();
+                            if (typeof window !== "undefined") {
+                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                            }
+                            setFeedback({
+                              ok: true,
+                              text: `Se han confirmado ${res?.processed_count ?? pendingVisibleIds.length} tasaciones pendientes en su punto óptimo de mercado.`,
+                            });
+                          } catch (err) {
+                            setFeedback({
+                              ok: false,
+                              text:
+                                err instanceof ApiRequestError
+                                  ? err.message
+                                  : "No se pudo completar la confirmación en lote de tasaciones.",
+                            });
+                          } finally {
+                            setBulkValuationsSaving(false);
+                          }
+                        }}
+                      >
+                        <CheckSquare size={14} aria-hidden="true" />
+                        <span>
+                          {bulkValuationsSaving
+                            ? "Confirmando..."
+                            : `Confirmar pendientes en punto óptimo (${pendingVisibleIds.length})`}
+                        </span>
+                      </button>
+                    );
+                  })()}
+                  {filteredValuations.length > 0 && (
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      onClick={() =>
+                        downloadCsvFile(
+                          "tasaciones-vertice-motors.csv",
+                          [
+                            "Referencia",
+                            "Estado",
+                            "Marca",
+                            "Modelo",
+                            "Año",
+                            "Kilometraje",
+                            "Solicitante",
+                            "Correo",
+                            "Óptimo estimado EUR",
+                            "Tasado admin EUR",
+                          ],
+                          filteredValuations.map((v) => [
+                            v.reference_code,
+                            v.status_label_es,
+                            v.brand_name,
+                            v.model_name,
+                            String(v.year),
+                            String(v.mileage_km),
+                            v.requester_name,
+                            v.requester_email,
+                            String(v.estimated_ideal_eur),
+                            String(v.admin_appraised_eur ?? ""),
+                          ])
+                        )
+                      }
+                    >
+                      Exportar CSV
+                    </button>
+                  )}
+                </div>
               </div>
 
               {filteredValuations.length === 0 ? (
@@ -1942,310 +1829,14 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "reports" && canModerate && (
-            <section style={{ display: "grid", gap: "var(--vm-space-4)", minWidth: 0, maxWidth: "100%" }}>
-              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px", minWidth: 0 }}>
-                <h2 style={{ margin: 0, minWidth: 0 }}>
-                  Avisos e incidencias comunicados por usuarios ({filteredAbuseReports.length})
-                </h2>
-                <div
-                  className="vm-pill-rail"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Filtros de avisos e incidencias"
-                  style={{ minWidth: 0, maxWidth: "100%" }}
-                >
-                  {[
-                    ["", "Todos"],
-                    ["open", "Pendientes"],
-                    ["high", "Prioridad alta"],
-                    ["resolved", "Resueltos"],
-                  ].map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      style={{ flexShrink: 0, whiteSpace: "nowrap" }}
-                      className={`vm-btn vm-btn-sm ${reportFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
-                      onClick={() => setReportFilter(val)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  {filteredAbuseReports.length > 0 && (
-                    <button
-                      type="button"
-                      style={{ flexShrink: 0, whiteSpace: "nowrap" }}
-                      className="vm-btn vm-btn-secondary vm-btn-sm"
-                      onClick={() =>
-                        downloadCsvFile(
-                          "avisos-incidencias.csv",
-                          ["Anuncio", "Motivo", "Estado", "Comunicado por", "Detalle", "Resolución"],
-                          filteredAbuseReports.map((r) => [
-                            r.listing_title,
-                            r.reason_label ?? REPORT_REASON_ES[r.reason] ?? r.reason,
-                            r.status_label ?? REPORT_STATUS_ES[r.status] ?? r.status,
-                            r.reporter_identifier,
-                            r.details,
-                            r.resolution_notes ?? "",
-                          ])
-                        )
-                      }
-                    >
-                      <Download size={14} aria-hidden="true" /> Exportar avisos CSV
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {abuseReportsSummary && (
-                <div
-                  data-testid="vm-admin-reports-triage-strip"
-                  className="vm-panel"
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                    gap: "12px",
-                    padding: "14px 16px",
-                    borderColor: "var(--vm-border-emerald)",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                      Avisos abiertos
-                    </div>
-                    <strong className="vm-mono" style={{ fontSize: "1.2rem" }}>
-                      {abuseReportsSummary.open_count}
-                    </strong>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                      Prioridad alta
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
-                      <strong
-                        className="vm-mono"
-                        style={{
-                          fontSize: "1.2rem",
-                          color:
-                            abuseReportsSummary.high_priority_open_count > 0
-                              ? "var(--vm-status-danger)"
-                              : "var(--vm-text-primary)",
-                        }}
-                      >
-                        {abuseReportsSummary.high_priority_open_count}
-                      </strong>
-                      {abuseReportsSummary.high_priority_open_count > 0 && reportFilter !== "high" && (
-                        <button
-                          type="button"
-                          data-testid="btn-filter-high-priority-reports"
-                          className="vm-btn vm-btn-secondary vm-btn-sm"
-                          style={{ minHeight: "28px", padding: "3px 10px", fontSize: "0.75rem" }}
-                          onClick={() => setReportFilter("high")}
-                        >
-                          Ver urgentes
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                      Anuncios en cuarentena
-                    </div>
-                    <strong className="vm-mono" style={{ fontSize: "1.2rem", color: "var(--vm-brand-accent)" }}>
-                      {abuseReportsSummary.quarantined_listings_count}
-                    </strong>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                      Umbral auto-cuarentena
-                    </div>
-                    <strong className="vm-mono" style={{ fontSize: "1.2rem" }}>
-                      {abuseReportsSummary.auto_quarantine_threshold} avisos
-                    </strong>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
-                <div style={{ position: "relative", flex: "1 1 260px", minWidth: 0 }}>
-                  <Search
-                    size={15}
-                    aria-hidden="true"
-                    style={{
-                      position: "absolute",
-                      left: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      color: "var(--vm-text-secondary)",
-                    }}
-                  />
-                  <input
-                    type="search"
-                    aria-label="Filtrar avisos e incidencias"
-                    className="vm-input"
-                    style={{ paddingLeft: "36px" }}
-                    placeholder="Buscar por título del vehículo, motivo, detalle o correo..."
-                    value={reportSearch}
-                    onChange={(e) => setReportSearch(e.target.value)}
-                  />
-                </div>
-                {reportSearch && (
-                  <button
-                    type="button"
-                    className="vm-btn vm-btn-ghost vm-btn-sm"
-                    onClick={() => setReportSearch("")}
-                  >
-                    Limpiar búsqueda
-                  </button>
-                )}
-              </div>
-
-              {filteredAbuseReports.length === 0 ? (
-                <div className="vm-panel">No existen avisos ni incidencias en esta vista.</div>
-              ) : (
-                filteredAbuseReports.map((rep) => (
-                  <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px", minWidth: 0 }}>
-                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
-                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                        <strong>{rep.listing_title}</strong> ·{" "}
-                        <span>{rep.reason_label ?? REPORT_REASON_ES[rep.reason] ?? "Incidencia reportada"}</span>
-                        {rep.listing_slug && (
-                          <Link
-                            to={`/vehiculo/${rep.listing_slug}`}
-                            className="vm-btn vm-btn-ghost vm-btn-sm"
-                            style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.78rem" }}
-                          >
-                            Ver anuncio afectado
-                          </Link>
-                        )}
-                      </div>
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        {rep.severity_label_es && (
-                          <span
-                            className={`vm-badge ${
-                              rep.severity_tier === "high" ? "vm-badge-sold" : ""
-                            }`}
-                          >
-                            {rep.severity_label_es}
-                          </span>
-                        )}
-                        {typeof rep.open_reports_on_listing === "number" && rep.open_reports_on_listing > 1 && (
-                          <span className="vm-badge vm-mono">
-                            {rep.open_reports_on_listing} avisos abiertos
-                          </span>
-                        )}
-                        <span className="vm-badge">
-                          {rep.listing_status_label ?? LISTING_STATUS_ES[rep.listing_status] ?? "En revisión"}
-                        </span>
-                        <span className="vm-badge vm-badge-accent">
-                          {rep.status_label ?? REPORT_STATUS_ES[rep.status] ?? "Pendiente"}
-                        </span>
-                      </div>
-                    </div>
-                    <p style={{ margin: 0 }}>{rep.details}</p>
-                    <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      Comunicado por: <strong>{rep.reporter_identifier}</strong>
-                      {rep.status !== "open" && rep.resolution_notes
-                        ? ` · Resolución: ${rep.resolution_notes}`
-                        : ""}
-                    </div>
-
-                    {rep.status === "open" && (
-                      <div style={{ display: "grid", gap: "8px", marginTop: "4px" }}>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-                          <span style={{ fontSize: "0.78rem", color: "var(--vm-text-secondary)" }}>
-                            Notas rápidas:
-                          </span>
-                          {[
-                            "Incidencia verificada y corregida",
-                            "Anuncio retirado cautelarmente por incumplimiento",
-                            "Comprobado sin anomalías aparentes",
-                          ].map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              className="vm-btn vm-btn-ghost vm-btn-sm"
-                              style={{ minHeight: "28px", padding: "2px 8px", fontSize: "0.76rem" }}
-                              onClick={() => setReportNotes({ ...reportNotes, [rep.public_id]: preset })}
-                            >
-                              + {preset}
-                            </button>
-                          ))}
-                        </div>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                        <input
-                          type="text"
-                          aria-label={`Nota de resolución para aviso ${rep.public_id}`}
-                          placeholder="Explicación de la decisión adoptada..."
-                          className="vm-input"
-                          style={{ flex: 1, minWidth: "220px" }}
-                          value={reportNotes[rep.public_id] ?? ""}
-                          onChange={(e) => setReportNotes({ ...reportNotes, [rep.public_id]: e.target.value })}
-                        />
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-primary vm-btn-sm"
-                          onClick={async () => {
-                            await apiRequest(`/api/v1/admin/moderation/reports/${rep.public_id}/`, {
-                              method: "PATCH",
-                              body: { status: "upheld", resolution_notes: reportNotes[rep.public_id] ?? "" },
-                            });
-                            await loadAbuseReports();
-                            if (typeof window !== "undefined") {
-                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
-                            }
-                            setFeedback({ ok: true, text: "Incidencia confirmada y gestionada." });
-                          }}
-                        >
-                          Confirmar incidencia
-                        </button>
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-secondary vm-btn-sm"
-                          onClick={async () => {
-                            await apiRequest(`/api/v1/admin/moderation/reports/${rep.public_id}/`, {
-                              method: "PATCH",
-                              body: {
-                                status: "upheld",
-                                listing_action: "withdraw",
-                                resolution_notes: reportNotes[rep.public_id] ?? "",
-                              },
-                            });
-                            await loadAbuseReports();
-                            if (typeof window !== "undefined") {
-                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
-                            }
-                            setFeedback({
-                              ok: true,
-                              text: "Incidencia confirmada y anuncio retirado cautelarmente del escaparate.",
-                            });
-                          }}
-                        >
-                          Confirmar y retirar anuncio
-                        </button>
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-ghost vm-btn-sm"
-                          onClick={async () => {
-                            await apiRequest(`/api/v1/admin/moderation/reports/${rep.public_id}/`, {
-                              method: "PATCH",
-                              body: { status: "dismissed", resolution_notes: reportNotes[rep.public_id] ?? "" },
-                            });
-                            await loadAbuseReports();
-                            if (typeof window !== "undefined") {
-                              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
-                            }
-                            setFeedback({ ok: true, text: "Aviso desestimado tras comprobación." });
-                          }}
-                        >
-                          Desestimar
-                        </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
-            </section>
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminReportsTab
+                initialStatusFilter={searchParams.get("tab") === "reports" ? searchParams.get("status") ?? "" : ""}
+                onOpenCountChange={setOpenReportsCount}
+                onFeedback={setFeedback}
+                onDownloadCsv={downloadCsvFile}
+              />
+            </Suspense>
           )}
 
           {activeTab === "moderation" && canModerate && (
@@ -2766,312 +2357,22 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "users" && canUsers && (
-            <div style={{ display: "grid", gap: "var(--vm-space-6)", minWidth: 0, maxWidth: "100%" }}>
-              <section className="vm-panel" style={{ display: "grid", gap: "16px", minWidth: 0, maxWidth: "100%" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    minWidth: 0,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <h2 style={{ margin: 0 }}>Directorio de cuentas de usuarios ({filteredUsers.length})</h2>
-                    <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                      Gestione permisos, estado operativo y sesiones conectadas en tiempo real.
-                    </p>
-                  </div>
-
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
-                    <input
-                      type="search"
-                      aria-label="Buscar cuenta de usuario"
-                      className="vm-input"
-                      placeholder="Filtrar por nombre o correo..."
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      style={{ minWidth: "min(100%, 230px)", minHeight: "38px" }}
-                    />
-                    {filteredUsers.length > 0 && (
-                      <button
-                        type="button"
-                        className="vm-btn vm-btn-secondary vm-btn-sm"
-                        onClick={() =>
-                          downloadCsvFile(
-                            "directorio-cuentas.csv",
-                            ["Nombre", "Correo", "Rol", "Estado", "Doble verificación"],
-                            filteredUsers.map((u) => [
-                              u.full_name,
-                              u.email,
-                              u.role_slug === "admin" ? "Administrador" : "Usuario",
-                              u.account_status === "active" ? "Activa" : "Suspendida",
-                              u.mfa_enabled ? "Activa" : "No configurada",
-                            ])
-                          )
-                        }
-                      >
-                        <Download size={15} aria-hidden="true" /> Exportar CSV
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {usersGovernanceSummary && (
-                  <div
-                    data-testid="vm-admin-users-governance-strip"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
-                      gap: "12px",
-                      padding: "12px 14px",
-                      borderRadius: "var(--vm-radius-md)",
-                      backgroundColor: "var(--vm-bg-elevated)",
-                      border: "1px solid var(--vm-border-emerald)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                        Cuentas registradas
-                      </div>
-                      <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
-                        {usersGovernanceSummary.total_accounts}
-                      </strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                        Adopción MFA
-                      </div>
-                      <strong className="vm-mono" style={{ fontSize: "1.15rem", color: "var(--vm-brand-accent)" }}>
-                        {usersGovernanceSummary.mfa_adoption_pct} %
-                      </strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                        Sesiones activas
-                      </div>
-                      <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
-                        {usersGovernanceSummary.active_sessions_count}
-                      </strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--vm-text-primary)", fontWeight: 600 }}>
-                        Suspendidas
-                      </div>
-                      <strong className="vm-mono" style={{ fontSize: "1.15rem" }}>
-                        {usersGovernanceSummary.suspended_count}
-                      </strong>
-                    </div>
-                  </div>
-                )}
-
-                <div
-                  className="vm-pill-rail"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Filtros del directorio de cuentas"
-                  style={{ minWidth: 0, maxWidth: "100%" }}
-                >
-                  {(
-                    [
-                      ["", "Todas las cuentas", undefined],
-                      ["admin", "Administradores", undefined],
-                      ["user", "Usuarios", undefined],
-                      ["no_mfa", "Sin MFA", "btn-users-filter-no-mfa"],
-                      ["active_sessions", "Con sesión activa", "btn-users-filter-active-sessions"],
-                      ["suspended", "Cuentas suspendidas", undefined],
-                    ] as const
-                  ).map(([val, label, testId]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      data-testid={testId}
-                      style={{ flexShrink: 0, whiteSpace: "nowrap" }}
-                      className={`vm-btn vm-btn-sm ${userRoleFilter === val ? "vm-btn-primary" : "vm-btn-ghost"}`}
-                      onClick={() => setUserRoleFilter(val)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: "grid", gap: "12px" }}>
-                  {filteredUsers.map((u) => {
-                    const cleanName = u.full_name.replace(/\s*\([^)]*\)\s*$/, "");
-                    return (
-                      <div
-                        key={u.public_id}
-                        style={{
-                          display: "grid",
-                          gap: "10px",
-                          paddingBottom: "14px",
-                          borderBottom: "1px solid var(--vm-border-subtle)",
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: "12px",
-                          }}
-                        >
-                          <div>
-                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                              <strong>{cleanName}</strong>
-                              <span style={{ fontSize: "0.875rem", color: "var(--vm-text-secondary)" }}>
-                                {u.email}
-                              </span>
-                              <span
-                                className={`vm-badge ${
-                                  u.account_status === "active" ? "vm-badge-accent" : "vm-badge-sold"
-                                }`}
-                              >
-                                {u.account_status === "active" ? "Cuenta activa" : "Suspendida"}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)", marginTop: "4px" }}>
-                              Rol: <strong>{u.role_slug === "admin" ? "Administrador" : "Usuario"}</strong> · Doble
-                              verificación: <strong>{u.mfa_enabled ? "Activa" : "No configurada"}</strong>
-                              {typeof u.published_listings_count === "number"
-                                ? ` · ${u.published_listings_count} publicados`
-                                : ""}
-                              {typeof u.active_sessions_count === "number"
-                                ? ` · ${u.active_sessions_count} sesiones activas`
-                                : ""}
-                              {u.sanction_reason ? ` · Motivo sanción: ${u.sanction_reason}` : ""}
-                            </div>
-                          </div>
-
-                          {u.public_id !== user.public_id && hasPerm("users.manage_accounts") && (
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                              {hasPerm("users.manage_roles") && (
-                                <select
-                                  aria-label={`Cambiar rol de ${u.email}`}
-                                  className="vm-select"
-                                  style={{ minHeight: "38px", width: "auto", minWidth: "155px" }}
-                                  value={u.role_slug}
-                                  onChange={(e) =>
-                                    void handleUpdateUserAccount(u.public_id, { role_slug: e.target.value })
-                                  }
-                                >
-                                  <option value="user">Usuario</option>
-                                  <option value="admin">Administrador</option>
-                                </select>
-                              )}
-
-                              <button
-                                type="button"
-                                aria-label={`Cerrar sesiones de ${cleanName}`}
-                                className="vm-btn vm-btn-ghost vm-btn-sm"
-                                onClick={() => void handleRevokeUserSessions(u)}
-                              >
-                                Cerrar sesiones
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleUpdateUserAccount(u.public_id, {
-                                    account_status: u.account_status === "active" ? "suspended" : "active",
-                                    sanction_reason:
-                                      u.account_status === "active"
-                                        ? sanctionNotes[u.public_id]?.trim() ||
-                                          "Cuenta sancionada por administración"
-                                        : "",
-                                  })
-                                }
-                                className="vm-btn vm-btn-secondary vm-btn-sm"
-                              >
-                                {u.account_status === "active" ? "Sancionar / Suspender" : "Reactivar cuenta"}
-                              </button>
-
-                              {confirmUserDeleteId !== u.public_id ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmUserDeleteId(u.public_id)}
-                                  className="vm-btn vm-btn-ghost vm-btn-sm"
-                                  style={{ color: "var(--vm-status-danger)" }}
-                                >
-                                  Eliminar cuenta
-                                </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteUserAccount(u.public_id)}
-                                    className="vm-btn vm-btn-secondary vm-btn-sm"
-                                    style={{ borderColor: "var(--vm-status-danger)", color: "var(--vm-status-danger)" }}
-                                  >
-                                    Confirmar baja
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmUserDeleteId(null)}
-                                    className="vm-btn vm-btn-ghost vm-btn-sm"
-                                  >
-                                    Cancelar
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {u.public_id !== user.public_id &&
-                          hasPerm("users.manage_accounts") &&
-                          u.account_status === "active" && (
-                            <input
-                              type="text"
-                              aria-label={`Motivo de sanción opcional para ${cleanName}`}
-                              placeholder="Motivo de suspensión opcional (visible para el titular si se suspende)..."
-                              className="vm-input"
-                              style={{ minHeight: "34px", fontSize: "0.84rem" }}
-                              value={sanctionNotes[u.public_id] ?? ""}
-                              onChange={(e) =>
-                                setSanctionNotes({ ...sanctionNotes, [u.public_id]: e.target.value })
-                              }
-                            />
-                          )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="vm-panel">
-                <h3 style={{ marginTop: 0 }}>Perfiles de usuario disponibles</h3>
-                <div style={{ display: "grid", gap: "10px" }}>
-                  {rolesList.map((r) => (
-                    <div
-                      key={r.slug}
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "8px",
-                        paddingBottom: "10px",
-                        borderBottom: "1px solid var(--vm-border-subtle)",
-                      }}
-                    >
-                      <div>
-                        <strong>{r.name}</strong>
-                        <div style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                          {r.description}
-                        </div>
-                      </div>
-                      <span className="vm-badge">
-                        {r.requires_mfa ? "Doble verificación obligatoria" : "Acceso con contraseña"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminUsersDirectoryTab
+                currentUserPublicId={user.public_id}
+                canManageAccounts={hasPerm("users.manage_accounts")}
+                canManageRoles={hasPerm("users.manage_roles")}
+                userSearch={userSearch}
+                setUserSearch={setUserSearch}
+                onUsersLoaded={setUsersList}
+                onFeedback={setFeedback}
+                onRequestReauth={(afterVerified) => {
+                  setPendingOp(() => afterVerified);
+                  setReauthOpen(true);
+                }}
+                onDownloadCsv={downloadCsvFile}
+              />
+            </Suspense>
           )}
 
           {activeTab === "internal_notice" && canInternalNotice && (

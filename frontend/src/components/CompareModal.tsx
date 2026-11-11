@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Check, Copy, Download, Link2, Plus, Search, Trash2, X } from "lucide-react";
+import { Calendar, Check, Copy, Download, Link2, Plus, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useCompare } from "../context/CompareContext";
 import { usePlatform } from "../context/PlatformContext";
@@ -65,7 +65,7 @@ export const CompareComparisonSurface: React.FC<{
   onCloseModal?: () => void;
 }> = ({ embeddedInPage = false, onCloseModal }) => {
   const { compared, addToCompare, removeFromCompare, clearCompare } = useCompare();
-  const { config, formatPrice, formatMileage, uiLabel } = usePlatform();
+  const { config, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const [searchParams] = useSearchParams();
 
   const regions = Object.keys(config.sections.regional.transfer_tax_rates_by_region ?? { Madrid: 4.0 });
@@ -819,46 +819,66 @@ export const CompareComparisonSurface: React.FC<{
             )}
           </div>
 
-          {hl.plain_text_comparison_es && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              <button
-                type="button"
-                className="vm-btn vm-btn-secondary vm-btn-sm"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard?.writeText(hl.plain_text_comparison_es ?? "");
-                  } catch {
-                    // silencioso en entornos sin portapapeles
-                  }
-                  setCompareCopied(true);
-                }}
-              >
-                <Copy size={14} aria-hidden="true" />
-                <span>{compareCopied ? "Comparativa copiada" : "Copiar comparativa"}</span>
-              </button>
-              <button
-                type="button"
-                className="vm-btn vm-btn-ghost vm-btn-sm"
-                onClick={() => {
-                  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
-                  const blob = new Blob([hl.plain_text_comparison_es ?? ""], {
-                    type: "text/plain;charset=utf-8",
-                  });
-                  const href = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = href;
-                  a.download = hl.comparison_filename || "comparativa-vertice-motors.txt";
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  URL.revokeObjectURL(href);
-                }}
-              >
-                <Download size={14} aria-hidden="true" />
-                <span>Descargar (.txt)</span>
-              </button>
-            </div>
-          )}
+          {(() => {
+            const winnerItem = items.find((v) => v.public_id === hl.recommended_winner_public_id);
+            const canBookWinner = Boolean(winnerItem && isFeatureEnabled("appointment_booking"));
+            if (!canBookWinner && !hl.plain_text_comparison_es) return null;
+            return (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {canBookWinner && winnerItem && (
+                  <Link
+                    to={`/vehiculo/${encodeURIComponent(winnerItem.slug)}?calc=appointment`}
+                    data-testid="btn-book-compare-winner"
+                    className="vm-btn vm-btn-primary vm-btn-sm"
+                    onClick={() => onCloseModal?.()}
+                  >
+                    <Calendar size={14} aria-hidden="true" />
+                    <span>Solicitar cita en recomendada</span>
+                  </Link>
+                )}
+                {hl.plain_text_comparison_es && (
+                  <>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-secondary vm-btn-sm"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard?.writeText(hl.plain_text_comparison_es ?? "");
+                        } catch {
+                          // silencioso en entornos sin portapapeles
+                        }
+                        setCompareCopied(true);
+                      }}
+                    >
+                      <Copy size={14} aria-hidden="true" />
+                      <span>{compareCopied ? "Comparativa copiada" : "Copiar comparativa"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="vm-btn vm-btn-ghost vm-btn-sm"
+                      onClick={() => {
+                        if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+                        const blob = new Blob([hl.plain_text_comparison_es ?? ""], {
+                          type: "text/plain;charset=utf-8",
+                        });
+                        const href = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = href;
+                        a.download = hl.comparison_filename || "comparativa-vertice-motors.txt";
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(href);
+                      }}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>Descargar (.txt)</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

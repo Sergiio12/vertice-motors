@@ -166,11 +166,122 @@ def record_audit_event(
     raise RuntimeError("No se pudo registrar el evento de auditoría.")
 
 
-def verify_audit_chain_integrity() -> dict[str, Any]:
-    """Verifica matemáticamente toda la cadena criptográfica de registros de auditoría."""
+AUDIT_CHAIN_CHECKPOINT_KEY = "vertice:audit_chain_checkpoint:v1"
+
+
+def get_audit_chain_checkpoint() -> dict[str, Any] | None:
+    from django.core.cache import cache
+
+    cp = cache.get(AUDIT_CHAIN_CHECKPOINT_KEY)
+    return cp if isinstance(cp, dict) else None
+
+
+def verify_audit_chain_integrity(
+    *,
+    incremental: bool = False,
+    preloaded_stats: tuple[int, int | None, str | None] | None = None,
+) -> dict[str, Any]:
+    """Verifica matemáticamente la cadena criptográfica SHA-256 de auditoría (completa o incremental O(Δ))."""
+    from django.core.cache import cache
+    from django.db import connection
+
+    if incremental:
+        cp = get_audit_chain_checkpoint()
+        if cp is not None and isinstance(cp.get("last_id"), int) and isinstance(cp.get("checked_count"), int):
+            cp_last_id: int = cp["last_id"]
+            cp_checked: int = cp["checked_count"]
+            cp_head: str = str(cp.get("head_hash") or "GENESIS")
+
+            if preloaded_stats is not None:
+                total_cnt, max_id, cp_db_hash = preloaded_stats
+            else:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT
+                            COUNT(id),
+                            MAX(id),
+                            (SELECT entry_hash FROM audit_auditlog WHERE id = %s)
+                        FROM audit_auditlog
+                        """,
+                        [cp_last_id],
+                    )
+                    row = cursor.fetchone()
+                total_cnt = int(row[0] or 0)
+                max_id = int(row[1]) if row[1] is not None else None
+                cp_db_hash = str(row[2]) if row[2] is not None else None
+
+            if cp_last_id == 0 and cp_checked == 0 and total_cnt == 0:
+                return {
+                    "valid": True,
+                    "checked_count": 0,
+                    "broken_at_id": None,
+                    "head_hash": "GENESIS",
+                }
+
+            if (
+                cp_last_id > 0
+                and cp_db_hash == cp_head
+                and total_cnt >= cp_checked
+                and (max_id or 0) >= cp_last_id
+            ):
+                if total_cnt == cp_checked and max_id == cp_last_id:
+                    return {
+                        "valid": True,
+                        "checked_count": cp_checked,
+                        "broken_at_id": None,
+                        "head_hash": cp_head,
+                    }
+
+                delta_entries = list(AuditLog.objects.filter(id__gt=cp_last_id).order_by("id"))
+                if len(delta_entries) == total_cnt - cp_checked:
+                    expected_prev = cp_head
+                    checked = cp_checked
+                    head_hash = cp_head
+                    last_seen_id = cp_last_id
+                    for entry in delta_entries:
+                        checked += 1
+                        recomputed = compute_audit_entry_hash(
+                            prev_hash=entry.prev_hash,
+                            created_at=entry.created_at,
+                            actor_identifier=entry.actor_identifier,
+                            actor_role=entry.actor_role,
+                            domain=entry.domain,
+                            action=entry.action,
+                            target_type=entry.target_type,
+                            target_id=entry.target_id,
+                            outcome=entry.outcome,
+                            summary=entry.summary,
+                            metadata=entry.metadata if isinstance(entry.metadata, dict) else {},
+                        )
+                        if entry.prev_hash != expected_prev or entry.entry_hash != recomputed:
+                            cache.delete(AUDIT_CHAIN_CHECKPOINT_KEY)
+                            return {
+                                "valid": False,
+                                "checked_count": checked,
+                                "broken_at_id": entry.pk,
+                                "head_hash": head_hash,
+                            }
+                        expected_prev = entry.entry_hash
+                        head_hash = entry.entry_hash
+                        last_seen_id = entry.pk
+
+                    cache.set(
+                        AUDIT_CHAIN_CHECKPOINT_KEY,
+                        {"last_id": last_seen_id, "checked_count": checked, "head_hash": head_hash},
+                        timeout=3600,
+                    )
+                    return {
+                        "valid": True,
+                        "checked_count": checked,
+                        "broken_at_id": None,
+                        "head_hash": head_hash,
+                    }
+
     expected_prev = "GENESIS"
     checked = 0
     head_hash = "GENESIS"
+    last_id = 0
 
     for entry in AuditLog.objects.order_by("id").iterator(chunk_size=500):
         checked += 1
@@ -188,6 +299,7 @@ def verify_audit_chain_integrity() -> dict[str, Any]:
             metadata=entry.metadata if isinstance(entry.metadata, dict) else {},
         )
         if entry.prev_hash != expected_prev or entry.entry_hash != recomputed:
+            cache.delete(AUDIT_CHAIN_CHECKPOINT_KEY)
             return {
                 "valid": False,
                 "checked_count": checked,
@@ -196,7 +308,13 @@ def verify_audit_chain_integrity() -> dict[str, Any]:
             }
         expected_prev = entry.entry_hash
         head_hash = entry.entry_hash
+        last_id = entry.pk
 
+    cache.set(
+        AUDIT_CHAIN_CHECKPOINT_KEY,
+        {"last_id": last_id, "checked_count": checked, "head_hash": head_hash},
+        timeout=3600,
+    )
     return {
         "valid": True,
         "checked_count": checked,

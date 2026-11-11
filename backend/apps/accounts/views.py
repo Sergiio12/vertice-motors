@@ -824,39 +824,48 @@ class AdminUserListView(APIView):
     permission_classes = [make_permission_class("users.view_directory")]
 
     def get(self, request):
-        from django.db.models import Count, Q
+        from django.db import connection
+        from django.db.models import Count
 
         from apps.catalog.models import VehicleListing
 
         search = str(request.query_params.get("q", "")).strip()
         role_filter = str(request.query_params.get("role", "")).strip()
         base_qs = User.objects.exclude(account_status="deleted")
+        now = timezone.now()
 
-        summary_agg = base_qs.aggregate(
-            total_accounts=Count("id"),
-            admin_count=Count("id", filter=Q(role_slug="admin")),
-            suspended_count=Count("id", filter=Q(account_status="suspended")),
-            mfa_enabled_count=Count("id", filter=Q(mfa_enabled=True)),
-        )
-        total_accounts = int(summary_agg["total_accounts"] or 0)
-        admin_count = int(summary_agg["admin_count"] or 0)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s),
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s AND role_slug = %s),
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s AND account_status = %s),
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s AND mfa_enabled = %s),
+                    (SELECT COUNT(*) FROM accounts_usersession WHERE is_revoked = %s AND expires_at > %s)
+                """,
+                [
+                    "deleted",
+                    "deleted",
+                    "admin",
+                    "deleted",
+                    "suspended",
+                    "deleted",
+                    True,
+                    False,
+                    now,
+                ],
+            )
+            row = cursor.fetchone()
+
+        total_accounts = int(row[0] or 0)
+        admin_count = int(row[1] or 0)
         user_count = max(0, total_accounts - admin_count)
-        suspended_count = int(summary_agg["suspended_count"] or 0)
-        mfa_enabled_count = int(summary_agg["mfa_enabled_count"] or 0)
+        suspended_count = int(row[2] or 0)
+        mfa_enabled_count = int(row[3] or 0)
+        total_active_sessions = int(row[4] or 0)
         mfa_adoption_pct = (
             int(round((mfa_enabled_count * 100) / total_accounts)) if total_accounts > 0 else 0
-        )
-
-        now = timezone.now()
-        sessions_by_user = dict(
-            UserSession.objects.filter(is_revoked=False, expires_at__gt=now)
-            .values_list("user_id")
-            .annotate(cnt=Count("id"))
-        )
-        published_by_owner = dict(
-            VehicleListing.objects.filter(status="published")
-            .values_list("owner_id")
-            .annotate(cnt=Count("id"))
         )
 
         qs = base_qs
@@ -865,10 +874,26 @@ class AdminUserListView(APIView):
         if role_filter:
             qs = qs.filter(role_slug=role_filter)
         users = list(qs.defer("mfa_secret", "password")[:100])
+        user_ids = [u.id for u in users]
+
+        sessions_by_user: dict[int, int] = {}
+        published_by_owner: dict[int, int] = {}
+        if user_ids:
+            sessions_by_user = dict(
+                UserSession.objects.filter(user_id__in=user_ids, is_revoked=False, expires_at__gt=now)
+                .values_list("user_id")
+                .annotate(cnt=Count("id"))
+            )
+            published_by_owner = dict(
+                VehicleListing.objects.filter(owner_id__in=user_ids, status="published")
+                .values_list("owner_id")
+                .annotate(cnt=Count("id"))
+            )
+
         serialized = UserProfileSerializer(users, many=True).data
-        for raw_u, row in zip(users, serialized, strict=False):
-            row["active_sessions_count"] = int(sessions_by_user.get(raw_u.id, 0))
-            row["published_listings_count"] = int(published_by_owner.get(raw_u.id, 0))
+        for raw_u, row_data in zip(users, serialized, strict=False):
+            row_data["active_sessions_count"] = int(sessions_by_user.get(raw_u.id, 0))
+            row_data["published_listings_count"] = int(published_by_owner.get(raw_u.id, 0))
 
         return Response(
             {
@@ -879,7 +904,7 @@ class AdminUserListView(APIView):
                     "suspended_count": suspended_count,
                     "mfa_enabled_count": mfa_enabled_count,
                     "mfa_adoption_pct": mfa_adoption_pct,
-                    "active_sessions_count": int(sum(sessions_by_user.values())),
+                    "active_sessions_count": total_active_sessions,
                 },
                 "results": serialized,
                 "availablePermissions": [
@@ -1454,8 +1479,11 @@ class AdminSecurityPostureView(APIView):
     permission_classes = [make_permission_class("config.view_admin")]
 
     def get(self, request):
+        from django.db import connection
+
         from apps.audit.models import AuditLog
         from apps.audit.serializers import DOMAIN_LABELS_ES
+        from apps.audit.services import get_audit_chain_checkpoint
         from apps.platform_config.services import get_published_section
 
         user: User = request.user
@@ -1463,26 +1491,74 @@ class AdminSecurityPostureView(APIView):
         sec_cfg = get_published_section("security_critical")
         ops_cfg = get_published_section("operational")
 
-        active_own_qs = UserSession.objects.filter(user=user, is_revoked=False, expires_at__gt=now).order_by(
-            "-last_seen_at"
-        )
-        own_sessions = UserSessionSerializer(active_own_qs[:15], many=True, context={"request": request}).data
+        cp = get_audit_chain_checkpoint()
+        cp_last_id = int(cp["last_id"]) if (cp and isinstance(cp.get("last_id"), int)) else 0
 
-        from django.db.models import Count, Q
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM accounts_usersession WHERE is_revoked = %s AND expires_at > %s),
+                    (
+                        SELECT COUNT(*)
+                        FROM accounts_usersession s
+                        INNER JOIN accounts_user u ON s.user_id = u.id
+                        WHERE s.is_revoked = %s AND s.expires_at > %s AND u.role_slug = %s
+                    ),
+                    (SELECT COUNT(*) FROM accounts_mfabackupcode WHERE user_id = %s AND used_at IS NULL),
+                    (SELECT COUNT(*) FROM accounts_user WHERE role_slug = %s AND is_active = %s AND mfa_enabled = %s),
+                    (SELECT COUNT(*) FROM audit_auditlog),
+                    (SELECT MAX(id) FROM audit_auditlog),
+                    (SELECT entry_hash FROM audit_auditlog WHERE id = %s)
+                """,
+                [
+                    False,
+                    now,
+                    False,
+                    now,
+                    "admin",
+                    user.id,
+                    "admin",
+                    True,
+                    False,
+                    cp_last_id,
+                ],
+            )
+            stats_row = cursor.fetchone()
 
-        sess_agg = UserSession.objects.filter(is_revoked=False, expires_at__gt=now).aggregate(
-            total=Count("id"),
-            admins=Count("id", filter=Q(user__role_slug="admin")),
+        active_platform_sessions = int(stats_row[0] or 0)
+        active_admin_sessions = int(stats_row[1] or 0)
+        remaining_backup_codes = int(stats_row[2] or 0)
+        admins_without_mfa = int(stats_row[3] or 0)
+        preloaded_audit_stats = (
+            int(stats_row[4] or 0),
+            int(stats_row[5]) if stats_row[5] is not None else None,
+            str(stats_row[6]) if stats_row[6] is not None else None,
         )
-        active_platform_sessions = int(sess_agg["total"] or 0)
-        active_admin_sessions = int(sess_agg["admins"] or 0)
+
         current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
-        peer_admin_qs = (
+        peer_list = list(
             UserSession.objects.select_related("user")
-            .defer("user__mfa_secret", "user__phone", "user__custom_permissions", "user__password")
+            .defer(
+                "user__mfa_secret",
+                "user__phone",
+                "user__custom_permissions",
+                "user__password",
+                "user__sanction_reason",
+            )
             .filter(user__role_slug="admin", is_revoked=False, expires_at__gt=now)
             .order_by("-last_seen_at")[:25]
         )
+        if user.role_slug == "admin" and len(peer_list) < 25:
+            own_list = [s for s in peer_list if s.user_id == user.id][:15]
+        else:
+            own_list = list(
+                UserSession.objects.filter(user=user, is_revoked=False, expires_at__gt=now).order_by(
+                    "-last_seen_at"
+                )[:15]
+            )
+        own_sessions = UserSessionSerializer(own_list, many=True, context={"request": request}).data
+
         peer_admin_sessions = [
             {
                 "session_token": sess.session_token,
@@ -1497,12 +1573,13 @@ class AdminSecurityPostureView(APIView):
                     or (request.session.session_key and sess.django_session_key == request.session.session_key)
                 ),
             }
-            for sess in peer_admin_qs
+            for sess in peer_list
         ]
-        remaining_backup_codes = user.mfa_backup_codes.filter(used_at__isnull=True).count()
-        admins_without_mfa = User.objects.filter(role_slug="admin", is_active=True, mfa_enabled=False).count()
 
-        chain_check = verify_audit_chain_integrity()
+        chain_check = verify_audit_chain_integrity(
+            incremental=True,
+            preloaded_stats=preloaded_audit_stats,
+        )
         mfa_ok = is_session_mfa_satisfied(request)
         chain_ok = bool(chain_check.get("valid", False))
         security_score_pct = (
