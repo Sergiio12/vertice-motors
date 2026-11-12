@@ -67,6 +67,9 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
   const [reportFilter, setReportFilter] = useState<string>(initialStatusFilter);
   const [reportSearch, setReportSearch] = useState<string>("");
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
+  const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+  const [bulkResolvingReports, setBulkResolvingReports] = useState(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   useEffect(() => {
     if (initialStatusFilter) {
@@ -77,12 +80,15 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
   const loadAbuseReports = useCallback(async () => {
     try {
       const res = await apiRequest<{ results: AbuseReportItem[]; summary?: AdminReportsSummary }>(
-        "/api/v1/admin/moderation/reports/"
+        "/api/v1/admin/moderation/reports/",
+        { bypassCache: true }
       );
       const list = res?.results ?? [];
       setAbuseReports(list);
       setAbuseReportsSummary(res?.summary ?? null);
-      onOpenCountChange(list.filter((r) => r.status === "open").length);
+      const openIds = new Set(list.filter((r) => r.status === "open").map((r) => r.public_id));
+      setSelectedReportIds((prev) => prev.filter((id) => openIds.has(id)));
+      onOpenCountChange(openIds.size);
     } catch (err) {
       onFeedback({
         ok: false,
@@ -91,6 +97,8 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
             ? err.message
             : "No se pudieron cargar los avisos de usuarios.",
       });
+    } finally {
+      setHasLoadedOnce(true);
     }
   }, [onFeedback, onOpenCountChange]);
 
@@ -282,13 +290,150 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
         )}
       </div>
 
-      {filteredAbuseReports.length === 0 ? (
+      {(() => {
+        const openFilteredIds = filteredAbuseReports
+          .filter((r) => r.status === "open")
+          .map((r) => r.public_id);
+        if (openFilteredIds.length === 0) return null;
+        const allSelected =
+          openFilteredIds.length > 0 &&
+          openFilteredIds.every((id) => selectedReportIds.includes(id));
+
+        const handleBulkResolve = async (
+          nextStatus: "dismissed" | "upheld",
+          listingAction?: "withdraw" | "draft"
+        ) => {
+          if (selectedReportIds.length === 0) return;
+          setBulkResolvingReports(true);
+          try {
+            const res = await apiRequest<{ resolved_count: number; listings_updated_count: number }>(
+              "/api/v1/admin/moderation/reports/bulk-resolve/",
+              {
+                method: "POST",
+                body: {
+                  public_ids: selectedReportIds,
+                  status: nextStatus,
+                  ...(listingAction ? { listing_action: listingAction } : {}),
+                  resolution_notes:
+                    nextStatus === "dismissed"
+                      ? "Desestimados en lote tras comprobación sin anomalías."
+                      : "Incidencia confirmada en revisión por lote.",
+                },
+              }
+            );
+            setSelectedReportIds([]);
+            await loadAbuseReports();
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+            }
+            onFeedback({
+              ok: true,
+              text:
+                nextStatus === "dismissed"
+                  ? `${res.resolved_count} avisos desestimados en lote.`
+                  : `${res.resolved_count} avisos confirmados y ${res.listings_updated_count} anuncios retirados.`,
+            });
+          } catch (err) {
+            onFeedback({
+              ok: false,
+              text:
+                err instanceof ApiRequestError
+                  ? err.message
+                  : "No se pudo completar la resolución en lote.",
+            });
+          } finally {
+            setBulkResolvingReports(false);
+          }
+        };
+
+        return (
+          <div
+            className="vm-panel"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              padding: "10px 14px",
+            }}
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+              <button
+                type="button"
+                data-testid="btn-select-open-reports"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() =>
+                  setSelectedReportIds(allSelected ? [] : openFilteredIds)
+                }
+              >
+                {allSelected
+                  ? "Deseleccionar todos"
+                  : `Seleccionar pendientes (${openFilteredIds.length})`}
+              </button>
+              {selectedReportIds.length > 0 && (
+                <span className="vm-mono" style={{ fontSize: "0.82rem", color: "var(--vm-text-secondary)" }}>
+                  {selectedReportIds.length} seleccionados
+                </span>
+              )}
+            </div>
+
+            {selectedReportIds.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button
+                  type="button"
+                  data-testid="btn-bulk-dismiss-reports"
+                  disabled={bulkResolvingReports}
+                  className="vm-btn vm-btn-ghost vm-btn-sm"
+                  onClick={() => void handleBulkResolve("dismissed")}
+                >
+                  Desestimar seleccionados ({selectedReportIds.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-bulk-uphold-reports"
+                  disabled={bulkResolvingReports}
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                  onClick={() => void handleBulkResolve("upheld", "withdraw")}
+                >
+                  Confirmar y retirar anuncios ({selectedReportIds.length})
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {!hasLoadedOnce ? (
+        <div
+          className="vm-skeleton"
+          role="status"
+          aria-live="polite"
+          style={{ height: "140px", borderRadius: "var(--vm-radius-md)" }}
+        />
+      ) : filteredAbuseReports.length === 0 ? (
         <div className="vm-panel">No existen avisos ni incidencias en esta vista.</div>
       ) : (
         filteredAbuseReports.map((rep) => (
           <div key={rep.public_id} className="vm-panel" style={{ display: "grid", gap: "10px", minWidth: 0 }}>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                {rep.status === "open" && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Seleccionar aviso de ${rep.listing_title}`}
+                    checked={selectedReportIds.includes(rep.public_id)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSelectedReportIds((prev) =>
+                        checked
+                          ? [...prev, rep.public_id]
+                          : prev.filter((id) => id !== rep.public_id)
+                      );
+                    }}
+                    style={{ width: "18px", height: "18px", accentColor: "var(--vm-brand-accent)", cursor: "pointer" }}
+                  />
+                )}
                 <strong>{rep.listing_title}</strong> ·{" "}
                 <span>{rep.reason_label ?? REPORT_REASON_ES[rep.reason] ?? "Incidencia reportada"}</span>
                 {rep.listing_slug && (

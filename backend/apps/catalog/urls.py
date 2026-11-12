@@ -55,6 +55,11 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/appointments/", views.PublicAppointmentCreateView.as_view(), name="catalog-listing-appointments"),
     path("catalog/listings/<slug:slug>/report/", views.PublicListingReportCreateView.as_view(), name="catalog-listing-report"),
     path("favorites/", views.FavoriteListToggleView.as_view(), name="favorites-list-toggle"),
+    path(
+        "account/communications-overview/",
+        views.AccountCommunicationsOverviewView.as_view(),
+        name="account-communications-overview",
+    ),
     path("valuations/mine/", views.MyValuationRequestListView.as_view(), name="valuations-mine"),
     path("inquiries/mine/", views.MyInquiryListView.as_view(), name="inquiries-mine"),
     path("appointments/mine/", views.MyAppointmentListView.as_view(), name="appointments-mine"),
@@ -86,6 +91,11 @@ urlpatterns = [
         name="seller-inquiry-smart-reply",
     ),
     path("seller/appointments/", views.SellerAppointmentListView.as_view(), name="seller-appointments"),
+    path(
+        "seller/appointments/bulk-confirm/",
+        views.SellerAppointmentBulkConfirmView.as_view(),
+        name="seller-appointments-bulk-confirm",
+    ),
     path("seller/appointments/<uuid:public_id>/", views.SellerAppointmentDetailView.as_view(), name="seller-appointment-detail"),
     path("admin/moderation/listings/", views.AdminModerationQueueView.as_view(), name="admin-moderation-listings"),
     path(
@@ -96,6 +106,11 @@ urlpatterns = [
     path("admin/moderation/listings/<uuid:public_id>/decision/", views.AdminModerationDecisionView.as_view(), name="admin-listing-decision"),
     path("admin/moderation/listings/<uuid:public_id>/feature/", views.AdminToggleFeaturedListingView.as_view(), name="admin-listing-feature"),
     path("admin/moderation/reports/", views.AdminAbuseReportQueueView.as_view(), name="admin-moderation-reports"),
+    path(
+        "admin/moderation/reports/bulk-resolve/",
+        views.AdminAbuseReportBulkResolveView.as_view(),
+        name="admin-moderation-reports-bulk-resolve",
+    ),
     path("admin/moderation/reports/<uuid:public_id>/", views.AdminAbuseReportDetailView.as_view(), name="admin-moderation-report-detail"),
     path("admin/valuations/", views.AdminValuationQueueView.as_view(), name="admin-valuations-queue"),
     path(

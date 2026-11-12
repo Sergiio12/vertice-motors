@@ -80,6 +80,7 @@ interface AccountInquiriesAppointmentsTabProps {
   notifications: AccountNotificationItem[];
   unreadCount: number;
   loadNotifications: () => Promise<void>;
+  onSyncNotifications?: (items: AccountNotificationItem[], unread: number) => void;
 }
 
 export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointmentsTabProps> = ({
@@ -87,6 +88,7 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
   notifications,
   unreadCount,
   loadNotifications,
+  onSyncNotifications,
 }) => {
   const { isFeatureEnabled } = usePlatform();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -107,6 +109,7 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
   });
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [smartReplyLoadingKey, setSmartReplyLoadingKey] = useState<string | null>(null);
+  const [bulkConfirmingAppts, setBulkConfirmingAppts] = useState(false);
   const [loadingTab, setLoadingTab] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
@@ -125,6 +128,47 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
   const loadInquiriesAndAppointments = useCallback(async () => {
     setLoadingTab(true);
     try {
+      const unifiedResp = await apiRequest<{
+        unified?: boolean;
+        sent_inquiries?: { results?: InquiryItem[]; summary?: BuyerInquiriesSummary };
+        my_appointments?: { results?: AppointmentItem[]; summary?: AppointmentsSummary };
+        received_inquiries?: { results?: InquiryItem[]; summary?: SellerInquiriesSummary };
+        received_appointments?: { results?: AppointmentItem[]; summary?: AppointmentsSummary };
+        notifications?: { unread_count?: number; results?: AccountNotificationItem[] };
+      }>("/api/v1/account/communications-overview/", { bypassCache: true }).catch(() => null);
+
+      if (unifiedResp && unifiedResp.unified === true) {
+        setSentInquiries(
+          Array.isArray(unifiedResp.sent_inquiries?.results) ? unifiedResp.sent_inquiries.results : []
+        );
+        setBuyerInqSummary(unifiedResp.sent_inquiries?.summary ?? null);
+        setMyAppointments(
+          Array.isArray(unifiedResp.my_appointments?.results) ? unifiedResp.my_appointments.results : []
+        );
+        setBuyerApptSummary(unifiedResp.my_appointments?.summary ?? null);
+        setReceivedInquiries(
+          Array.isArray(unifiedResp.received_inquiries?.results)
+            ? unifiedResp.received_inquiries.results
+            : []
+        );
+        setSellerInqSummary(unifiedResp.received_inquiries?.summary ?? null);
+        setReceivedAppointments(
+          Array.isArray(unifiedResp.received_appointments?.results)
+            ? unifiedResp.received_appointments.results
+            : []
+        );
+        setSellerApptSummary(unifiedResp.received_appointments?.summary ?? null);
+        if (unifiedResp.notifications && onSyncNotifications) {
+          onSyncNotifications(
+            Array.isArray(unifiedResp.notifications.results) ? unifiedResp.notifications.results : [],
+            typeof unifiedResp.notifications.unread_count === "number"
+              ? unifiedResp.notifications.unread_count
+              : 0
+          );
+        }
+        return;
+      }
+
       const [sentInq, myAppt, recvInq, recvAppt] = await Promise.all([
         apiRequest<{ results?: InquiryItem[]; summary?: BuyerInquiriesSummary }>(
           "/api/v1/inquiries/mine/",
@@ -156,7 +200,7 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
       setLoadingTab(false);
       setHasLoadedOnce(true);
     }
-  }, [loadNotifications]);
+  }, [loadNotifications, onSyncNotifications]);
 
   useEffect(() => {
     void loadInquiriesAndAppointments();
@@ -604,7 +648,53 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
       )}
       {(filteredReceivedInquiries.length > 0 || filteredReceivedAppointments.length > 0) && (
         <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
-          <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas y citas recibidas en mis anuncios</h2>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Consultas y citas recibidas en mis anuncios</h2>
+            {(() => {
+              const pendingVisibleAppts = filteredReceivedAppointments.filter((a) => a.status === "pending");
+              if (pendingVisibleAppts.length === 0) return null;
+              return (
+                <button
+                  type="button"
+                  data-testid="btn-seller-bulk-confirm-appointments"
+                  disabled={bulkConfirmingAppts}
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                  onClick={async () => {
+                    setBulkConfirmingAppts(true);
+                    try {
+                      await apiRequest("/api/v1/seller/appointments/bulk-confirm/", {
+                        method: "POST",
+                        body: { public_ids: pendingVisibleAppts.map((a) => a.public_id) },
+                      });
+                      await loadInquiriesAndAppointments();
+                      if (typeof window !== "undefined") {
+                        window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+                      }
+                    } catch {
+                      // Silencioso
+                    } finally {
+                      setBulkConfirmingAppts(false);
+                    }
+                  }}
+                >
+                  <Calendar size={14} aria-hidden="true" />
+                  <span>
+                    {bulkConfirmingAppts
+                      ? "Confirmando..."
+                      : `Confirmar pendientes (${pendingVisibleAppts.length})`}
+                  </span>
+                </button>
+              );
+            })()}
+          </div>
 
           {filteredReceivedAppointments.map((appt) => (
             <div

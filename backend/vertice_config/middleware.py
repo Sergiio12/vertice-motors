@@ -68,7 +68,11 @@ class SecurityHeadersAndSessionMiddleware:
             if tracked_token:
                 from apps.accounts.models import UserSession
 
-                tracked = UserSession.objects.filter(session_token=tracked_token, user=user).first()
+                is_admin_api_path = path.startswith("/api/v1/admin/")
+                session_qs = UserSession.objects.filter(session_token=tracked_token, user=user)
+                if not is_admin_api_path:
+                    session_qs = session_qs.defer("user_agent")
+                tracked = session_qs.first()
                 now = timezone.now()
                 if tracked is None or tracked.is_revoked or tracked.expires_at <= now:
                     logout(request)
@@ -84,7 +88,7 @@ class SecurityHeadersAndSessionMiddleware:
                     _apply_private_security_headers(resp, path)
                     return resp
 
-                if path.startswith("/api/v1/admin/"):
+                if is_admin_api_path:
                     incoming_ua = (request.META.get("HTTP_USER_AGENT", "") or "")[:280]
                     bound_ua = (tracked.user_agent or "")[:280]
                     if bound_ua and incoming_ua and bound_ua != incoming_ua:

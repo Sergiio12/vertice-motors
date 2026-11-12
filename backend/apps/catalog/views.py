@@ -2063,49 +2063,90 @@ class AdminAnalyticsOverviewView(APIView):
                     }
                 )
 
-            inq_agg = SellerContactRequest.objects.aggregate(
-                total=Count("id"),
-                new_count=Count("id", filter=Q(status="new", replied_at__isnull=True)),
-                answered_count=Count(
-                    "id",
-                    filter=Q(status__in=["answered", "replied"]) | Q(replied_at__isnull=False),
-                ),
-            )
-            inq_total = int(inq_agg["total"] or 0)
-            inq_answered = int(inq_agg["answered_count"] or 0)
-            response_rate_pct = int(round((inq_answered * 100) / inq_total)) if inq_total > 0 else 100
-
-            appt_agg = ViewingAppointment.objects.aggregate(
-                total=Count("id"),
-                pending=Count("id", filter=Q(status="pending")),
-                confirmed=Count("id", filter=Q(status="confirmed")),
-                completed=Count("id", filter=Q(status="completed")),
-            )
-
-            user_agg = User.objects.aggregate(
-                active_users=Count("id", filter=Q(role_slug="user", account_status="active", is_active=True)),
-                active_admins=Count("id", filter=Q(role_slug="admin", account_status="active", is_active=True)),
-                sanctioned_users=Count("id", filter=Q(account_status="suspended")),
-            )
-            active_users_cnt = int(user_agg["active_users"] or 0)
-
-            rep_agg = ListingAbuseReport.objects.aggregate(
-                open_cnt=Count("id", filter=Q(status="open")),
-                resolved_cnt=Count("id", filter=~Q(status="open")),
-            )
-
+            inq_tbl = connection.ops.quote_name(SellerContactRequest._meta.db_table)
+            appt_tbl = connection.ops.quote_name(ViewingAppointment._meta.db_table)
+            user_tbl = connection.ops.quote_name(User._meta.db_table)
+            rep_tbl = connection.ops.quote_name(ListingAbuseReport._meta.db_table)
             alerts_tbl = connection.ops.quote_name(SavedSearchAlert._meta.db_table)
             brands_tbl = connection.ops.quote_name(Brand._meta.db_table)
             attrs_tbl = connection.ops.quote_name(DynamicAttributeDefinition._meta.db_table)
+
             with connection.cursor() as cur:
                 cur.execute(
                     f"SELECT "
+                    f"(SELECT COUNT(*) FROM {inq_tbl}), "
+                    f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status = %s AND replied_at IS NULL), "
+                    f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status IN (%s, %s) OR replied_at IS NOT NULL), "
+                    f"(SELECT COUNT(*) FROM {appt_tbl}), "
+                    f"(SELECT COUNT(*) FROM {appt_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {appt_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {appt_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {user_tbl} WHERE role_slug = %s AND account_status = %s AND is_active = %s), "
+                    f"(SELECT COUNT(*) FROM {user_tbl} WHERE role_slug = %s AND account_status = %s AND is_active = %s), "
+                    f"(SELECT COUNT(*) FROM {user_tbl} WHERE account_status = %s), "
+                    f"(SELECT COUNT(*) FROM {rep_tbl} WHERE status = %s), "
+                    f"(SELECT COUNT(*) FROM {rep_tbl} WHERE status <> %s), "
                     f"(SELECT COUNT(*) FROM {alerts_tbl} WHERE is_active = %s), "
                     f"(SELECT COUNT(*) FROM {brands_tbl} WHERE is_active = %s), "
                     f"(SELECT COUNT(*) FROM {attrs_tbl} WHERE is_active = %s)",
-                    [True, True, True],
+                    [
+                        "new",
+                        "answered",
+                        "replied",
+                        "pending",
+                        "confirmed",
+                        "completed",
+                        "user",
+                        "active",
+                        True,
+                        "admin",
+                        "active",
+                        True,
+                        "suspended",
+                        "open",
+                        "open",
+                        True,
+                        True,
+                        True,
+                    ],
                 )
-                active_alerts_cnt, active_brands_cnt, dyn_attrs_cnt = cur.fetchone()
+                (
+                    raw_inq_total,
+                    raw_inq_new,
+                    raw_inq_answered,
+                    raw_appt_total,
+                    raw_appt_pending,
+                    raw_appt_confirmed,
+                    raw_appt_completed,
+                    raw_active_users,
+                    raw_active_admins,
+                    raw_sanctioned_users,
+                    raw_rep_open,
+                    raw_rep_resolved,
+                    active_alerts_cnt,
+                    active_brands_cnt,
+                    dyn_attrs_cnt,
+                ) = cur.fetchone()
+
+            inq_total = int(raw_inq_total or 0)
+            inq_answered = int(raw_inq_answered or 0)
+            response_rate_pct = int(round((inq_answered * 100) / inq_total)) if inq_total > 0 else 100
+            active_users_cnt = int(raw_active_users or 0)
+            inq_agg = {"new_count": int(raw_inq_new or 0)}
+            appt_agg = {
+                "total": int(raw_appt_total or 0),
+                "pending": int(raw_appt_pending or 0),
+                "confirmed": int(raw_appt_confirmed or 0),
+                "completed": int(raw_appt_completed or 0),
+            }
+            user_agg = {
+                "active_admins": int(raw_active_admins or 0),
+                "sanctioned_users": int(raw_sanctioned_users or 0),
+            }
+            rep_agg = {
+                "open_cnt": int(raw_rep_open or 0),
+                "resolved_cnt": int(raw_rep_resolved or 0),
+            }
 
             recent_audit_rows = AuditLogSerializer(AuditLog.objects.defer("metadata")[:6], many=True).data
 
@@ -2672,6 +2713,221 @@ class SellerAppointmentDetailView(APIView):
         return Response(ViewingAppointmentReadSerializer(appt).data)
 
 
+class SellerAppointmentBulkConfirmView(APIView):
+    """Confirma en 1 clic todas (o las seleccionadas) citas pendientes recibidas sobre anuncios propios."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from django.core.cache import cache
+
+        from apps.notifications.models import InAppNotification
+
+        data = request.data if isinstance(request.data, dict) else {}
+        seller_resp = str(data.get("seller_response", "")).strip()
+        if "<script" in seller_resp.lower() or "javascript:" in seller_resp.lower():
+            return Response(
+                {"error": {"code": "unsafe_content", "message": "Contenido no permitido."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_ids = data.get("public_ids")
+        qs = (
+            ViewingAppointment.objects.filter(listing__owner=request.user, status="pending")
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")
+        )
+        if isinstance(raw_ids, list) and raw_ids:
+            cleaned_ids = [str(pid).strip() for pid in raw_ids if str(pid).strip()]
+            if cleaned_ids:
+                qs = qs.filter(public_id__in=cleaned_ids)
+
+        now = timezone.now()
+        clean_note = seller_resp[:800]
+
+        with transaction.atomic():
+            pending_items = list(qs[:150])
+            if not pending_items:
+                return Response({"confirmed_count": 0, "results": []}, status=status.HTTP_200_OK)
+
+            notifications_to_create: list[InAppNotification] = []
+            for appt in pending_items:
+                appt.status = "confirmed"
+                appt.updated_at = now
+                if clean_note:
+                    appt.seller_response = clean_note
+                if appt.requester_user_id:
+                    notifications_to_create.append(
+                        InAppNotification(
+                            recipient_id=appt.requester_user_id,
+                            category="appointment_status",
+                            title=f"Cita confirmada: {appt.listing.title}",
+                            body=appt.seller_response or f"Estado actualizado para el {appt.scheduled_for:%d/%m/%Y %H:%M}.",
+                            action_url=f"/vehiculo/{appt.listing.slug}",
+                            metadata={"appointment_public_id": str(appt.public_id), "status": "confirmed"},
+                        )
+                    )
+
+            update_cols = ["status", "updated_at"]
+            if clean_note:
+                update_cols.append("seller_response")
+            ViewingAppointment.objects.bulk_update(pending_items, update_cols)
+
+            if notifications_to_create:
+                InAppNotification.objects.bulk_create(notifications_to_create)
+
+            record_audit_event(
+                domain="catalog",
+                action="appointments_bulk_confirmed",
+                summary=f"{len(pending_items)} citas pendientes confirmadas en bloque por el anunciante.",
+                actor=request.user,
+                request=request,
+                target_type="ViewingAppointment",
+                target_id="bulk",
+                metadata={"confirmed_count": len(pending_items)},
+            )
+
+        cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
+        return Response(
+            {
+                "confirmed_count": len(pending_items),
+                "results": ViewingAppointmentReadSerializer(pending_items, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AccountCommunicationsOverviewView(APIView):
+    """Entrega en un único viaje cifrado toda la bandeja de consultas, citas y notificaciones de Mi cuenta."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from apps.notifications.models import InAppNotification
+        from apps.notifications.serializers import InAppNotificationSerializer
+
+        user = request.user
+        mods = get_published_section("modules_features")
+
+        # 1. Consultas enviadas por el comprador
+        owner_filter = Q(sender_user=user)
+        if user.email_verified and user.email:
+            owner_filter |= Q(sender_user__isnull=True, sender_email__iexact=user.email)
+        sent_items = list(
+            SellerContactRequest.objects.filter(owner_filter)
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")
+            .order_by("-created_at")[:100]
+        )
+        sent_answered = sum(1 for item in sent_items if item.replied_at is not None or item.status == "answered")
+        sent_summary = {
+            "total_count": len(sent_items),
+            "answered_count": sent_answered,
+            "awaiting_reply_count": max(0, len(sent_items) - sent_answered),
+        }
+
+        # 2. Citas solicitadas por el comprador
+        my_appts = list(
+            ViewingAppointment.objects.filter(requester_user=user)
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")[:150]
+        )
+        my_appt_summary = {
+            "total_count": len(my_appts),
+            "pending_count": sum(1 for a in my_appts if a.status == "pending"),
+            "confirmed_count": sum(1 for a in my_appts if a.status == "confirmed"),
+            "cancelled_count": sum(1 for a in my_appts if a.status == "cancelled"),
+        }
+
+        # 3. Consultas recibidas sobre anuncios propios
+        recv_items = list(
+            SellerContactRequest.objects.filter(listing__owner=user)
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")
+            .order_by("-created_at")[:150]
+        )
+        recv_total = len(recv_items)
+        recv_answered = sum(1 for item in recv_items if item.replied_at is not None or item.status == "answered")
+        recv_pending = sum(
+            1 for item in recv_items if item.replied_at is None and item.status in ("new", "read")
+        )
+        response_rate_pct = int(round((recv_answered * 100) / recv_total)) if recv_total > 0 else 100
+        response_deltas = [
+            max(1, int(round((item.replied_at - item.created_at).total_seconds() / 60.0)))
+            for item in recv_items
+            if item.replied_at is not None and item.created_at is not None and item.replied_at >= item.created_at
+        ]
+        avg_response_minutes = (
+            int(round(sum(response_deltas) / len(response_deltas))) if response_deltas else None
+        )
+        if recv_total == 0:
+            status_label_es = "Sin consultas pendientes"
+        elif recv_pending > 0:
+            unit = "consulta pendiente" if recv_pending == 1 else "consultas pendientes"
+            status_label_es = f"{recv_pending} {unit} · {response_rate_pct} % respondidas"
+        else:
+            status_label_es = f"Bandeja al día · {response_rate_pct} % respondidas"
+        recv_summary = {
+            "total_count": recv_total,
+            "pending_count": recv_pending,
+            "answered_count": recv_answered,
+            "response_rate_pct": response_rate_pct,
+            "avg_response_minutes": avg_response_minutes,
+            "status_label_es": status_label_es,
+        }
+
+        # 4. Citas recibidas sobre anuncios propios
+        recv_appts = list(
+            ViewingAppointment.objects.filter(listing__owner=user)
+            .select_related("listing")
+            .defer("listing__description", "listing__moderation_notes")[:150]
+        )
+        recv_appt_summary = {
+            "total_count": len(recv_appts),
+            "pending_count": sum(1 for a in recv_appts if a.status == "pending"),
+            "confirmed_count": sum(1 for a in recv_appts if a.status == "confirmed"),
+            "cancelled_count": sum(1 for a in recv_appts if a.status == "cancelled"),
+        }
+
+        # 5. Notificaciones internas
+        if mods.get("notifications_center", True):
+            notif_items = list(InAppNotification.objects.filter(recipient=user).order_by("-created_at", "-id")[:60])
+            if len(notif_items) < 60:
+                unread_count = sum(1 for item in notif_items if not item.is_read)
+            else:
+                unread_count = InAppNotification.objects.filter(recipient=user, is_read=False).count()
+            notif_payload = {
+                "unread_count": unread_count,
+                "results": InAppNotificationSerializer(notif_items, many=True).data,
+            }
+        else:
+            notif_payload = {"unread_count": 0, "results": [], "disabled": True}
+
+        return Response(
+            {
+                "unified": True,
+                "sent_inquiries": {
+                    "summary": sent_summary,
+                    "results": SellerContactRequestReadSerializer(sent_items, many=True).data,
+                },
+                "my_appointments": {
+                    "summary": my_appt_summary,
+                    "results": ViewingAppointmentReadSerializer(my_appts, many=True).data,
+                },
+                "received_inquiries": {
+                    "summary": recv_summary,
+                    "results": SellerContactRequestReadSerializer(recv_items, many=True).data,
+                },
+                "received_appointments": {
+                    "summary": recv_appt_summary,
+                    "results": ViewingAppointmentReadSerializer(recv_appts, many=True).data,
+                },
+                "notifications": notif_payload,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class PublicListingReportCreateView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ContactInquiryThrottle]
@@ -2759,11 +3015,7 @@ class AdminAbuseReportQueueView(APIView):
                 distinct=True,
             ),
         )
-        open_counts_by_listing = dict(
-            ListingAbuseReport.objects.filter(status="open")
-            .values_list("listing_id")
-            .annotate(cnt=Count("id"))
-        )
+        open_count_val = int(agg["open_count"] or 0)
         up_cfg = get_published_section("users_permissions")
         quarantine_threshold = max(2, int(up_cfg.get("auto_quarantine_reports_threshold", 3)))
 
@@ -2780,9 +3032,20 @@ class AdminAbuseReportQueueView(APIView):
         else:
             visible = list(base_qs[:100])
 
+        visible_listing_ids = {r.listing_id for r in visible if r.listing_id}
+        open_counts_by_listing = (
+            dict(
+                ListingAbuseReport.objects.filter(status="open", listing_id__in=visible_listing_ids)
+                .values_list("listing_id")
+                .annotate(cnt=Count("id"))
+            )
+            if (open_count_val > 0 and visible_listing_ids)
+            else {}
+        )
+
         summary = {
             "total_count": int(agg["total_count"] or 0),
-            "open_count": int(agg["open_count"] or 0),
+            "open_count": open_count_val,
             "high_priority_open_count": int(agg["high_priority_open_count"] or 0),
             "resolved_count": int(agg["resolved_count"] or 0),
             "quarantined_listings_count": int(agg["quarantined_listings_count"] or 0),
@@ -2805,6 +3068,8 @@ class AdminAbuseReportDetailView(APIView):
     throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, public_id: str):
+        from django.core.cache import cache
+
         report = get_object_or_404(ListingAbuseReport.objects.select_related("listing", "reporter_user"), public_id=public_id)
         new_status = str(request.data.get("status", "")).strip()
         notes = str(request.data.get("resolution_notes", "")).strip()
@@ -2847,7 +3112,97 @@ class AdminAbuseReportDetailView(APIView):
                 target_id=str(report.public_id),
                 metadata={"listing_action": listing_action} if listing_action else {},
             )
+        cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
         return Response(ListingAbuseReportReadSerializer(report).data)
+
+
+class AdminAbuseReportBulkResolveView(APIView):
+    """Resuelve en lote avisos antifraude pendientes (desestimar o confirmar con medida cautelar)."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request):
+        from django.core.cache import cache
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_ids = data.get("public_ids")
+        new_status = str(data.get("status", "")).strip()
+        notes = str(data.get("resolution_notes", "")).strip()[:1000]
+        listing_action = str(data.get("listing_action", "")).strip()
+
+        if new_status not in ("upheld", "dismissed"):
+            return Response(
+                {"error": {"code": "invalid_status", "message": "El estado de resolución debe ser 'upheld' o 'dismissed'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if listing_action and listing_action not in ("withdraw", "draft"):
+            return Response(
+                {"error": {"code": "invalid_listing_action", "message": "La acción sobre el anuncio debe ser 'withdraw' o 'draft'."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response(
+                {"error": {"code": "missing_ids", "message": "Seleccione al menos un aviso pendiente para resolver en lote."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cleaned_ids = [str(pid).strip() for pid in raw_ids[:100] if str(pid).strip()]
+        now = timezone.now()
+
+        with transaction.atomic():
+            open_reports = list(
+                ListingAbuseReport.objects.filter(public_id__in=cleaned_ids, status="open")
+                .select_related("listing")
+            )
+            if not open_reports:
+                return Response({"resolved_count": 0, "affected_listings_count": 0}, status=status.HTTP_200_OK)
+
+            seen_listings: set[int] = set()
+            for rep in open_reports:
+                rep.status = new_status
+                rep.resolution_notes = notes
+                rep.resolved_by = request.user
+                rep.resolved_at = now
+                if new_status == "upheld" and listing_action and rep.listing_id and rep.listing_id not in seen_listings:
+                    if rep.listing.status not in ("withdrawn", "draft"):
+                        apply_listing_transition(
+                            listing=rep.listing,
+                            action=listing_action,
+                            actor=request.user,
+                            notes=notes or "Medida cautelar adoptada en resolución masiva de avisos.",
+                        )
+                        seen_listings.add(rep.listing_id)
+
+            ListingAbuseReport.objects.bulk_update(
+                open_reports,
+                ["status", "resolution_notes", "resolved_by", "resolved_at"],
+            )
+
+            record_audit_event(
+                domain="moderation",
+                action=f"abuse_reports_bulk_{new_status}",
+                summary=f"{len(open_reports)} avisos antifraude resueltos en lote como '{new_status}'.",
+                actor=request.user,
+                request=request,
+                target_type="ListingAbuseReport",
+                target_id="bulk",
+                metadata={
+                    "resolved_count": len(open_reports),
+                    "listing_action": listing_action or "none",
+                    "affected_listings_count": len(seen_listings),
+                },
+            )
+
+        cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
+        return Response(
+            {
+                "resolved_count": len(open_reports),
+                "affected_listings_count": len(seen_listings),
+                "status": new_status,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class PublicListingQuoteView(APIView):
