@@ -40,6 +40,7 @@ interface CuratedBrandHighlight {
 }
 
 interface HomeCuratedPayload {
+  faqs?: FaqItem[];
   summary?: {
     published_total?: number;
     dgt_eco_zero_count?: number;
@@ -223,15 +224,21 @@ export const HomePage: React.FC = () => {
     const load = async () => {
       setLoading(true);
       try {
-        const curatedPromise = showFeatured
-          ? apiRequest<HomeCuratedPayload>("/api/v1/catalog/home-curated/").catch(() => null)
-          : Promise.resolve(null);
-        const faqsPromise = showFaq
-          ? apiRequest<{ results: FaqItem[] }>("/api/v1/cms/faqs/").catch(() => ({ results: [] }))
-          : Promise.resolve({ results: [] });
-
-        const [curatedRes, faqRes] = await Promise.all([curatedPromise, faqsPromise]);
+        const curatedRes = showFeatured
+          ? await apiRequest<HomeCuratedPayload>("/api/v1/catalog/home-curated/").catch(() => null)
+          : null;
         if (!active) return;
+
+        // Las preguntas frecuentes viajan dentro del payload curado: portada hidratada con 1 sola petición.
+        let faqResults: FaqItem[] = Array.isArray(curatedRes?.faqs)
+          ? (curatedRes?.faqs as FaqItem[])
+          : [];
+        if (!Array.isArray(curatedRes?.faqs) && showFaq) {
+          faqResults = await apiRequest<{ results: FaqItem[] }>("/api/v1/cms/faqs/")
+            .then((res) => (Array.isArray(res?.results) ? res.results : []))
+            .catch(() => []);
+          if (!active) return;
+        }
 
         if (curatedRes && Array.isArray(curatedRes.featured_vehicles)) {
           setCurated(curatedRes);
@@ -254,7 +261,7 @@ export const HomePage: React.FC = () => {
             );
           }
         }
-        setFaqs(faqRes?.results || []);
+        setFaqs(faqResults);
       } catch {
         if (active) setVehicles([]);
       } finally {

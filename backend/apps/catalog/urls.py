@@ -77,6 +77,11 @@ urlpatterns = [
     path("seller/listings/", views.SellerListingListCreateView.as_view(), name="seller-listings"),
     path("seller/listings/import-csv/", views.SellerListingCsvImportView.as_view(), name="seller-listings-import-csv"),
     path("seller/listings/export-csv/", views.SellerListingCsvExportView.as_view(), name="seller-listings-export-csv"),
+    path(
+        "seller/listings/bulk-transition/",
+        views.SellerListingBulkTransitionView.as_view(),
+        name="seller-listings-bulk-transition",
+    ),
     path("seller/listings/<uuid:public_id>/", views.SellerListingDetailView.as_view(), name="seller-listing-detail"),
     path("seller/listings/<uuid:public_id>/quality-score/", views.SellerListingQualityScoreView.as_view(), name="seller-listing-quality-score"),
     path("seller/listings/<uuid:public_id>/price-impact/", views.SellerListingPriceImpactView.as_view(), name="seller-listing-price-impact"),

@@ -256,10 +256,44 @@ export const VehicleDetailPage: React.FC = () => {
     setPriceDropAlertActive(false);
     setCalcTab(resolveCalcTabFromSearch(location.search || window.location.search));
 
-    apiRequest<VehicleListing>(`/api/v1/catalog/listings/${encodeURIComponent(slug)}/`)
+    const loadStandaloneSimilar = () => {
+      // Solo se usa si el backend antiguo o un mock parcial no incluye los afines en la ficha.
+      apiRequest<{ results?: VehicleListing[] }>(
+        `/api/v1/catalog/listings/${encodeURIComponent(slug)}/similar/`
+      )
+        .then((simRes) => {
+          if (active && Array.isArray(simRes?.results)) {
+            setSimilarVehicles(
+              simRes.results.filter(
+                (item) => item && typeof item.slug === "string" && item.slug !== slug
+              )
+            );
+          } else if (active) {
+            setSimilarVehicles([]);
+          }
+        })
+        .catch(() => {
+          if (active) setSimilarVehicles([]);
+        });
+    };
+
+    apiRequest<VehicleListing & { similar?: { results?: VehicleListing[] } }>(
+      `/api/v1/catalog/listings/${encodeURIComponent(slug)}/`
+    )
       .then((res) => {
         if (!active) return;
         setVehicle(res);
+        // Afines embebidos en la propia ficha: la página del vehículo se hidrata con 1 sola petición.
+        const bundledSimilar = Array.isArray(res.similar?.results) ? res.similar?.results : null;
+        if (bundledSimilar) {
+          setSimilarVehicles(
+            bundledSimilar.filter(
+              (item) => item && typeof item.slug === "string" && item.slug !== slug
+            )
+          );
+        } else {
+          loadStandaloneSimilar();
+        }
         const firstImg =
           res.primary_image ||
           res.images?.[0]?.image_url ||
@@ -297,27 +331,10 @@ export const VehicleDetailPage: React.FC = () => {
       })
       .catch(() => {
         if (active) setNotFound(true);
+        loadStandaloneSimilar();
       })
       .finally(() => {
         if (active) setLoading(false);
-      });
-
-    apiRequest<{ results?: VehicleListing[] }>(
-      `/api/v1/catalog/listings/${encodeURIComponent(slug)}/similar/`
-    )
-      .then((simRes) => {
-        if (active && Array.isArray(simRes?.results)) {
-          setSimilarVehicles(
-            simRes.results.filter(
-              (item) => item && typeof item.slug === "string" && item.slug !== slug
-            )
-          );
-        } else if (active) {
-          setSimilarVehicles([]);
-        }
-      })
-      .catch(() => {
-        if (active) setSimilarVehicles([]);
       });
 
     return () => {

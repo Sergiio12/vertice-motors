@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.http import HttpResponse
@@ -420,6 +421,10 @@ class PublicListingCollectionView(APIView):
                 },
             }
 
+        if str(request.query_params.get("include_pulse", "")).lower() in ("1", "true"):
+            # Catálogo + pulso agregado en un único viaje de red; el pulso llega desde caché (0 SQL en caliente).
+            paginated_resp.data["pulse"] = build_public_catalog_pulse_payload()
+
         if list_cache_key is not None:
             cache.set(list_cache_key, paginated_resp.data, timeout=60)
         return paginated_resp
@@ -439,7 +444,7 @@ class PublicListingDetailView(APIView):
         if not is_auth:
             epoch = get_catalog_cache_epoch()
             cfg_ver = get_published_bundle().get("version", 1)
-            detail_cache_key = f"vertice:listing_detail:anon:v1:e{epoch}:c{cfg_ver}:{slug}"
+            detail_cache_key = f"vertice:listing_detail:anon:v2:e{epoch}:c{cfg_ver}:{slug}"
             cached_detail = cache.get(detail_cache_key)
             if cached_detail is not None:
                 return Response(cached_detail)
@@ -483,7 +488,9 @@ class PublicListingDetailView(APIView):
             listing,
             context={"request": request, "favorited_ids": fav_ids},
         )
-        payload = ser.data
+        payload = dict(ser.data)
+        # Los vehículos afines viajan dentro de la propia ficha: 1 sola petición para toda la página.
+        payload["similar"] = build_listing_similar_payload(listing=listing, request=request)
         if detail_cache_key is not None and listing.status in visible_statuses:
             cache.set(detail_cache_key, payload, timeout=60)
         return Response(payload)
@@ -872,6 +879,92 @@ class SellerListingTransitionView(APIView):
             target_id=str(updated.public_id),
         )
         return Response(VehicleListingDetailSerializer(updated, context={"request": request}).data)
+
+
+class SellerListingBulkTransitionView(APIView):
+    """Transición masiva en 1 clic sobre anuncios propios (pausar, reactivar o marcar vendido)."""
+
+    permission_classes = [IsAuthenticated]
+
+    BULK_SELLER_ACTIONS = ("pause", "resume", "submit", "mark_sold")
+
+    def post(self, request):
+        action = str(request.data.get("action", "")).strip()
+        notes = str(request.data.get("notes", "")).strip()
+        raw_ids = request.data.get("public_ids")
+
+        if action not in self.BULK_SELLER_ACTIONS:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_bulk_action",
+                        "message": "Acción no permitida. Utilice pausar, reactivar, enviar a revisión o marcar como vendido.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > 50:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_bulk_selection",
+                        "message": "Seleccione entre 1 y 50 anuncios propios para ejecutar la acción.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        clean_ids = [str(item).strip() for item in raw_ids if str(item).strip()]
+        own_listings = list(
+            VehicleListing.objects.select_related("category", "brand")
+            .defer("description", "moderation_notes")
+            .filter(public_id__in=clean_ids, owner=request.user)
+        )
+        statuses: dict[str, str] = {}
+        skipped_count = len(clean_ids) - len(own_listings)
+
+        with transaction.atomic():
+            for listing in own_listings:
+                try:
+                    updated = apply_listing_transition(
+                        listing=listing, action=action, actor=request.user, notes=notes
+                    )
+                except ValidationError:
+                    skipped_count += 1
+                    continue
+                statuses[str(updated.public_id)] = updated.status
+
+            if statuses:
+                record_audit_event(
+                    domain="catalog",
+                    action=f"seller_bulk_listing_{action}",
+                    summary=(
+                        f"El vendedor ejecutó la acción masiva '{action}' sobre "
+                        f"{len(statuses)} anuncio(s) propios."
+                    ),
+                    actor=request.user,
+                    request=request,
+                )
+            elif skipped_count:
+                record_audit_event(
+                    domain="security",
+                    action="seller_bulk_transition_blocked",
+                    summary="Intento de transición masiva sin anuncios propios válidos.",
+                    actor=request.user,
+                    request=request,
+                    outcome="denied",
+                )
+
+        return Response(
+            {
+                "action": action,
+                "processed_count": len(statuses),
+                "skipped_count": skipped_count,
+                "statuses": statuses,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class SellerListingImageUploadView(APIView):
@@ -4260,6 +4353,66 @@ class PublicListingTradeInQuoteView(APIView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+def build_listing_similar_payload(*, listing: VehicleListing, request) -> dict:
+    """Calcula (o recupera de caché) hasta 3 vehículos afines con delta de precio y cuota.
+
+    Reutilizable por ``GET /catalog/listings/<slug>/similar/`` y por el detalle del vehículo
+    (``?include_similar=1``) para hidratar la ficha completa en un único viaje de red.
+    """
+    from django.core.cache import cache
+
+    from apps.catalog.calculators import (
+        compute_quick_monthly_from_eur,
+        recommend_similar_listings,
+    )
+    from apps.catalog.models import get_catalog_cache_epoch
+    from apps.platform_config.services import get_published_bundle
+
+    is_auth = bool(request.user and request.user.is_authenticated)
+    similar_cache_key: str | None = None
+    if not is_auth:
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        similar_cache_key = f"vertice:listing_similar:anon:v1:e{epoch}:c{cfg_ver}:{listing.slug}"
+        cached_similar = cache.get(similar_cache_key)
+        if cached_similar is not None:
+            return cached_similar
+
+    base_monthly = compute_quick_monthly_from_eur(listing.price_eur)
+    pairs = recommend_similar_listings(listing=listing, limit=3)
+    fav_ids = _user_favorited_ids(request)
+    results = []
+    for cand, reason_es in pairs:
+        serialized = dict(
+            VehicleListingListSerializer(
+                cand,
+                context={"request": request, "favorited_ids": fav_ids},
+            ).data
+        )
+        serialized["affinity_reason_es"] = reason_es
+        price_diff = int(cand.price_eur - listing.price_eur)
+        cand_monthly = compute_quick_monthly_from_eur(cand.price_eur)
+        monthly_diff = int(cand_monthly - base_monthly)
+        if price_diff < 0:
+            diff_fmt = f"{abs(price_diff):,}".replace(",", ".")
+            delta_badge_es = f"{diff_fmt} € menos que esta unidad"
+        elif price_diff > 0:
+            diff_fmt = f"{price_diff:,}".replace(",", ".")
+            delta_badge_es = f"{diff_fmt} € más que esta unidad"
+        else:
+            delta_badge_es = "Mismo nivel de precio"
+        serialized["comparison_delta"] = {
+            "price_diff_eur": price_diff,
+            "monthly_diff_eur": monthly_diff,
+            "delta_badge_es": delta_badge_es,
+        }
+        results.append(serialized)
+    payload = {"results": results}
+    if similar_cache_key is not None and listing.status == "published":
+        cache.set(similar_cache_key, payload, timeout=60)
+    return payload
+
+
 class PublicListingSimilarView(APIView):
     """Devuelve hasta 3 vehículos publicados similares ordenados por afinidad real en servidor."""
 
@@ -4268,20 +4421,14 @@ class PublicListingSimilarView(APIView):
     def get(self, request, slug: str):
         from django.core.cache import cache
 
-        from apps.catalog.calculators import (
-            compute_quick_monthly_from_eur,
-            recommend_similar_listings,
-        )
         from apps.catalog.models import get_catalog_cache_epoch
         from apps.platform_config.services import get_published_bundle
 
         is_auth = bool(request.user and request.user.is_authenticated)
-        similar_cache_key: str | None = None
         if not is_auth:
             epoch = get_catalog_cache_epoch()
             cfg_ver = get_published_bundle().get("version", 1)
-            similar_cache_key = f"vertice:listing_similar:anon:v1:e{epoch}:c{cfg_ver}:{slug}"
-            cached_similar = cache.get(similar_cache_key)
+            cached_similar = cache.get(f"vertice:listing_similar:anon:v1:e{epoch}:c{cfg_ver}:{slug}")
             if cached_similar is not None:
                 return Response(cached_similar, status=status.HTTP_200_OK)
 
@@ -4297,39 +4444,10 @@ class PublicListingSimilarView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        base_monthly = compute_quick_monthly_from_eur(listing.price_eur)
-        pairs = recommend_similar_listings(listing=listing, limit=3)
-        fav_ids = _user_favorited_ids(request)
-        results = []
-        for cand, reason_es in pairs:
-            serialized = dict(
-                VehicleListingListSerializer(
-                    cand,
-                    context={"request": request, "favorited_ids": fav_ids},
-                ).data
-            )
-            serialized["affinity_reason_es"] = reason_es
-            price_diff = int(cand.price_eur - listing.price_eur)
-            cand_monthly = compute_quick_monthly_from_eur(cand.price_eur)
-            monthly_diff = int(cand_monthly - base_monthly)
-            if price_diff < 0:
-                diff_fmt = f"{abs(price_diff):,}".replace(",", ".")
-                delta_badge_es = f"{diff_fmt} € menos que esta unidad"
-            elif price_diff > 0:
-                diff_fmt = f"{price_diff:,}".replace(",", ".")
-                delta_badge_es = f"{diff_fmt} € más que esta unidad"
-            else:
-                delta_badge_es = "Mismo nivel de precio"
-            serialized["comparison_delta"] = {
-                "price_diff_eur": price_diff,
-                "monthly_diff_eur": monthly_diff,
-                "delta_badge_es": delta_badge_es,
-            }
-            results.append(serialized)
-        payload = {"results": results}
-        if similar_cache_key is not None and listing.status == "published":
-            cache.set(similar_cache_key, payload, timeout=60)
-        return Response(payload, status=status.HTTP_200_OK)
+        return Response(
+            build_listing_similar_payload(listing=listing, request=request),
+            status=status.HTTP_200_OK,
+        )
 
 
 class PublicCatalogHomeCuratedView(APIView):
@@ -4347,7 +4465,7 @@ class PublicCatalogHomeCuratedView(APIView):
 
         is_auth = bool(request.user and request.user.is_authenticated)
         is_admin = bool(is_auth and getattr(request.user, "role_slug", "") == "admin")
-        cache_key = "vertice:home_curated:anon:v1"
+        cache_key = "vertice:home_curated:anon:v2"
 
         if not is_admin:
             cached_payload = cache.get(cache_key)
@@ -4532,7 +4650,17 @@ class PublicCatalogHomeCuratedView(APIView):
             if len(price_drop_highlights) >= 3:
                 break
 
+        # Preguntas frecuentes incluidas en el mismo payload: la portada se hidrata con 1 sola petición.
+        faq_payload = cache.get("vertice:cms_faqs:v1")
+        if faq_payload is None:
+            from apps.cms.models import FaqItem
+            from apps.cms.serializers import FaqItemSerializer
+
+            faq_payload = {"results": FaqItemSerializer(FaqItem.objects.filter(is_visible=True), many=True).data}
+            cache.set("vertice:cms_faqs:v1", faq_payload, timeout=300)
+
         payload = {
+            "faqs": faq_payload.get("results", []),
             "summary": {
                 "published_total": published_total,
                 "dgt_eco_zero_count": dgt_eco_zero_count,
@@ -4581,90 +4709,100 @@ class PublicCatalogHomeCuratedView(APIView):
         return Response(payload)
 
 
+def build_public_catalog_pulse_payload(*, force_refresh: bool = False) -> dict:
+    """Construye (o recupera de caché) el pulso agregado del catálogo público.
+
+    Reutilizable por ``GET /catalog/pulse/`` y por ``GET /catalog/listings/?include_pulse=1``
+    para que el catálogo se hidrate en un único viaje de red, sin SQL adicional en caliente.
+    """
+    from django.core.cache import cache
+    from django.db.models import Count, F, Min
+
+    from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
+    from apps.catalog.models import ListingPriceHistory
+
+    cache_key = "vertice:catalog_pulse:v1"
+    if not force_refresh:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+    published_qs = VehicleListing.objects.filter(status="published", category__is_active=True)
+    published_total = published_qs.count()
+    min_price_val = published_qs.aggregate(m=Min("price_eur"))["m"] or 0
+    min_monthly_from_eur = compute_quick_monthly_from_eur(int(min_price_val)) if min_price_val else 0
+
+    q_zero = build_dgt_badge_q("0")
+    q_eco = build_dgt_badge_q("ECO")
+    dgt_eco_zero_count = (
+        published_qs.filter(q_zero | q_eco).count() if (q_zero is not None and q_eco is not None) else 0
+    )
+
+    drops_qs = (
+        ListingPriceHistory.objects.filter(
+            listing__status="published",
+            listing__category__is_active=True,
+            new_price_eur__lt=F("previous_price_eur"),
+        )
+        .select_related("listing", "listing__brand")
+        .order_by("-created_at")
+    )
+    seen_ids: set[int] = set()
+    highlights = []
+    for entry in drops_qs[:12]:
+        if entry.listing_id in seen_ids:
+            continue
+        seen_ids.add(entry.listing_id)
+        highlights.append(
+            {
+                "slug": entry.listing.slug,
+                "title": entry.listing.title,
+                "brand_name": entry.listing.brand.name,
+                "previous_price_eur": entry.previous_price_eur,
+                "new_price_eur": entry.new_price_eur,
+                "drop_eur": int(entry.previous_price_eur) - int(entry.new_price_eur),
+            }
+        )
+        if len(highlights) >= 3:
+            break
+
+    cats_agg = (
+        VehicleCategory.objects.filter(is_active=True)
+        .annotate(
+            published_count=Count("listings", filter=Q(listings__status="published")),
+            from_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
+        )
+        .order_by("display_order", "name")
+    )
+    categories_summary = [
+        {
+            "slug": c.slug,
+            "name": c.name,
+            "published_count": int(c.published_count or 0),
+            "from_price_eur": int(c.from_price_eur or 0),
+        }
+        for c in cats_agg
+    ]
+
+    payload = {
+        "published_total": published_total,
+        "dgt_eco_zero_count": dgt_eco_zero_count,
+        "min_monthly_from_eur": min_monthly_from_eur,
+        "recent_price_drops_count": len(seen_ids),
+        "price_drop_highlights": highlights,
+        "categories_summary": categories_summary,
+    }
+    cache.set(cache_key, payload, timeout=120)
+    return payload
+
+
 class PublicCatalogPulseView(APIView):
     """Métricas agregadas y oportunidades con rebaja reciente calculadas 100 % en servidor para portada."""
 
     permission_classes = [AllowAny]
 
     def get(self, _request):
-        from django.core.cache import cache
-        from django.db.models import Count, F, Min
-
-        from apps.catalog.calculators import build_dgt_badge_q, compute_quick_monthly_from_eur
-        from apps.catalog.models import ListingPriceHistory
-
-        cache_key = "vertice:catalog_pulse:v1"
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return Response(cached, status=status.HTTP_200_OK)
-
-        published_qs = VehicleListing.objects.filter(status="published", category__is_active=True)
-        published_total = published_qs.count()
-        min_price_val = published_qs.aggregate(m=Min("price_eur"))["m"] or 0
-        min_monthly_from_eur = compute_quick_monthly_from_eur(int(min_price_val)) if min_price_val else 0
-
-        q_zero = build_dgt_badge_q("0")
-        q_eco = build_dgt_badge_q("ECO")
-        dgt_eco_zero_count = (
-            published_qs.filter(q_zero | q_eco).count() if (q_zero is not None and q_eco is not None) else 0
-        )
-
-        drops_qs = (
-            ListingPriceHistory.objects.filter(
-                listing__status="published",
-                listing__category__is_active=True,
-                new_price_eur__lt=F("previous_price_eur"),
-            )
-            .select_related("listing", "listing__brand")
-            .order_by("-created_at")
-        )
-        seen_ids: set[int] = set()
-        highlights = []
-        for entry in drops_qs[:12]:
-            if entry.listing_id in seen_ids:
-                continue
-            seen_ids.add(entry.listing_id)
-            highlights.append(
-                {
-                    "slug": entry.listing.slug,
-                    "title": entry.listing.title,
-                    "brand_name": entry.listing.brand.name,
-                    "previous_price_eur": entry.previous_price_eur,
-                    "new_price_eur": entry.new_price_eur,
-                    "drop_eur": int(entry.previous_price_eur) - int(entry.new_price_eur),
-                }
-            )
-            if len(highlights) >= 3:
-                break
-
-        cats_agg = (
-            VehicleCategory.objects.filter(is_active=True)
-            .annotate(
-                published_count=Count("listings", filter=Q(listings__status="published")),
-                from_price_eur=Min("listings__price_eur", filter=Q(listings__status="published")),
-            )
-            .order_by("display_order", "name")
-        )
-        categories_summary = [
-            {
-                "slug": c.slug,
-                "name": c.name,
-                "published_count": int(c.published_count or 0),
-                "from_price_eur": int(c.from_price_eur or 0),
-            }
-            for c in cats_agg
-        ]
-
-        payload = {
-            "published_total": published_total,
-            "dgt_eco_zero_count": dgt_eco_zero_count,
-            "min_monthly_from_eur": min_monthly_from_eur,
-            "recent_price_drops_count": len(seen_ids),
-            "price_drop_highlights": highlights,
-            "categories_summary": categories_summary,
-        }
-        cache.set(cache_key, payload, timeout=120)
-        return Response(payload, status=status.HTTP_200_OK)
+        return Response(build_public_catalog_pulse_payload(), status=status.HTTP_200_OK)
 
 
 class SellerDashboardSummaryView(APIView):

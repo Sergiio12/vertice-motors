@@ -383,7 +383,7 @@ CATALOG_EPOCH_CACHE_KEY = "vertice:catalog_epoch:v1"
 
 CATALOG_CACHE_KEYS = (
     "vertice:catalog_metadata:v2",
-    "vertice:home_curated:anon:v1",
+    "vertice:home_curated:anon:v2",
     "vertice:catalog_pulse:v1",
     "vertice:admin_ribbon_global:v1",
     "vertice:admin_analytics_overview:v1",

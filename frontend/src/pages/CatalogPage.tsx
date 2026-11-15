@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { BellPlus, Calculator, Check, LayoutGrid, Link2, RotateCcw, Rows3, Scale, SlidersHorizontal, Sparkles, TrendingDown, X } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
@@ -185,20 +185,17 @@ export const CatalogPage: React.FC = () => {
     prefetchCatalogDecisionTools();
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  const loadPulseFallback = useCallback(() => {
+    // Solo se usa si una respuesta antigua o parcial no trae el pulso embebido.
     void apiRequest<CatalogPulseResponse>("/api/v1/catalog/pulse/")
       .then((res) => {
-        if (active && res && Array.isArray(res.price_drop_highlights)) {
+        if (res && Array.isArray(res.price_drop_highlights)) {
           setPulse(res);
         }
       })
       .catch(() => {
         // Silencioso en mocks parciales
       });
-    return () => {
-      active = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -209,12 +206,22 @@ export const CatalogPage: React.FC = () => {
     }
     const fetchParams = new URLSearchParams(searchParams);
     fetchParams.set("include_facets", "1");
+    fetchParams.set("include_pulse", "1");
     const url = `/api/v1/catalog/listings/?${fetchParams.toString()}`;
 
-    apiRequest<PaginatedResponse<VehicleListing>>(url, abortCtrl ? { signal: abortCtrl.signal } : {})
+    apiRequest<PaginatedResponse<VehicleListing> & { pulse?: CatalogPulseResponse }>(
+      url,
+      abortCtrl ? { signal: abortCtrl.signal } : {}
+    )
       .then((res) => {
         if (!cancelled) {
           setData(res);
+          // El pulso agregado llega junto al listado: 1 sola petición para hidratar el catálogo.
+          if (res.pulse && Array.isArray(res.pulse.price_drop_highlights)) {
+            setPulse(res.pulse);
+          } else {
+            loadPulseFallback();
+          }
           const trimmedQ = (searchParams.get("q") ?? "").trim();
           if (trimmedQ.length >= 2) {
             setRecentSearches((prev) => {
@@ -246,6 +253,7 @@ export const CatalogPage: React.FC = () => {
             previous: null,
             results: [],
           });
+          loadPulseFallback();
         }
       })
       .finally(() => {
@@ -258,7 +266,7 @@ export const CatalogPage: React.FC = () => {
       cancelled = true;
       abortCtrl?.abort();
     };
-  }, [queryString]);
+  }, [queryString, loadPulseFallback]);
 
   const updateFilter = (key: string, value: string, opts?: { replace?: boolean }) => {
     if (key === "q") {

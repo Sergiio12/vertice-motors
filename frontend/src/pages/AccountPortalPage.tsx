@@ -147,6 +147,8 @@ export const AccountPortalPage: React.FC = () => {
     "all" | "published" | "pending_moderation" | "with_unanswered"
   >("all");
   const [requestsSearch, setRequestsSearch] = useState<string>("");
+  const [bulkListingSelection, setBulkListingSelection] = useState<string[]>([]);
+  const [bulkListingBusy, setBulkListingBusy] = useState(false);
   const [notifications, setNotifications] = useState<AccountNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [copiedListingSlug, setCopiedListingSlug] = useState<string | null>(null);
@@ -389,6 +391,46 @@ export const AccountPortalPage: React.FC = () => {
       setListingActionMsg(
         err instanceof ApiRequestError ? err.message : "No se pudo actualizar el estado."
       );
+    }
+  };
+
+  const toggleBulkListingSelection = (publicId: string) => {
+    setBulkListingSelection((prev) =>
+      prev.includes(publicId) ? prev.filter((id) => id !== publicId) : [...prev, publicId]
+    );
+  };
+
+  const selectBulkPausableListings = () => {
+    setBulkListingSelection(myListings.filter((item) => item.status === "published").map((item) => item.public_id));
+  };
+
+  const handleBulkListingTransition = async (action: "pause" | "resume") => {
+    if (bulkListingSelection.length === 0) return;
+    setBulkListingBusy(true);
+    setListingActionMsg("");
+    try {
+      const res = await apiRequest<{ processed_count: number; skipped_count: number }>(
+        "/api/v1/seller/listings/bulk-transition/",
+        {
+          method: "POST",
+          body: { public_ids: bulkListingSelection, action },
+        }
+      );
+      const verb = action === "pause" ? "pausados" : "reactivados";
+      setListingActionMsg(
+        `${res.processed_count} anuncio(s) ${verb} en una sola operación` +
+          (res.skipped_count > 0 ? ` (${res.skipped_count} sin cambios por estado incompatible).` : ".")
+      );
+      setBulkListingSelection([]);
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudo aplicar la acción masiva sobre los anuncios."
+      );
+    } finally {
+      setBulkListingBusy(false);
     }
   };
 
@@ -997,6 +1039,66 @@ export const AccountPortalPage: React.FC = () => {
                 />
               </div>
 
+              <div
+                role="region"
+                aria-label="Acciones masivas sobre mis anuncios"
+                className="vm-card"
+                style={{
+                  padding: "12px 14px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: "10px",
+                }}
+              >
+                <span style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                  Seleccionados: <strong className="vm-mono">{bulkListingSelection.length}</strong>
+                </span>
+                <button
+                  type="button"
+                  data-testid="btn-select-pausable-listings"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={selectBulkPausableListings}
+                  disabled={bulkListingBusy}
+                >
+                  Seleccionar publicados (
+                  {myListings.filter((item) => item.status === "published").length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-bulk-pause-listings"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={() => void handleBulkListingTransition("pause")}
+                  disabled={bulkListingBusy || bulkListingSelection.length === 0}
+                >
+                  Pausar seleccionados ({bulkListingSelection.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-bulk-resume-listings"
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                  onClick={() => void handleBulkListingTransition("resume")}
+                  disabled={bulkListingBusy || bulkListingSelection.length === 0}
+                >
+                  Reactivar seleccionados ({bulkListingSelection.length})
+                </button>
+                {bulkListingSelection.length > 0 && (
+                  <button
+                    type="button"
+                    className="vm-btn vm-btn-ghost vm-btn-sm"
+                    onClick={() => setBulkListingSelection([])}
+                    disabled={bulkListingBusy}
+                  >
+                    Limpiar selección
+                  </button>
+                )}
+                {bulkListingBusy && (
+                  <span role="status" style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                    Aplicando acción masiva...
+                  </span>
+                )}
+              </div>
+
               {myListings
                 .filter((item) => {
                   if (requestsFilter === "published" && item.status !== "published") return false;
@@ -1037,6 +1139,27 @@ export const AccountPortalPage: React.FC = () => {
                     gap: "12px",
                   }}
                 >
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "10px",
+                      minHeight: "24px",
+                      fontSize: "0.82rem",
+                      color: "var(--vm-text-secondary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid={`chk-bulk-listing-${item.public_id}`}
+                      aria-label={`Seleccionar ${item.title} para acciones masivas`}
+                      checked={bulkListingSelection.includes(item.public_id)}
+                      onChange={() => toggleBulkListingSelection(item.public_id)}
+                      style={{ width: "18px", height: "18px", accentColor: "var(--vm-brand-accent)" }}
+                    />
+                    <span>Seleccionar para acciones masivas</span>
+                  </label>
                   <div
                     style={{
                       display: "flex",
