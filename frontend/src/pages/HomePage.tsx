@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -291,7 +291,9 @@ export const HomePage: React.FC = () => {
     };
   }, [showFeatured, showFaq]);
 
-  const handleToggleFavorite = async (publicId: string) => {
+  // Identidad estable: evita que las tarjetas memoizadas se re-rendericen con cada
+  // avance del carrusel o al escribir en el buscador rápido.
+  const handleToggleFavorite = useCallback(async (publicId: string) => {
     if (!user) {
       navigate("/acceso?next=%2F");
       return;
@@ -323,7 +325,7 @@ export const HomePage: React.FC = () => {
     } catch {
       // Silencioso si la sesión expiró
     }
-  };
+  }, [user, navigate]);
 
   const availableHomeBrands = useMemo(
     () =>
@@ -333,7 +335,7 @@ export const HomePage: React.FC = () => {
     [metadata.brands, category]
   );
 
-  const handleQuickSearch = (e: React.FormEvent) => {
+  const handleQuickSearch = useCallback((e: React.FormEvent) => {
     e.preventDefault();
     const params = new URLSearchParams();
     if (q.trim()) params.set("q", q.trim());
@@ -342,7 +344,7 @@ export const HomePage: React.FC = () => {
     if (maxPrice) params.set("max_price", maxPrice);
     const qs = params.toString();
     navigate(qs ? `/catalogo?${qs}` : "/catalogo");
-  };
+  }, [q, category, brand, maxPrice, navigate]);
 
   const heroTitle = resolveSectionText(
     home.hero_title,

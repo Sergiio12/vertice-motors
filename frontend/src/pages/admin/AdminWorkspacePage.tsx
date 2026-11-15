@@ -685,6 +685,43 @@ export const AdminWorkspacePage: React.FC = () => {
     }
   };
 
+  const handleApproveAllReady = async () => {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        processed_count: number;
+        skipped_count: number;
+        pending_remaining: number;
+      }>("/api/v1/admin/moderation/listings/approve-ready/", {
+        method: "POST",
+        body: {},
+      });
+      await loadModeration();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+      }
+      const processed = res?.processed_count ?? 0;
+      const skipped = res?.skipped_count ?? 0;
+      setFeedback({
+        ok: true,
+        text:
+          processed > 0
+            ? `${processed} anuncio(s) completos publicados en 1 clic${
+                skipped > 0 ? ` · ${skipped} pendiente(s) requieren revisión manual` : ""
+              }.`
+            : "Ningún anuncio pendiente cumple todavía los criterios automáticos de publicación.",
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text:
+          err instanceof ApiRequestError
+            ? err.message
+            : "No se pudo publicar en lote los anuncios completos.",
+      });
+    }
+  };
+
   const handleBulkModAction = async (
     action: "approve" | "reject" | "draft" | "withdraw" | "feature" | "unfeature"
   ) => {
@@ -1335,30 +1372,36 @@ export const AdminWorkspacePage: React.FC = () => {
                       <strong className="vm-mono" style={{ fontSize: "1.15rem", color: "var(--vm-brand-accent)" }}>
                         {modTriageSummary.ready_to_publish_count}
                       </strong>
-                      {filteredModListings.some(
-                        (item) =>
-                          item.status === "pending_moderation" &&
-                          item.moderation_readiness_es === "Listo para publicar" &&
-                          !item.price_triage?.is_anomalous
-                      ) && (
-                        <button
-                          type="button"
-                          className="vm-btn vm-btn-secondary vm-btn-sm"
-                          style={{ minHeight: "32px", padding: "4px 10px", fontSize: "0.75rem" }}
-                          onClick={() => {
-                            const readyIds = filteredModListings
-                              .filter(
-                                (item) =>
-                                  item.status === "pending_moderation" &&
-                                  item.moderation_readiness_es === "Listo para publicar" &&
-                                  !item.price_triage?.is_anomalous
-                              )
-                              .map((item) => item.public_id);
-                            setSelectedListingIds(readyIds);
-                          }}
-                        >
-                          Seleccionar listos para aprobar
-                        </button>
+                      {modTriageSummary.ready_to_publish_count > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="btn-approve-all-ready"
+                            className="vm-btn vm-btn-primary vm-btn-sm"
+                            style={{ minHeight: "32px", padding: "4px 10px", fontSize: "0.75rem" }}
+                            onClick={() => void handleApproveAllReady()}
+                          >
+                            Aprobar listos ({modTriageSummary.ready_to_publish_count})
+                          </button>
+                          <button
+                            type="button"
+                            className="vm-btn vm-btn-secondary vm-btn-sm"
+                            style={{ minHeight: "32px", padding: "4px 10px", fontSize: "0.75rem" }}
+                            onClick={() => {
+                              const readyIds = filteredModListings
+                                .filter(
+                                  (item) =>
+                                    item.status === "pending_moderation" &&
+                                    item.moderation_readiness_es === "Listo para publicar" &&
+                                    !item.price_triage?.is_anomalous
+                                )
+                                .map((item) => item.public_id);
+                              setSelectedListingIds(readyIds);
+                            }}
+                          >
+                            Seleccionar listos para aprobar
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

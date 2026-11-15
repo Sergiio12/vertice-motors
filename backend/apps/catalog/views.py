@@ -1755,15 +1755,18 @@ class AdminModerationQueueView(APIView):
                 )
             row["quick_review_templates_es"] = templates
 
+        # El triaje se refiere exclusivamente a la cola de revisión: los anuncios ya publicados
+        # (o borradores) no deben inflar el contador del botón de publicación en 1 clic.
+        pending_rows = [r for r in serialized if r.get("status") == "pending_moderation"]
         ready_cnt = sum(
             1
-            for r in serialized
+            for r in pending_rows
             if r.get("moderation_readiness_es") == "Listo para publicar"
             and not bool((r.get("price_triage") or {}).get("is_anomalous"))
         )
         missing_data_cnt = sum(
             1
-            for r in serialized
+            for r in pending_rows
             if r.get("moderation_readiness_es") == "Revisar fotografías o detalles antes de aprobar"
         )
         anomaly_cnt = sum(
@@ -1885,6 +1888,86 @@ class AdminModerationBulkDecisionView(APIView):
                 "skipped_count": skipped_count,
                 "processed_ids": processed_ids,
             }
+        )
+
+
+class AdminModerationApproveReadyView(APIView):
+    """Publica en 1 clic todos los anuncios pendientes que ya cumplen los criterios de revisión."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+    MAX_READY_BATCH = 50
+    MIN_DESCRIPTION_CHARS = 40
+    PRICE_ANOMALY_THRESHOLD_PCT = 32.0
+
+    def post(self, request):
+        from apps.catalog.calculators import compute_market_price_indicator
+        from apps.catalog.services import apply_listing_transition
+
+        candidates = list(
+            VehicleListing.objects.filter(status="pending_moderation")
+            .select_related("category", "brand", "owner")
+            .prefetch_related("images")
+            .order_by("updated_at")[: self.MAX_READY_BATCH]
+        )
+
+        ready: list[VehicleListing] = []
+        skipped_count = 0
+        for listing in candidates:
+            photo_count = len(list(listing.images.all()))
+            desc_len = len((listing.description or "").strip())
+            if photo_count < 1 or desc_len < self.MIN_DESCRIPTION_CHARS:
+                skipped_count += 1
+                continue
+            indicator = compute_market_price_indicator(
+                category_slug=listing.category.slug,
+                year=listing.year,
+                mileage_km=listing.mileage_km,
+                power_cv=listing.power_cv,
+                fuel_type=listing.fuel_type,
+                transmission=listing.transmission,
+                price_eur=listing.price_eur,
+            )
+            if abs(float(indicator.get("deviation_pct", 0.0) or 0.0)) >= self.PRICE_ANOMALY_THRESHOLD_PCT:
+                skipped_count += 1
+                continue
+            ready.append(listing)
+
+        processed_ids: list[str] = []
+        notes = str(request.data.get("notes", "")).strip() or "Revisión automática de fichas completas."
+        with transaction.atomic():
+            for listing in ready:
+                try:
+                    apply_listing_transition(
+                        listing=listing, action="approve", actor=request.user, notes=notes
+                    )
+                    processed_ids.append(str(listing.public_id))
+                except Exception:  # noqa: BLE001
+                    skipped_count += 1
+
+            if processed_ids:
+                record_audit_event(
+                    domain="moderation",
+                    action="admin_listings_approved_ready",
+                    summary=(
+                        f"{len(processed_ids)} anuncio(s) completos publicados en una sola operación "
+                        f"({skipped_count} pendiente(s) que requieren revisión manual)."
+                    ),
+                    actor=request.user,
+                    request=request,
+                    target_type="VehicleListingBatch",
+                    target_id=f"ready-{len(processed_ids)}",
+                    metadata={"processed_count": len(processed_ids), "skipped_count": skipped_count},
+                )
+
+        return Response(
+            {
+                "processed_count": len(processed_ids),
+                "skipped_count": skipped_count,
+                "processed_ids": processed_ids,
+                "pending_remaining": VehicleListing.objects.filter(status="pending_moderation").count(),
+            },
+            status=status.HTTP_200_OK,
         )
 
 

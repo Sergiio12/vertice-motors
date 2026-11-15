@@ -220,6 +220,9 @@ def test_tier49_seller_trust_catalog_facets_saved_alert_best_match_and_moderatio
     mod_body = mod_res.json()
     triage = mod_body["triage_summary"]
     assert triage["visible_count"] == 5
-    assert triage["ready_to_publish_count"] >= 1
+    # El contador de "listos" se limita a la cola pendiente: el único pendiente tiene precio
+    # anómalo y descripción breve, así que no puede publicarse en 1 clic.
+    assert triage["ready_to_publish_count"] == 0
+    assert triage["needs_attention_count"] >= 1
     assert triage["price_anomaly_count"] >= 1
     assert triage["featured_count"] == 1

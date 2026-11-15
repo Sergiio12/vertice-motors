@@ -109,6 +109,11 @@ urlpatterns = [
     path("seller/appointments/<uuid:public_id>/", views.SellerAppointmentDetailView.as_view(), name="seller-appointment-detail"),
     path("admin/moderation/listings/", views.AdminModerationQueueView.as_view(), name="admin-moderation-listings"),
     path(
+        "admin/moderation/listings/approve-ready/",
+        views.AdminModerationApproveReadyView.as_view(),
+        name="admin-moderation-approve-ready",
+    ),
+    path(
         "admin/moderation/listings/bulk-decision/",
         views.AdminModerationBulkDecisionView.as_view(),
         name="admin-moderation-bulk-decision",
