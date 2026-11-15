@@ -6,7 +6,8 @@ import io
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Avg, Count, Max, Min, Q, Sum
+from django.db.models import Avg, BooleanField, Count, Max, Min, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -501,6 +502,42 @@ class PublicListingDetailView(APIView):
         return Response(payload)
 
 
+def _scalar_subquery_count(queryset) -> Coalesce:
+    """Conteo correlacionado reutilizable como anotación (evita una consulta por métrica)."""
+    return Coalesce(
+        Subquery(queryset.values("listing").annotate(c=Count("id")).values("c")[:1]),
+        Value(0),
+    )
+
+
+def annotate_viewer_favorited(queryset, user):
+    """Marca si el usuario que consulta tiene guardado cada anuncio dentro del propio SELECT."""
+    from django.db.models import Exists
+
+    if user is None or not getattr(user, "is_authenticated", False):
+        return queryset.annotate(_is_fav_by_viewer=Value(False, output_field=BooleanField()))
+    return queryset.annotate(
+        _is_fav_by_viewer=Exists(Favorite.objects.filter(user=user, listing=OuterRef("pk")))
+    )
+
+
+def with_seller_traction(queryset):
+    """Añade la tracción comercial de cada anuncio (guardados, consultas y citas) en el mismo SELECT."""
+    from apps.catalog.models import SellerContactRequest as _Inquiry
+    from apps.catalog.models import ViewingAppointment as _Appointment
+
+    return queryset.annotate(
+        _traction_favs=_scalar_subquery_count(Favorite.objects.filter(listing=OuterRef("pk"))),
+        _traction_inq_total=_scalar_subquery_count(_Inquiry.objects.filter(listing=OuterRef("pk"))),
+        _traction_inq_open=_scalar_subquery_count(
+            _Inquiry.objects.filter(listing=OuterRef("pk"), status__in=("new", "read"))
+        ),
+        _traction_appts=_scalar_subquery_count(
+            _Appointment.objects.filter(listing=OuterRef("pk")).exclude(status="cancelled")
+        ),
+    )
+
+
 class SellerListingListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -508,8 +545,9 @@ class SellerListingListCreateView(APIView):
         from apps.catalog.serializers import build_bulk_seller_stats_cache
 
         is_admin = request.user.has_platform_perm("moderation.review_listings")
-        base_qs = (
-            VehicleListing.objects.select_related("category", "brand", "owner")
+        base_qs = annotate_viewer_favorited(
+            with_seller_traction(
+                VehicleListing.objects.select_related("category", "brand", "owner")
             .defer(
                 "owner__password",
                 "owner__mfa_secret",
@@ -517,7 +555,9 @@ class SellerListingListCreateView(APIView):
                 "owner__custom_permissions",
                 "owner__sanction_reason",
             )
-            .prefetch_related("images", "price_history")
+                .prefetch_related("images", "price_history")
+            ),
+            request.user,
         )
         if is_admin and str(request.query_params.get("scope", "")).strip() == "all":
             qs = base_qs.order_by("-updated_at")[:150]
@@ -527,51 +567,30 @@ class SellerListingListCreateView(APIView):
             qs = base_qs.filter(owner=request.user).exclude(status="draft").order_by("-updated_at")
 
         items = list(qs)
+        viewer_fav_ids = {v.pk for v in items if getattr(v, "_is_fav_by_viewer", False)}
         serialized = VehicleListingDetailSerializer(
             items,
             many=True,
             context={
                 "request": request,
-                "favorited_ids": _user_favorited_ids(request),
+                "favorited_ids": viewer_fav_ids,
                 "_seller_stats_cache": build_bulk_seller_stats_cache(items),
             },
         ).data
 
         if items:
-            listing_ids = [v.pk for v in items]
-            fav_map = {
-                row["listing_id"]: int(row["cnt"])
-                for row in Favorite.objects.filter(listing_id__in=listing_ids)
-                .values("listing_id")
-                .annotate(cnt=Count("id"))
-            }
-            inq_map: dict[int, tuple[int, int]] = {
-                row["listing_id"]: (int(row["total"]), int(row["unanswered"]))
-                for row in SellerContactRequest.objects.filter(listing_id__in=listing_ids)
-                .values("listing_id")
-                .annotate(
-                    total=Count("id"),
-                    unanswered=Count("id", filter=Q(status__in=("new", "read"))),
-                )
-            }
-            appt_map = {
-                row["listing_id"]: int(row["cnt"])
-                for row in ViewingAppointment.objects.filter(listing_id__in=listing_ids)
-                .exclude(status="cancelled")
-                .values("listing_id")
-                .annotate(cnt=Count("id"))
-            }
             now = timezone.now()
             for raw_obj, row in zip(items, serialized, strict=False):
-                inq_total, inq_unanswered = inq_map.get(raw_obj.pk, (0, 0))
                 days_on_market: int | None = None
                 if raw_obj.status == "published" and raw_obj.published_at is not None:
                     days_on_market = max(0, (now - raw_obj.published_at).days)
+                # Tracción por anuncio resuelta en subconsultas anotadas dentro del propio SELECT
+                # del listado (antes: 3 consultas agregadas adicionales por cada carga del panel).
                 row["seller_traction"] = {
-                    "favorites_count": fav_map.get(raw_obj.pk, 0),
-                    "inquiries_count": inq_total,
-                    "unanswered_inquiries_count": inq_unanswered,
-                    "appointments_count": appt_map.get(raw_obj.pk, 0),
+                    "favorites_count": int(getattr(raw_obj, "_traction_favs", 0) or 0),
+                    "inquiries_count": int(getattr(raw_obj, "_traction_inq_total", 0) or 0),
+                    "unanswered_inquiries_count": int(getattr(raw_obj, "_traction_inq_open", 0) or 0),
+                    "appointments_count": int(getattr(raw_obj, "_traction_appts", 0) or 0),
                     "days_on_market": days_on_market,
                 }
 
@@ -1127,6 +1146,21 @@ class SellerListingImageDeleteView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def annotate_recent_price_drop(queryset):
+    """Anota la mayor rebaja verificada de cada anuncio dentro del propio SELECT."""
+    from django.db.models import F
+
+    from apps.catalog.models import ListingPriceHistory
+
+    drops = (
+        ListingPriceHistory.objects.filter(listing=OuterRef("pk"), new_price_eur__lt=F("previous_price_eur"))
+        .values("listing")
+        .annotate(d=Max(F("previous_price_eur") - F("new_price_eur")))
+        .values("d")[:1]
+    )
+    return queryset.annotate(_recent_drop_eur=Coalesce(Subquery(drops), Value(0)))
+
+
 def _favorites_extra_payload(request) -> dict:
     """Alertas de búsqueda embebidas en la respuesta de favoritos (pestaña «Guardados» en 1 petición)."""
     if str(request.query_params.get("include_alerts", "")).lower() not in ("1", "true"):
@@ -1151,13 +1185,15 @@ class FavoriteListToggleView(APIView):
             return Response({"results": [], "disabled": True})
 
         fav_listings = list(
-            VehicleListing.objects.filter(
-                favorited_by__user=request.user,
-                status__in=["published", "sold"],
+            annotate_recent_price_drop(
+                VehicleListing.objects.filter(
+                    favorited_by__user=request.user,
+                    status__in=["published", "sold"],
+                )
+                .select_related("category", "brand")
+                .defer("description", "moderation_notes")
+                .prefetch_related("images")
             )
-            .select_related("category", "brand")
-            .defer("description", "moderation_notes")
-            .prefetch_related("images", "price_history")
         )
         ser = VehicleListingListSerializer(
             fav_listings,
@@ -1177,15 +1213,15 @@ class FavoriteListToggleView(APIView):
             if str((row.get("environmental_badge") or {}).get("code") or "") in ("0", "ECO")
         )
 
+        # La mayor rebaja por anuncio llega anotada desde el propio SELECT (sin consulta extra).
         dropped_listing_ids: set[int] = set()
         max_drop_eur = 0
         for v in fav_listings:
-            for h_obj in v.price_history.all():
-                if int(h_obj.new_price_eur) < int(h_obj.previous_price_eur):
-                    dropped_listing_ids.add(int(v.id))
-                    diff = int(h_obj.previous_price_eur) - int(h_obj.new_price_eur)
-                    if diff > max_drop_eur:
-                        max_drop_eur = diff
+            diff = int(getattr(v, "_recent_drop_eur", 0) or 0)
+            if diff > 0:
+                dropped_listing_ids.add(int(v.id))
+                if diff > max_drop_eur:
+                    max_drop_eur = diff
 
         for v_obj, row in zip(fav_listings, ser_data, strict=False):
             row["has_recent_price_drop"] = int(v_obj.id) in dropped_listing_ids
@@ -2578,6 +2614,71 @@ class AdminOperationsCommunicationsView(APIView):
         return Response(build_admin_communications_payload())
 
 
+class AdminOperationAppointmentBulkConfirmView(APIView):
+    """Confirma en 1 clic todas las citas pendientes de la exposición y avisa a cada solicitante."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+    MAX_BULK_IDS = 50
+
+    def post(self, request):
+        from apps.catalog.models import ViewingAppointment as _Appointment
+
+        pending_qs = _Appointment.objects.filter(status="pending").select_related("listing")
+        raw_ids = request.data.get("public_ids")
+        if raw_ids is not None:
+            if not isinstance(raw_ids, list) or not raw_ids:
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_bulk_selection",
+                            "message": "Seleccione al menos una cita para confirmar.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            pending_qs = pending_qs.filter(public_id__in=[str(i) for i in raw_ids][: self.MAX_BULK_IDS])
+
+        targets = list(pending_qs[: self.MAX_BULK_IDS])
+        if not targets:
+            return Response({"confirmed_count": 0, "pending_remaining": 0}, status=status.HTTP_200_OK)
+
+        from apps.notifications.models import InAppNotification
+
+        with transaction.atomic():
+            _Appointment.objects.filter(pk__in=[a.pk for a in targets]).update(status="confirmed")
+            InAppNotification.objects.bulk_create(
+                [
+                    InAppNotification(
+                        recipient_id=a.requester_user_id,
+                        category="system",
+                        title=f"Cita confirmada: {a.listing.title}"[:180],
+                        body=f"Su cita para '{a.listing.title}' ha quedado confirmada por la exposición.",
+                        action_url=f"/vehiculo/{a.listing.slug}",
+                    )
+                    for a in targets
+                    if a.requester_user_id
+                ]
+            )
+            record_audit_event(
+                domain="moderation",
+                action="admin_appointments_bulk_confirmed",
+                summary=f"{len(targets)} cita(s) de exposición confirmadas en una sola operación.",
+                actor=request.user,
+                request=request,
+                target_type="ViewingAppointment",
+                metadata={"confirmed_count": len(targets)},
+            )
+
+        return Response(
+            {
+                "confirmed_count": len(targets),
+                "pending_remaining": _Appointment.objects.filter(status="pending").count(),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class AdminOperationAppointmentUpdateView(APIView):
     """Gestión directa por administración de citas de exposición (confirmar, completar o cancelar)."""
 
@@ -2696,6 +2797,66 @@ class AdminOperationInquiryUpdateView(APIView):
                 "status": inquiry.status,
                 "status_label": status_labels[new_status],
             }
+        )
+
+
+class AdminOperationInquiryBulkAnswerView(APIView):
+    """Cierra en 1 clic toda la bandeja de consultas comerciales pendientes de atender."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+    MAX_BULK_IDS = 50
+
+    def post(self, request):
+        from apps.catalog.models import SellerContactRequest as _Inquiry
+
+        pending_qs = _Inquiry.objects.filter(status__in=("new", "read"))
+        raw_ids = request.data.get("ids")
+        if raw_ids is not None:
+            if not isinstance(raw_ids, list) or not raw_ids:
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_bulk_selection",
+                            "message": "Seleccione al menos una consulta para marcar como atendida.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                clean_ids = sorted({int(item) for item in raw_ids})[: self.MAX_BULK_IDS]
+            except (TypeError, ValueError):
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_bulk_selection",
+                            "message": "Los identificadores de consulta no son válidos.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            pending_qs = pending_qs.filter(pk__in=clean_ids)
+
+        now = timezone.now()
+        with transaction.atomic():
+            updated = pending_qs.update(status="answered", replied_at=now)
+            if updated:
+                record_audit_event(
+                    domain="moderation",
+                    action="admin_inquiries_bulk_answered",
+                    summary=f"{updated} consulta(s) comercial(es) marcadas como atendidas en una sola operación.",
+                    actor=request.user,
+                    request=request,
+                    target_type="SellerContactRequest",
+                    metadata={"answered_count": updated},
+                )
+
+        return Response(
+            {
+                "answered_count": updated,
+                "pending_remaining": _Inquiry.objects.filter(status__in=("new", "read")).count(),
+            },
+            status=status.HTTP_200_OK,
         )
 
 
@@ -4931,48 +5092,65 @@ class PublicCatalogPulseView(APIView):
 def build_seller_dashboard_summary(user) -> dict:
     """Resumen comercial del vendedor autenticado, reutilizable por su endpoint y por el listado unificado."""
     from django.db import connection
-    from django.db.models import Sum
 
-    from apps.catalog.models import ViewingAppointment
+    # Una única consulta agrega el inventario propio y su tracción comercial
+    # (antes: 1 aggregate del ORM + 1 cursor SQL = 2 viajes a base de datos).
+    listing_tbl = connection.ops.quote_name(VehicleListing._meta.db_table)
+    fav_tbl = connection.ops.quote_name(Favorite._meta.db_table)
+    inq_tbl = connection.ops.quote_name(SellerContactRequest._meta.db_table)
+    appt_tbl = connection.ops.quote_name(ViewingAppointment._meta.db_table)
+    status_col = connection.ops.quote_name("status")
+    price_col = connection.ops.quote_name("price_eur")
+    owner_col = connection.ops.quote_name("owner_id")
+    uid = int(user.id)
+    with connection.cursor() as cur:
+        cur.execute(
+            f"SELECT COUNT(*), "
+            f"COUNT(*) FILTER (WHERE {status_col} = %s), "
+            f"COUNT(*) FILTER (WHERE {status_col} = %s), "
+            f"COUNT(*) FILTER (WHERE {status_col} = %s), "
+            f"COUNT(*) FILTER (WHERE {status_col} = %s), "
+            f"COALESCE(SUM({price_col}) FILTER (WHERE {status_col} IN (%s, %s)), 0), "
+            f"(SELECT COUNT(*) FROM {fav_tbl} f INNER JOIN {listing_tbl} l ON f.listing_id = l.id WHERE l.owner_id = %s), "
+            f"(SELECT COUNT(*) FROM {inq_tbl} i INNER JOIN {listing_tbl} l ON i.listing_id = l.id WHERE l.owner_id = %s AND i.status = %s), "
+            f"(SELECT COUNT(*) FROM {appt_tbl} a INNER JOIN {listing_tbl} l ON a.listing_id = l.id WHERE l.owner_id = %s AND a.status = %s) "
+            f"FROM {listing_tbl} WHERE {owner_col} = %s",
+            [
+                "published",
+                "pending_moderation",
+                "draft",
+                "sold",
+                "published",
+                "pending_moderation",
+                uid,
+                uid,
+                "new",
+                uid,
+                "pending",
+                uid,
+            ],
+        )
+        (
+            total_count,
+            published_count,
+            pending_moderation_count,
+            draft_count,
+            sold_count,
+            total_portfolio_eur,
+            fav_cnt,
+            inq_cnt,
+            appt_cnt,
+        ) = cur.fetchone()
 
-    request_user = user
-    own_agg = VehicleListing.objects.filter(owner=request_user).aggregate(
-        total_count=Count("id"),
-        published_count=Count("id", filter=Q(status="published")),
-        pending_moderation_count=Count("id", filter=Q(status="pending_moderation")),
-        draft_count=Count("id", filter=Q(status="draft")),
-        sold_count=Count("id", filter=Q(status="sold")),
-        portfolio_sum=Sum("price_eur", filter=Q(status__in=["published", "pending_moderation"])),
-    )
-    total_count = int(own_agg["total_count"] or 0)
-    published_count = int(own_agg["published_count"] or 0)
-    pending_moderation_count = int(own_agg["pending_moderation_count"] or 0)
-    draft_count = int(own_agg["draft_count"] or 0)
-    sold_count = int(own_agg["sold_count"] or 0)
-    total_portfolio_eur = int(own_agg["portfolio_sum"] or 0)
-
-    if total_count > 0:
-        listing_tbl = connection.ops.quote_name(VehicleListing._meta.db_table)
-        fav_tbl = connection.ops.quote_name(Favorite._meta.db_table)
-        inq_tbl = connection.ops.quote_name(SellerContactRequest._meta.db_table)
-        appt_tbl = connection.ops.quote_name(ViewingAppointment._meta.db_table)
-        uid = int(request_user.id)
-        with connection.cursor() as cur:
-            cur.execute(
-                f"SELECT "
-                f"(SELECT COUNT(*) FROM {fav_tbl} f INNER JOIN {listing_tbl} l ON f.listing_id = l.id WHERE l.owner_id = %s), "
-                f"(SELECT COUNT(*) FROM {inq_tbl} i INNER JOIN {listing_tbl} l ON i.listing_id = l.id WHERE l.owner_id = %s AND i.status = %s), "
-                f"(SELECT COUNT(*) FROM {appt_tbl} a INNER JOIN {listing_tbl} l ON a.listing_id = l.id WHERE l.owner_id = %s AND a.status = %s)",
-                [uid, uid, "new", uid, "pending"],
-            )
-            fav_cnt, inq_cnt, appt_cnt = cur.fetchone()
-        favorites_received_count = int(fav_cnt or 0)
-        unanswered_inquiries_count = int(inq_cnt or 0)
-        pending_appointments_count = int(appt_cnt or 0)
-    else:
-        favorites_received_count = 0
-        unanswered_inquiries_count = 0
-        pending_appointments_count = 0
+    total_count = int(total_count or 0)
+    published_count = int(published_count or 0)
+    pending_moderation_count = int(pending_moderation_count or 0)
+    draft_count = int(draft_count or 0)
+    sold_count = int(sold_count or 0)
+    total_portfolio_eur = int(total_portfolio_eur or 0)
+    favorites_received_count = int(fav_cnt or 0)
+    unanswered_inquiries_count = int(inq_cnt or 0)
+    pending_appointments_count = int(appt_cnt or 0)
 
     tips: list[str] = []
     if unanswered_inquiries_count > 0:

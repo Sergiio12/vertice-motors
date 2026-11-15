@@ -137,9 +137,19 @@ urlpatterns = [
         name="admin-operations-communications",
     ),
     path(
+        "admin/operations/appointments/bulk-confirm/",
+        views.AdminOperationAppointmentBulkConfirmView.as_view(),
+        name="admin-operations-appointments-bulk-confirm",
+    ),
+    path(
         "admin/operations/appointments/<uuid:public_id>/",
         views.AdminOperationAppointmentUpdateView.as_view(),
         name="admin-operations-appointment-detail",
+    ),
+    path(
+        "admin/operations/inquiries/bulk-answer/",
+        views.AdminOperationInquiryBulkAnswerView.as_view(),
+        name="admin-operations-inquiries-bulk-answer",
     ),
     path(
         "admin/operations/inquiries/<int:pk>/",

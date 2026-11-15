@@ -272,6 +272,36 @@ export const AdminAnalyticsTab: React.FC = () => {
     }
   };
 
+  const handleBulkAnswerInquiries = async () => {
+    setCommLoading(true);
+    try {
+      await apiRequest("/api/v1/admin/operations/inquiries/bulk-answer/", {
+        method: "POST",
+        body: {},
+      });
+      await loadCommunicationsInbox();
+    } catch {
+      // Silencioso: la bandeja conserva su estado real
+    } finally {
+      setCommLoading(false);
+    }
+  };
+
+  const handleBulkConfirmAppointments = async () => {
+    setCommLoading(true);
+    try {
+      await apiRequest("/api/v1/admin/operations/appointments/bulk-confirm/", {
+        method: "POST",
+        body: {},
+      });
+      await loadCommunicationsInbox();
+    } catch {
+      // Silencioso: la bandeja conserva su estado real
+    } finally {
+      setCommLoading(false);
+    }
+  };
+
   const handleExportCommunicationsCsv = () => {
     if (!communications) return;
     const esc = (raw: string) => {
@@ -888,6 +918,30 @@ export const AdminAnalyticsTab: React.FC = () => {
                     <Download size={14} aria-hidden="true" /> Exportar bandeja CSV
                   </button>
                 )}
+              {(communications?.inquiries ?? []).some((inq) => inq.status === "new") && (
+                <button
+                  type="button"
+                  data-testid="btn-bulk-answer-inquiries"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={() => void handleBulkAnswerInquiries()}
+                >
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  Atender toda la bandeja (
+                  {(communications?.inquiries ?? []).filter((inq) => inq.status === "new").length})
+                </button>
+              )}
+              {(communications?.appointments ?? []).some((appt) => appt.status === "pending") && (
+                <button
+                  type="button"
+                  data-testid="btn-bulk-confirm-appointments"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={() => void handleBulkConfirmAppointments()}
+                >
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  Confirmar toda la agenda (
+                  {(communications?.appointments ?? []).filter((appt) => appt.status === "pending").length})
+                </button>
+              )}
               <button
                 type="button"
                 className="vm-btn vm-btn-ghost vm-btn-sm"
