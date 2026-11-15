@@ -110,6 +110,15 @@ function randomHexNonce(byteLen = 16): string {
   return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * ¿Puede este navegador descomprimir sobres sellados? (DEFLATE antes de AES-256-GCM).
+ * Solo entonces anunciamos `X-Vertice-Accept-Compressed`, de modo que los clientes antiguos
+ * siguen recibiendo exactamente el mismo formato que antes.
+ */
+const SUPPORTS_SEALED_DEFLATE =
+  typeof globalThis.DecompressionStream === "function" &&
+  typeof globalThis.TextDecoder === "function";
+
 function normalizePathOnly(rawUrl: string): string {
   const qIdx = rawUrl.indexOf("?");
   return qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
@@ -299,7 +308,7 @@ async function unsealJsonResponse(
   channel: ActiveCryptoChannel,
   statusCode: number,
   pathOnly: string,
-  envelope: { iv: string; ts: number; ct: string },
+  envelope: { iv: string; ts: number; ct: string; z?: string },
   expectedReqId: string,
   echoedReqId: string
 ): Promise<unknown> {
@@ -342,7 +351,32 @@ async function unsealJsonResponse(
       "Respuesta bloqueada por seguridad: la autenticación criptográfica AES-256-GCM vinculada a la petición falló."
     );
   }
-  return JSON.parse(new TextDecoder().decode(plainBuf)) as unknown;
+  const decoded =
+    envelope.z === "deflate" ? await inflateRawDeflate(plainBuf) : plainBuf;
+  return JSON.parse(new TextDecoder().decode(decoded)) as unknown;
+}
+
+async function inflateRawDeflate(buffer: ArrayBuffer): Promise<ArrayBuffer> {
+  if (typeof globalThis.DecompressionStream !== "function") {
+    throw new ApiRequestError(
+      502,
+      "compression_unsupported",
+      "Este navegador no puede descomprimir la respuesta protegida. Actualícelo para continuar."
+    );
+  }
+  const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(buffer.slice(0)));
+      controller.close();
+    },
+  });
+  const inflated = source.pipeThrough(
+    new DecompressionStream("deflate-raw") as unknown as ReadableWritablePair<
+      Uint8Array<ArrayBuffer>,
+      Uint8Array<ArrayBuffer>
+    >
+  );
+  return await new Response(inflated).arrayBuffer();
 }
 
 async function ensureCsrfToken(): Promise<string> {
@@ -492,23 +526,27 @@ async function executeApiRequest<T>(
     if (channel) {
       headers["X-Vertice-Channel"] = channel.channelId;
       headers["X-Vertice-Accept-Encrypted"] = "1";
+      if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
     }
   } else if (channel && (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE")) {
     wireBody = await sealJsonBody(channel, method, pathOnly, options.body);
     headers["X-Vertice-Channel"] = channel.channelId;
     headers["X-Vertice-Encrypted"] = "1";
     headers["X-Vertice-Accept-Encrypted"] = "1";
+    if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
   } else {
     wireBody = JSON.stringify(options.body);
     if (channel) {
       headers["X-Vertice-Channel"] = channel.channelId;
       headers["X-Vertice-Accept-Encrypted"] = "1";
+      if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
     }
   }
 
   if (channel && options.body === undefined) {
     headers["X-Vertice-Channel"] = channel.channelId;
     headers["X-Vertice-Accept-Encrypted"] = "1";
+    if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
   }
 
   const response = await fetch(wireUrl, {

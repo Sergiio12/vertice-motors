@@ -113,6 +113,10 @@ class ApiPerimeterAndCryptoMiddleware:
             remote_addr=str(request.META.get("REMOTE_ADDR", "")),
             user_agent=str(request.META.get("HTTP_USER_AGENT", "")),
         )
+        # El cliente anuncia si sabe descomprimir sobres sellados (DEFLATE antes de AES-GCM).
+        accepts_compressed = (
+            str(request.headers.get("X-Vertice-Accept-Compressed", "")).strip() == "1"
+        )
         strict_channel_mode = (
             bool(getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False))
             and path not in EXEMPT_FROM_MANDATORY_CHANNEL
@@ -273,10 +277,13 @@ class ApiPerimeterAndCryptoMiddleware:
                     plaintext_bytes=response.content,
                     client_fingerprint=client_fp,
                     request_id=clean_req_id,
+                    compress=accepts_compressed,
                 )
                 response.content = sealed
                 response["Content-Length"] = str(len(sealed))
                 response["X-Vertice-Encrypted"] = "1"
+                if '"z":"deflate"' in sealed.decode("latin-1", "ignore"):
+                    response["X-Vertice-Content-Encoding"] = "deflate"
             except EnvelopeSecurityError:
                 pass
 
