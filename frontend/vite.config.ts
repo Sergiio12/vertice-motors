@@ -32,6 +32,25 @@ export default defineConfig({
     host: "0.0.0.0",
     port: 4173,
     allowedHosts: true,
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: false,
+        xfwd: true,
+      },
+      "/media/uploads": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: false,
+      },
+      "/robots.txt": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: false,
+      },
+      "/sitemap.xml": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: false,
+      },
+    },
   },
   build: {
     rollupOptions: {

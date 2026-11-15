@@ -74,40 +74,45 @@ def invalidate_catalog_metadata_cache() -> None:
     bump_catalog_cache_epoch()
 
 
+def build_public_catalog_metadata_payload() -> dict:
+    """Metadatos del catálogo (categorías, marcas, modelos y atributos) servidos desde caché compartida."""
+    from django.core.cache import cache
+
+    cached = cache.get(CATALOG_METADATA_CACHE_KEY)
+    if isinstance(cached, dict):
+        return cached
+
+    published_by_brand = {
+        row["brand_id"]: int(row["cnt"])
+        for row in VehicleListing.objects.filter(status="published")
+        .values("brand_id")
+        .annotate(cnt=Count("id"))
+    }
+    categories = VehicleCategory.objects.filter(is_active=True)
+    brands = Brand.objects.filter(is_active=True).prefetch_related("categories")
+    models_qs = VehicleModel.objects.filter(is_active=True).select_related("brand", "category")
+    attrs = DynamicAttributeDefinition.objects.filter(is_active=True, category__is_active=True).select_related(
+        "category"
+    )
+    payload = {
+        "categories": VehicleCategorySerializer(categories, many=True).data,
+        "brands": BrandSerializer(
+            brands,
+            many=True,
+            context={"published_by_brand": published_by_brand},
+        ).data,
+        "models": VehicleModelSerializer(models_qs, many=True).data,
+        "dynamicAttributes": DynamicAttributeDefinitionSerializer(attrs, many=True).data,
+    }
+    cache.set(CATALOG_METADATA_CACHE_KEY, payload, timeout=300)
+    return payload
+
+
 class CatalogMetadataView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        from django.core.cache import cache
-
-        cached = cache.get(CATALOG_METADATA_CACHE_KEY)
-        if isinstance(cached, dict):
-            return Response(cached)
-
-        published_by_brand = {
-            row["brand_id"]: int(row["cnt"])
-            for row in VehicleListing.objects.filter(status="published")
-            .values("brand_id")
-            .annotate(cnt=Count("id"))
-        }
-        categories = VehicleCategory.objects.filter(is_active=True)
-        brands = Brand.objects.filter(is_active=True).prefetch_related("categories")
-        models_qs = VehicleModel.objects.filter(is_active=True).select_related("brand", "category")
-        attrs = DynamicAttributeDefinition.objects.filter(is_active=True, category__is_active=True).select_related(
-            "category"
-        )
-        payload = {
-            "categories": VehicleCategorySerializer(categories, many=True).data,
-            "brands": BrandSerializer(
-                brands,
-                many=True,
-                context={"published_by_brand": published_by_brand},
-            ).data,
-            "models": VehicleModelSerializer(models_qs, many=True).data,
-            "dynamicAttributes": DynamicAttributeDefinitionSerializer(attrs, many=True).data,
-        }
-        cache.set(CATALOG_METADATA_CACHE_KEY, payload, timeout=300)
-        return Response(payload)
+        return Response(build_public_catalog_metadata_payload())
 
 
 class PublicListingCollectionView(APIView):
@@ -570,7 +575,12 @@ class SellerListingListCreateView(APIView):
                     "days_on_market": days_on_market,
                 }
 
-        return Response({"results": serialized})
+        payload: dict = {"results": serialized}
+        if str(request.query_params.get("include_summary", "")).lower() in ("1", "true"):
+            # Panel de «Mis solicitudes» hidratado con 1 sola petición: resumen comercial + tasaciones propias.
+            payload["summary"] = build_seller_dashboard_summary(request.user)
+            payload["valuations"] = build_my_valuation_requests(request.user)
+        return Response(payload)
 
     def post(self, request):
         if not request.user.has_platform_perm("marketplace.create_listings"):
@@ -886,7 +896,7 @@ class SellerListingBulkTransitionView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    BULK_SELLER_ACTIONS = ("pause", "resume", "submit", "mark_sold")
+    BULK_SELLER_ACTIONS = ("pause", "resume", "submit", "mark_sold", "reprice")
 
     def post(self, request):
         action = str(request.data.get("action", "")).strip()
@@ -898,11 +908,28 @@ class SellerListingBulkTransitionView(APIView):
                 {
                     "error": {
                         "code": "invalid_bulk_action",
-                        "message": "Acción no permitida. Utilice pausar, reactivar, enviar a revisión o marcar como vendido.",
+                        "message": "Acción no permitida. Utilice pausar, reactivar, enviar a revisión, marcar como vendido o aplicar rebaja.",
                     }
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        discount_pct = 0
+        if action == "reprice":
+            try:
+                discount_pct = int(request.data.get("discount_pct", 0) or 0)
+            except (TypeError, ValueError):
+                discount_pct = 0
+            if discount_pct < 1 or discount_pct > 15:
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_discount_pct",
+                            "message": "La rebaja masiva debe estar entre 1 % y 15 % sobre el precio actual.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > 50:
             return Response(
@@ -922,7 +949,66 @@ class SellerListingBulkTransitionView(APIView):
             .filter(public_id__in=clean_ids, owner=request.user)
         )
         statuses: dict[str, str] = {}
+        repriced: dict[str, dict] = {}
         skipped_count = len(clean_ids) - len(own_listings)
+
+        if action == "reprice":
+            from apps.notifications.services import dispatch_price_drop_alerts
+
+            with transaction.atomic():
+                for listing in own_listings:
+                    previous_price = int(listing.price_eur or 0)
+                    if previous_price <= 0:
+                        skipped_count += 1
+                        continue
+                    raw_target = previous_price * (100 - discount_pct) / 100.0
+                    new_price = max(1, int(round(raw_target / 100.0)) * 100)
+                    if new_price >= previous_price:
+                        skipped_count += 1
+                        continue
+                    listing.price_eur = new_price
+                    listing.save(update_fields=["price_eur", "updated_at"])
+                    ListingPriceHistory.objects.create(
+                        listing=listing,
+                        previous_price_eur=previous_price,
+                        new_price_eur=new_price,
+                        changed_by=request.user,
+                    )
+                    if listing.status == "published":
+                        dispatch_price_drop_alerts(
+                            listing=listing,
+                            previous_price_eur=previous_price,
+                            new_price_eur=new_price,
+                        )
+                    repriced[str(listing.public_id)] = {
+                        "previous_price_eur": previous_price,
+                        "new_price_eur": new_price,
+                        "discount_pct": discount_pct,
+                    }
+                    statuses[str(listing.public_id)] = listing.status
+
+                record_audit_event(
+                    domain="catalog",
+                    action=f"seller_bulk_listing_reprice_{discount_pct}pct",
+                    summary=(
+                        f"El vendedor aplicó una rebaja masiva del {discount_pct} % sobre "
+                        f"{len(repriced)} anuncio(s) propios."
+                    ),
+                    actor=request.user,
+                    request=request,
+                )
+
+            return Response(
+                {
+                    "action": action,
+                    "discount_pct": discount_pct,
+                    "processed_count": len(repriced),
+                    "skipped_count": skipped_count,
+                    "statuses": statuses,
+                    "repriced": repriced,
+                },
+                status=status.HTTP_200_OK,
+            )
 
         with transaction.atomic():
             for listing in own_listings:
@@ -4118,12 +4204,7 @@ class MyValuationRequestListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        user = request.user
-        q_filter = Q(requester_user=user)
-        if getattr(user, "email_verified", False) and user.email:
-            q_filter |= Q(requester_user__isnull=True, requester_email__iexact=user.email)
-        items = list(ValuationReviewRequest.objects.filter(q_filter)[:100])
-        resp = Response({"results": [_serialize_valuation_request(v) for v in items]})
+        resp = Response({"results": build_my_valuation_requests(request.user)})
         resp["Cache-Control"] = "no-store, private"
         return resp
 
@@ -4805,100 +4886,112 @@ class PublicCatalogPulseView(APIView):
         return Response(build_public_catalog_pulse_payload(), status=status.HTTP_200_OK)
 
 
+def build_seller_dashboard_summary(user) -> dict:
+    """Resumen comercial del vendedor autenticado, reutilizable por su endpoint y por el listado unificado."""
+    from django.db import connection
+    from django.db.models import Sum
+
+    from apps.catalog.models import ViewingAppointment
+
+    request_user = user
+    own_agg = VehicleListing.objects.filter(owner=request_user).aggregate(
+        total_count=Count("id"),
+        published_count=Count("id", filter=Q(status="published")),
+        pending_moderation_count=Count("id", filter=Q(status="pending_moderation")),
+        draft_count=Count("id", filter=Q(status="draft")),
+        sold_count=Count("id", filter=Q(status="sold")),
+        portfolio_sum=Sum("price_eur", filter=Q(status__in=["published", "pending_moderation"])),
+    )
+    total_count = int(own_agg["total_count"] or 0)
+    published_count = int(own_agg["published_count"] or 0)
+    pending_moderation_count = int(own_agg["pending_moderation_count"] or 0)
+    draft_count = int(own_agg["draft_count"] or 0)
+    sold_count = int(own_agg["sold_count"] or 0)
+    total_portfolio_eur = int(own_agg["portfolio_sum"] or 0)
+
+    if total_count > 0:
+        listing_tbl = connection.ops.quote_name(VehicleListing._meta.db_table)
+        fav_tbl = connection.ops.quote_name(Favorite._meta.db_table)
+        inq_tbl = connection.ops.quote_name(SellerContactRequest._meta.db_table)
+        appt_tbl = connection.ops.quote_name(ViewingAppointment._meta.db_table)
+        uid = int(request_user.id)
+        with connection.cursor() as cur:
+            cur.execute(
+                f"SELECT "
+                f"(SELECT COUNT(*) FROM {fav_tbl} f INNER JOIN {listing_tbl} l ON f.listing_id = l.id WHERE l.owner_id = %s), "
+                f"(SELECT COUNT(*) FROM {inq_tbl} i INNER JOIN {listing_tbl} l ON i.listing_id = l.id WHERE l.owner_id = %s AND i.status = %s), "
+                f"(SELECT COUNT(*) FROM {appt_tbl} a INNER JOIN {listing_tbl} l ON a.listing_id = l.id WHERE l.owner_id = %s AND a.status = %s)",
+                [uid, uid, "new", uid, "pending"],
+            )
+            fav_cnt, inq_cnt, appt_cnt = cur.fetchone()
+        favorites_received_count = int(fav_cnt or 0)
+        unanswered_inquiries_count = int(inq_cnt or 0)
+        pending_appointments_count = int(appt_cnt or 0)
+    else:
+        favorites_received_count = 0
+        unanswered_inquiries_count = 0
+        pending_appointments_count = 0
+
+    tips: list[str] = []
+    if unanswered_inquiries_count > 0:
+        inq_noun = "1 consulta" if unanswered_inquiries_count == 1 else f"{unanswered_inquiries_count} consultas"
+        tips.append(
+            f"Tienes {inq_noun} de interesados sin responder: contestar rápido multiplica tus opciones de cerrar la venta."
+        )
+    if pending_appointments_count > 0:
+        appt_noun = (
+            "1 solicitud de visita o prueba pendiente"
+            if pending_appointments_count == 1
+            else f"{pending_appointments_count} solicitudes de visita o prueba pendientes"
+        )
+        tips.append(f"Tienes {appt_noun} de confirmar en tu agenda.")
+    if pending_moderation_count > 0:
+        if pending_moderation_count == 1:
+            tips.append(
+                "Tienes 1 anuncio en revisión comercial; te avisaremos en cuanto quede publicado."
+            )
+        else:
+            tips.append(
+                f"Tienes {pending_moderation_count} anuncios en revisión comercial; te avisaremos en cuanto queden publicados."
+            )
+    if published_count == 0 and draft_count == 0:
+        tips.append(
+            "Aún no tienes vehículos activos. Pulsa «Nuevo anuncio» y usa el tasador automático para publicar en menos de 2 minutos."
+        )
+    if not tips:
+        tips.append(
+            "Tus anuncios están al día y sin mensajes pendientes. Mantén fotografías luminosas para atraer más favoritos."
+        )
+
+    return {
+        "published_count": published_count,
+        "pending_moderation_count": pending_moderation_count,
+        "draft_count": draft_count,
+        "sold_count": sold_count,
+        "total_portfolio_eur": total_portfolio_eur,
+        "favorites_received_count": favorites_received_count,
+        "unanswered_inquiries_count": unanswered_inquiries_count,
+        "pending_appointments_count": pending_appointments_count,
+        "action_tips_es": tips,
+    }
+
+
+def build_my_valuation_requests(user, *, limit: int = 100) -> list[dict]:
+    """Solicitudes de tasación propias del usuario, reutilizable por su endpoint y por el listado unificado."""
+    q_filter = Q(requester_user=user)
+    if getattr(user, "email_verified", False) and user.email:
+        q_filter |= Q(requester_user__isnull=True, requester_email__iexact=user.email)
+    items = list(ValuationReviewRequest.objects.filter(q_filter)[:limit])
+    return [_serialize_valuation_request(v) for v in items]
+
+
 class SellerDashboardSummaryView(APIView):
     """Resumen ejecutivo comercial 100 % Backend para el vendedor autenticado (particular o profesional)."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from django.db import connection
-        from django.db.models import Sum
-
-        from apps.catalog.models import ViewingAppointment
-
-        own_agg = VehicleListing.objects.filter(owner=request.user).aggregate(
-            total_count=Count("id"),
-            published_count=Count("id", filter=Q(status="published")),
-            pending_moderation_count=Count("id", filter=Q(status="pending_moderation")),
-            draft_count=Count("id", filter=Q(status="draft")),
-            sold_count=Count("id", filter=Q(status="sold")),
-            portfolio_sum=Sum("price_eur", filter=Q(status__in=["published", "pending_moderation"])),
-        )
-        total_count = int(own_agg["total_count"] or 0)
-        published_count = int(own_agg["published_count"] or 0)
-        pending_moderation_count = int(own_agg["pending_moderation_count"] or 0)
-        draft_count = int(own_agg["draft_count"] or 0)
-        sold_count = int(own_agg["sold_count"] or 0)
-        total_portfolio_eur = int(own_agg["portfolio_sum"] or 0)
-
-        if total_count > 0:
-            listing_tbl = connection.ops.quote_name(VehicleListing._meta.db_table)
-            fav_tbl = connection.ops.quote_name(Favorite._meta.db_table)
-            inq_tbl = connection.ops.quote_name(SellerContactRequest._meta.db_table)
-            appt_tbl = connection.ops.quote_name(ViewingAppointment._meta.db_table)
-            uid = int(request.user.id)
-            with connection.cursor() as cur:
-                cur.execute(
-                    f"SELECT "
-                    f"(SELECT COUNT(*) FROM {fav_tbl} f INNER JOIN {listing_tbl} l ON f.listing_id = l.id WHERE l.owner_id = %s), "
-                    f"(SELECT COUNT(*) FROM {inq_tbl} i INNER JOIN {listing_tbl} l ON i.listing_id = l.id WHERE l.owner_id = %s AND i.status = %s), "
-                    f"(SELECT COUNT(*) FROM {appt_tbl} a INNER JOIN {listing_tbl} l ON a.listing_id = l.id WHERE l.owner_id = %s AND a.status = %s)",
-                    [uid, uid, "new", uid, "pending"],
-                )
-                fav_cnt, inq_cnt, appt_cnt = cur.fetchone()
-            favorites_received_count = int(fav_cnt or 0)
-            unanswered_inquiries_count = int(inq_cnt or 0)
-            pending_appointments_count = int(appt_cnt or 0)
-        else:
-            favorites_received_count = 0
-            unanswered_inquiries_count = 0
-            pending_appointments_count = 0
-
-        tips: list[str] = []
-        if unanswered_inquiries_count > 0:
-            inq_noun = "1 consulta" if unanswered_inquiries_count == 1 else f"{unanswered_inquiries_count} consultas"
-            tips.append(
-                f"Tienes {inq_noun} de interesados sin responder: contestar rápido multiplica tus opciones de cerrar la venta."
-            )
-        if pending_appointments_count > 0:
-            appt_noun = (
-                "1 solicitud de visita o prueba pendiente"
-                if pending_appointments_count == 1
-                else f"{pending_appointments_count} solicitudes de visita o prueba pendientes"
-            )
-            tips.append(f"Tienes {appt_noun} de confirmar en tu agenda.")
-        if pending_moderation_count > 0:
-            if pending_moderation_count == 1:
-                tips.append(
-                    "Tienes 1 anuncio en revisión comercial; te avisaremos en cuanto quede publicado."
-                )
-            else:
-                tips.append(
-                    f"Tienes {pending_moderation_count} anuncios en revisión comercial; te avisaremos en cuanto queden publicados."
-                )
-        if published_count == 0 and draft_count == 0:
-            tips.append(
-                "Aún no tienes vehículos activos. Pulsa «Nuevo anuncio» y usa el tasador automático para publicar en menos de 2 minutos."
-            )
-        if not tips:
-            tips.append(
-                "Tus anuncios están al día y sin mensajes pendientes. Mantén fotografías luminosas para atraer más favoritos."
-            )
-
-        return Response(
-            {
-                "published_count": published_count,
-                "pending_moderation_count": pending_moderation_count,
-                "draft_count": draft_count,
-                "sold_count": sold_count,
-                "total_portfolio_eur": total_portfolio_eur,
-                "favorites_received_count": favorites_received_count,
-                "unanswered_inquiries_count": unanswered_inquiries_count,
-                "pending_appointments_count": pending_appointments_count,
-                "action_tips_es": tips,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response(build_seller_dashboard_summary(request.user), status=status.HTTP_200_OK)
 
 
 class PublicVehicleAdvisorView(APIView):

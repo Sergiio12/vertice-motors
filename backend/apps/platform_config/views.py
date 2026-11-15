@@ -62,8 +62,18 @@ class PublicPlatformConfigView(APIView):
                 )
 
         payload = build_public_payload(use_draft=use_draft)
+        wants_metadata = str(request.query_params.get("include_catalog_metadata", "")).lower() in ("1", "true")
+        if wants_metadata:
+            # Configuración + metadatos del catálogo en una sola respuesta: el arranque de la SPA
+            # resuelve marca, navegación y filtros con 1 única petición.
+            from apps.catalog.services import get_public_catalog_metadata
+
+            enriched = dict(payload)
+            enriched["catalog_metadata"] = get_public_catalog_metadata()
+            payload = enriched
         if not use_draft:
-            canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            etag_source = {k: v for k, v in payload.items() if k != "catalog_metadata"}
+            canonical = json.dumps(etag_source, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             etag = f'"vm-cfg-{hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]}"'
             if request.META.get("HTTP_IF_NONE_MATCH") == etag:
                 not_mod = HttpResponseNotModified()

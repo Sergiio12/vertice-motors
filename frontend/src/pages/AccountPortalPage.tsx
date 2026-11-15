@@ -196,30 +196,55 @@ export const AccountPortalPage: React.FC = () => {
 
   const loadRequests = useCallback(async () => {
     setLoadingTab(true);
+    type SellerSummaryPayload = {
+      published_count: number;
+      pending_moderation_count: number;
+      draft_count: number;
+      sold_count: number;
+      favorites_received_count: number;
+      unanswered_inquiries_count: number;
+      action_tips_es: string[];
+    };
+    type ListingsBootstrap = {
+      results?: VehicleListing[];
+      summary?: SellerSummaryPayload;
+      valuations?: MyValuationItem[];
+    };
     try {
-      const [res, sumRes, valRes] = await Promise.all([
-        apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/", {
-          bypassCache: true,
-        }).catch(() => ({ results: [] })),
-        apiRequest<{
-          published_count: number;
-          pending_moderation_count: number;
-          draft_count: number;
-          sold_count: number;
-          favorites_received_count: number;
-          unanswered_inquiries_count: number;
-          action_tips_es: string[];
-        }>("/api/v1/seller/dashboard-summary/", { bypassCache: true }).catch(() => null),
-        apiRequest<{ results?: MyValuationItem[] }>("/api/v1/valuations/mine/", {
-          bypassCache: true,
-        }).catch(() => ({ results: [] })),
-      ]);
-      const list = Array.isArray(res?.results) ? res.results : [];
+      // «Mis solicitudes» se hidrata con 1 sola petición: anuncios + resumen comercial + tasaciones.
+      const bundled = await apiRequest<ListingsBootstrap>(
+        "/api/v1/seller/listings/?include_summary=1",
+        { bypassCache: true }
+      ).catch(() => null);
+
+      let list: VehicleListing[] = Array.isArray(bundled?.results) ? bundled.results : [];
+      let summary: SellerSummaryPayload | null = bundled?.summary ?? null;
+      let valuations: MyValuationItem[] = Array.isArray(bundled?.valuations) ? bundled.valuations : [];
+      let bundledOk = Boolean(bundled?.summary) || Array.isArray(bundled?.valuations);
+
+      if (!bundledOk) {
+        // Compatibilidad con respuestas antiguas o mocks parciales: peticiones individuales.
+        const [res, sumRes, valRes] = await Promise.all([
+          apiRequest<{ results: VehicleListing[] }>("/api/v1/seller/listings/", {
+            bypassCache: true,
+          }).catch(() => ({ results: [] })),
+          apiRequest<SellerSummaryPayload>("/api/v1/seller/dashboard-summary/", {
+            bypassCache: true,
+          }).catch(() => null),
+          apiRequest<{ results?: MyValuationItem[] }>("/api/v1/valuations/mine/", {
+            bypassCache: true,
+          }).catch(() => ({ results: [] })),
+        ]);
+        list = Array.isArray(res?.results) ? res.results : list;
+        summary = sumRes ?? summary;
+        valuations = Array.isArray(valRes?.results) ? valRes.results : valuations;
+      }
+
       // El usuario estándar jamás visualiza borradores
       setMyListings(isAdmin ? list : list.filter((item) => item.status !== "draft"));
-      setMyValuations(Array.isArray(valRes?.results) ? valRes.results : []);
-      if (sumRes && typeof sumRes.published_count === "number") {
-        setSellerSummary(sumRes);
+      setMyValuations(valuations);
+      if (summary && typeof summary.published_count === "number") {
+        setSellerSummary(summary);
       }
     } catch {
       setMyListings([]);
@@ -428,6 +453,40 @@ export const AccountPortalPage: React.FC = () => {
         err instanceof ApiRequestError
           ? err.message
           : "No se pudo aplicar la acción masiva sobre los anuncios."
+      );
+    } finally {
+      setBulkListingBusy(false);
+    }
+  };
+
+  const handleBulkReprice = async (discountPct: number) => {
+    if (bulkListingSelection.length === 0) return;
+    setBulkListingBusy(true);
+    setListingActionMsg("");
+    try {
+      const res = await apiRequest<{
+        processed_count: number;
+        skipped_count: number;
+        repriced?: Record<string, { previous_price_eur: number; new_price_eur: number }>;
+      }>("/api/v1/seller/listings/bulk-transition/", {
+        method: "POST",
+        body: {
+          public_ids: bulkListingSelection,
+          action: "reprice",
+          discount_pct: discountPct,
+        },
+      });
+      setListingActionMsg(
+        `Rebaja del ${discountPct} % aplicada a ${res.processed_count} anuncio(s)` +
+          (res.skipped_count > 0 ? ` (${res.skipped_count} sin cambios).` : ".")
+      );
+      setBulkListingSelection([]);
+      await loadRequests();
+    } catch (err) {
+      setListingActionMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : "No se pudo aplicar la rebaja masiva sobre los anuncios."
       );
     } finally {
       setBulkListingBusy(false);
@@ -1081,6 +1140,24 @@ export const AccountPortalPage: React.FC = () => {
                   disabled={bulkListingBusy || bulkListingSelection.length === 0}
                 >
                   Reactivar seleccionados ({bulkListingSelection.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-bulk-reprice-3"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={() => void handleBulkReprice(3)}
+                  disabled={bulkListingBusy || bulkListingSelection.length === 0}
+                >
+                  Rebajar 3 % ({bulkListingSelection.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-bulk-reprice-5"
+                  className="vm-btn vm-btn-secondary vm-btn-sm"
+                  onClick={() => void handleBulkReprice(5)}
+                  disabled={bulkListingBusy || bulkListingSelection.length === 0}
+                >
+                  Rebajar 5 % ({bulkListingSelection.length})
                 </button>
                 {bulkListingSelection.length > 0 && (
                   <button

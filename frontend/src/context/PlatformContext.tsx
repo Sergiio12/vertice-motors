@@ -253,46 +253,84 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     dynamicAttributes: [],
   });
 
-  const refreshPublicConfig = useCallback(async (preview = false) => {
-    try {
-      const url = preview ? "/api/v1/config/public/?preview=1" : "/api/v1/config/public/";
-      const data = await apiRequest<Partial<PublicConfigPayload>>(url, { bypassCache: preview });
-      if (data && data.sections && data.sections.visual_identity) {
-        setConfig({
-          version: data.version ?? 1,
-          isPreview: Boolean(data.isPreview),
-          sections: {
-            ...FALLBACK_PUBLIC_CONFIG.sections,
-            ...data.sections,
-          },
-        });
-        setPreviewMode(Boolean(data.isPreview));
-      }
-    } catch {
-      if (preview) {
-        setPreviewMode(false);
-      }
+  const applyPublicConfigPayload = useCallback((data?: Partial<PublicConfigPayload> | null) => {
+    if (data && data.sections && data.sections.visual_identity) {
+      setConfig({
+        version: data.version ?? 1,
+        isPreview: Boolean(data.isPreview),
+        sections: {
+          ...FALLBACK_PUBLIC_CONFIG.sections,
+          ...data.sections,
+        },
+      });
+      setPreviewMode(Boolean(data.isPreview));
+      return true;
     }
+    return false;
   }, []);
+
+  const applyCatalogMetadataPayload = useCallback((data?: Partial<CatalogMetadata> | null) => {
+    if (!data) return false;
+    const hasShape =
+      Array.isArray(data.categories) ||
+      Array.isArray(data.brands) ||
+      Array.isArray(data.models) ||
+      Array.isArray(data.dynamicAttributes);
+    if (!hasShape) return false;
+    setMetadata({
+      categories: Array.isArray(data.categories) ? data.categories : [],
+      brands: Array.isArray(data.brands) ? data.brands : [],
+      models: Array.isArray(data.models) ? data.models : [],
+      dynamicAttributes: Array.isArray(data.dynamicAttributes) ? data.dynamicAttributes : [],
+    });
+    return true;
+  }, []);
+
+  const refreshPublicConfig = useCallback(
+    async (preview = false) => {
+      try {
+        const url = preview ? "/api/v1/config/public/?preview=1" : "/api/v1/config/public/";
+        const data = await apiRequest<Partial<PublicConfigPayload>>(url, { bypassCache: preview });
+        applyPublicConfigPayload(data);
+      } catch {
+        if (preview) {
+          setPreviewMode(false);
+        }
+      }
+    },
+    [applyPublicConfigPayload]
+  );
 
   const refreshCatalogMetadata = useCallback(async () => {
     try {
       const data = await apiRequest<Partial<CatalogMetadata>>("/api/v1/catalog/metadata/");
-      setMetadata({
-        categories: Array.isArray(data?.categories) ? data.categories : [],
-        brands: Array.isArray(data?.brands) ? data.brands : [],
-        models: Array.isArray(data?.models) ? data.models : [],
-        dynamicAttributes: Array.isArray(data?.dynamicAttributes) ? data.dynamicAttributes : [],
-      });
+      applyCatalogMetadataPayload(data);
     } catch {
       // Mantiene metadatos previos en caso de fallo transitorio
     }
-  }, []);
+  }, [applyCatalogMetadataPayload]);
+
+  // Arranque en una sola petición: configuración de plataforma + metadatos del catálogo.
+  // Si el backend antiguo (o un mock parcial) no incluye los metadatos, se completan por separado.
+  const bootstrapPlatform = useCallback(async () => {
+    let configApplied = false;
+    let metadataApplied = false;
+    try {
+      const data = await apiRequest<
+        Partial<PublicConfigPayload> & { catalog_metadata?: Partial<CatalogMetadata> }
+      >("/api/v1/config/public/?include_catalog_metadata=1");
+      configApplied = applyPublicConfigPayload(data);
+      metadataApplied = applyCatalogMetadataPayload(data?.catalog_metadata);
+    } catch {
+      // Se resuelve con las peticiones individuales de respaldo
+    }
+    if (!configApplied) await refreshPublicConfig(false);
+    if (!metadataApplied) await refreshCatalogMetadata();
+  }, [applyPublicConfigPayload, applyCatalogMetadataPayload, refreshPublicConfig, refreshCatalogMetadata]);
 
   useEffect(() => {
-    void refreshPublicConfig(false);
-    void refreshCatalogMetadata();
-  }, [refreshPublicConfig, refreshCatalogMetadata]);
+    void bootstrapPlatform();
+  }, [bootstrapPlatform]);
 
   const enablePreviewMode = useCallback(
     async (enabled: boolean) => {

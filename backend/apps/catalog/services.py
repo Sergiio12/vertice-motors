@@ -223,3 +223,14 @@ def get_allowed_listing_actions(listing: VehicleListing, actor) -> list[str]:
 
     return actions
 
+
+
+def get_public_catalog_metadata() -> dict:
+    """Proxy perezoso hacia el payload cacheado de metadatos del catálogo público.
+
+    Permite que ``/api/v1/config/public/?include_catalog_metadata=1`` entregue configuración y
+    metadatos en una sola petición sin duplicar la lógica de serialización.
+    """
+    from apps.catalog.views import build_public_catalog_metadata_payload
+
+    return build_public_catalog_metadata_payload()
