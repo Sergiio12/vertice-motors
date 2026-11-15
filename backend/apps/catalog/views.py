@@ -5005,11 +5005,12 @@ class PublicCatalogHomeCuratedView(APIView):
                             card["is_favorited"] = True
                 return Response(personalized)
 
+        # Sin `prefetch_related("images")`: cada colección de la portada comparte una única
+        # consulta de imágenes resuelta más abajo (antes: 1 consulta de adjuntos por colección).
         base_qs = (
             VehicleListing.objects.filter(status="published", category__is_active=True)
             .select_related("category", "brand")
             .defer("description", "moderation_notes")
-            .prefetch_related("images")
         )
         fav_ids: set[int] = set()
         fav_slugs: set[str] = set()
@@ -5125,6 +5126,33 @@ class PublicCatalogHomeCuratedView(APIView):
 
         # Selección editorial del director de producto (sin diferir la descripción: 1 sola consulta)
         flagship = base_qs.defer(None).order_by("-price_eur", "-power_cv").first()
+
+        # Una única consulta de imágenes para todas las colecciones editoriales (antes: una por
+        # colección). Se cuelga del caché de objetos precargados de Django para que el serializador
+        # lea `listing.images.all()` sin tocar la base de datos.
+        collections = (
+            featured_list,
+            latest_list,
+            opportunities_list,
+            sports_list,
+            suvs_list,
+            sedans_list,
+            hybrid_ev_list,
+            all_candidates,
+            [flagship] if flagship is not None else [],
+        )
+        # Una misma ficha puede venir de dos consultas distintas (instancias diferentes), así que
+        # el caché de precarga se aplica a cada instancia, no solo a una por identificador.
+        every_listing: list[VehicleListing] = [item for collection in collections for item in collection]
+        if every_listing:
+            images_by_listing: dict[int, list] = {}
+            for image in ListingImage.objects.filter(
+                listing_id__in={item.pk for item in every_listing}
+            ).order_by("display_order", "id"):
+                images_by_listing.setdefault(image.listing_id, []).append(image)
+            for listing in every_listing:
+                listing._prefetched_objects_cache = {"images": images_by_listing.get(listing.pk, [])}
+
         editorial_selection = None
         if flagship is not None:
             editorial_selection = {

@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
+import { ReauthCountdownBadge } from "../../components/ReauthCountdownBadge";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
 import type {
@@ -100,13 +101,6 @@ const MOD_ACTION_CONFIRMATION_ES: Record<"approve" | "reject" | "withdraw" | "dr
   draft: "Anuncio movido a estado borrador (oculto para usuarios).",
 };
 
-function formatCountdownMmSs(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds));
-  const mm = Math.floor(safe / 60);
-  const ss = safe % 60;
-  return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
-}
-
 export function sanitizeCsvCell(val: string): string {
   const text = String(val ?? "");
   const trimmedStart = text.replace(/^ +/, "");
@@ -146,8 +140,6 @@ export const AdminWorkspacePage: React.FC = () => {
     user,
     loading,
     mfaSatisfied,
-    reauthenticatedRecently,
-    reauthRemainingSeconds,
     refreshSession,
     logout,
     hasPerm,
@@ -1105,25 +1097,12 @@ export const AdminWorkspacePage: React.FC = () => {
         </div>
 
         <div className="vm-admin-topbar-actions">
-          {reauthenticatedRecently && reauthRemainingSeconds > 0 ? (
-            <span
-              className="vm-badge vm-badge-accent vm-mono"
-              title="Ventana temporal de confirmación para operaciones sensibles"
-            >
-              Confirmación activa · {formatCountdownMmSs(reauthRemainingSeconds)}
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="vm-btn vm-btn-ghost vm-btn-sm"
-              onClick={() => {
-                setPendingOp(null);
-                setReauthOpen(true);
-              }}
-            >
-              Confirmar identidad
-            </button>
-          )}
+          <ReauthCountdownBadge
+            onRequestReauth={() => {
+              setPendingOp(null);
+              setReauthOpen(true);
+            }}
+          />
 
           <button
             type="button"

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, Download, KeyRound, Lock, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
+import { useReauthCountdown } from "../../hooks/useReauthCountdown";
 import { usePlatform } from "../../context/PlatformContext";
 
 interface AdminSessionRow {
@@ -114,7 +115,9 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
   onLockConsole,
   onRequestReauth,
 }) => {
-  const { reauthenticatedRecently, reauthRemainingSeconds, hasPerm } = useAuth();
+  const { hasPerm } = useAuth();
+  // Cuenta atrás local: el proveedor de sesión ya no publica un valor que cambie cada segundo.
+  const reauthCountdown = useReauthCountdown();
   const { refreshPublicConfig } = usePlatform();
   const [posture, setPosture] = useState<SecurityPosturePayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -366,9 +369,7 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
   }
 
   const ps = posture.protectionSummary;
-  const liveRemaining = reauthenticatedRecently
-    ? reauthRemainingSeconds || ps.reauthRemainingSeconds
-    : ps.reauthRemainingSeconds;
+  const liveRemaining = reauthCountdown > 0 ? reauthCountdown : ps.reauthRemainingSeconds;
   const securityScore = typeof ps.securityScorePct === "number" ? ps.securityScorePct : 95;
 
   return (

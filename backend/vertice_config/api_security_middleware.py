@@ -35,6 +35,13 @@ FORBIDDEN_OBJECT_KEYS = {
     "__subclasses__",
     "__builtins__",
 }
+# Lecturas públicas anónimas que admiten revalidación condicional por ETag.
+ANONYMOUS_REVALIDATABLE_PREFIXES = (
+    "/api/v1/catalog/",
+    "/api/v1/config/public/",
+    "/api/v1/cms/",
+)
+
 MAX_JSON_BODY_BYTES = 512 * 1024
 MAX_JSON_DEPTH = 12
 EXEMPT_FROM_MANDATORY_CHANNEL = {
@@ -280,9 +287,32 @@ class ApiPerimeterAndCryptoMiddleware:
             response["X-Vertice-Content-SHA256"] = hashlib.sha256(response.content).hexdigest()
 
         user_obj = getattr(request, "user", None)
-        if response.get("X-Vertice-Encrypted") == "1" or getattr(user_obj, "is_authenticated", False):
+        is_authenticated = bool(getattr(user_obj, "is_authenticated", False))
+        if response.get("X-Vertice-Encrypted") == "1" or is_authenticated:
             if "no-store" not in str(response.get("Cache-Control", "")).lower():
                 response["Cache-Control"] = "no-store, private"
+
+        # Revalidación condicional (ETag → 304) para lecturas públicas y anónimas: el visitante
+        # que vuelve a la portada o al catálogo reutiliza la copia del navegador y el servidor
+        # ahorra todo el ancho de banda del JSON (la portada curada ronda los 60 kB).
+        if (
+            request.method in ("GET", "HEAD")
+            and not is_authenticated
+            and response.status_code == 200
+            and response.get("X-Vertice-Encrypted") != "1"
+            and "application/json" in resp_ct
+            and path.startswith(ANONYMOUS_REVALIDATABLE_PREFIXES)
+        ):
+            payload = getattr(response, "content", b"") or b""
+            etag = '"' + hashlib.sha256(payload).hexdigest()[:40] + '"'
+            response["ETag"] = etag
+            response["Cache-Control"] = "public, max-age=0, must-revalidate"
+            inm = (request.META.get("HTTP_IF_NONE_MATCH", "") or "").strip()
+            if inm and (inm == etag or inm == "*" or etag in [part.strip() for part in inm.split(",")]):
+                response.status_code = 304
+                response.content = b""
+                if response.has_header("Content-Length"):
+                    del response["Content-Length"]
 
         return response
 

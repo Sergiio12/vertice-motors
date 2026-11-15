@@ -19,6 +19,8 @@ interface AuthContextValue {
   mfaSatisfied: boolean;
   reauthenticatedRecently: boolean;
   reauthRemainingSeconds: number;
+  /** Marca temporal (epoch ms) en la que caduca la confirmación reforzada. 0 si no hay ventana activa. */
+  reauthDeadlineTs: number;
   refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
   hasPerm: (permCode: string) => boolean;
@@ -31,7 +33,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [mfaSatisfied, setMfaSatisfied] = useState(false);
   const [reauthenticatedRecently, setReauthenticatedRecently] = useState(false);
+  // Instantánea del último refresco (sin temporizador global): la cuenta atrás vive en los
+  // componentes que la muestran mediante `useReauthCountdown`, de modo que el árbol completo
+  // de la aplicación deja de re-renderizarse una vez por segundo durante 10 minutos.
   const [reauthRemainingSeconds, setReauthRemainingSeconds] = useState(0);
+  const [reauthDeadlineTs, setReauthDeadlineTs] = useState(0);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -51,17 +57,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMfaSatisfied(satisfied);
         setReauthenticatedRecently(Boolean(data.reauthenticatedRecently) || remaining > 0);
         setReauthRemainingSeconds(remaining);
+        setReauthDeadlineTs(remaining > 0 ? Date.now() + remaining * 1000 : 0);
       } else {
         setUser(null);
         setMfaSatisfied(false);
         setReauthenticatedRecently(false);
         setReauthRemainingSeconds(0);
+        setReauthDeadlineTs(0);
       }
     } catch {
       setUser(null);
       setMfaSatisfied(false);
       setReauthenticatedRecently(false);
       setReauthRemainingSeconds(0);
+      setReauthDeadlineTs(0);
     } finally {
       setLoading(false);
     }
@@ -70,20 +79,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     void refreshSession();
   }, [refreshSession]);
-
-  useEffect(() => {
-    if (reauthRemainingSeconds <= 0) return;
-    const timer = window.setInterval(() => {
-      setReauthRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          setReauthenticatedRecently(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [reauthRemainingSeconds]);
 
   const logout = useCallback(async () => {
     try {
@@ -94,6 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMfaSatisfied(false);
       setReauthenticatedRecently(false);
       setReauthRemainingSeconds(0);
+      setReauthDeadlineTs(0);
     }
   }, []);
 
@@ -112,11 +108,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       mfaSatisfied,
       reauthenticatedRecently,
       reauthRemainingSeconds,
+      reauthDeadlineTs,
       refreshSession,
       logout,
       hasPerm,
     }),
-    [user, loading, mfaSatisfied, reauthenticatedRecently, reauthRemainingSeconds, refreshSession, logout, hasPerm]
+    [
+      user,
+      loading,
+      mfaSatisfied,
+      reauthenticatedRecently,
+      reauthRemainingSeconds,
+      reauthDeadlineTs,
+      refreshSession,
+      logout,
+      hasPerm,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
