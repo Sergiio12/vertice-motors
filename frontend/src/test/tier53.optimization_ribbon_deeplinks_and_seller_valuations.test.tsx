@@ -175,12 +175,34 @@ describe("Tier 53 — Full-Stack Optimization: Interactive Ribbon Deep-Links, Au
           },
         };
       }
-      if (path === "/api/v1/admin/analytics/overview/") {
+      if (path.startsWith("/api/v1/admin/analytics/overview/")) {
+        // Tier 64: el enlace directo pide la bandeja embebida en el propio resumen (1 sola petición).
+        const bundledInbox = path.includes("include_communications=1");
+        if (bundledInbox) commFetched = true;
         return {
           inventory: { total: 6, published: 6, pendingModeration: 2, sold: 0, avgPublishedPriceEur: 68000, publishedPortfolioValueEur: 408000, byCategory: [] },
           inquiries: { total: 5, new: 3, answered: 2, responseRatePct: 40, activeSavedSearchAlerts: 1 },
           appointments: { total: 2, pending: 1, confirmed: 1 },
           community: { activeBuyers: 4, activeSellers: 2, openAbuseReports: 0, resolvedAbuseReports: 0 },
+          ...(bundledInbox
+            ? {
+                communications: {
+                  inquiries: [
+                    {
+                      id: 101,
+                      listing_title: "Porsche 911 GTS",
+                      listing_slug: "porsche-911-gts",
+                      sender_name: "Marcos",
+                      topic: "Estado",
+                      status: "new",
+                      status_label: "Nueva",
+                      created_at: "2026-11-03T10:00:00Z",
+                    },
+                  ],
+                  appointments: [],
+                },
+              }
+            : {}),
         };
       }
       if (path === "/api/v1/admin/operations/communications/") {

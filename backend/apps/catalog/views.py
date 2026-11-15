@@ -1127,6 +1127,21 @@ class SellerListingImageDeleteView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _favorites_extra_payload(request) -> dict:
+    """Alertas de búsqueda embebidas en la respuesta de favoritos (pestaña «Guardados» en 1 petición)."""
+    if str(request.query_params.get("include_alerts", "")).lower() not in ("1", "true"):
+        return {}
+    mods = get_published_section("modules_features")
+    if not mods.get("saved_search_alerts", True):
+        return {"saved_alerts": [], "alerts_disabled": True}
+
+    from apps.notifications.models import SavedSearchAlert
+    from apps.notifications.serializers import SavedSearchAlertSerializer
+
+    alerts = list(SavedSearchAlert.objects.filter(user=request.user).order_by("-created_at"))
+    return {"saved_alerts": SavedSearchAlertSerializer(alerts, many=True).data}
+
+
 class FavoriteListToggleView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1204,6 +1219,7 @@ class FavoriteListToggleView(APIView):
                     "max_price_drop_eur": max_drop_eur,
                     "headline_es": headline_es,
                 },
+                **_favorites_extra_payload(request),
             }
         )
 
@@ -2378,11 +2394,17 @@ class AdminAnalyticsOverviewView(APIView):
             }
             cache.set(cache_key, cached_core, timeout=30)
 
+        response_payload = {
+            **cached_core["payload"],
+            "recentActivity": cached_core["recent_audit_rows"] if can_view_audit else [],
+        }
+        if str(request.query_params.get("include_communications", "")).lower() in ("1", "true"):
+            # Bandeja comercial en la misma respuesta: el enlace directo «?tab=analytics&inbox=…»
+            # se resuelve con 1 sola petición en lugar de 2.
+            response_payload["communications"] = build_admin_communications_payload()
+
         return Response(
-            {
-                **cached_core["payload"],
-                "recentActivity": cached_core["recent_audit_rows"] if can_view_audit else [],
-            }
+            response_payload
         )
 
     @staticmethod
@@ -2458,91 +2480,102 @@ class AdminAnalyticsOverviewView(APIView):
         }
 
 
+def build_admin_communications_payload(*, inquiry_limit: int = 20, appointment_limit: int = 20) -> dict:
+    """Consultas comerciales y citas concertadas listas para supervisión ejecutiva.
+
+    Reutilizable por ``GET /admin/operations/communications/`` y por el resumen ejecutivo
+    (``/admin/analytics/overview/?include_communications=1``) para abrir la bandeja en 1 sola petición.
+    """
+    from apps.catalog.models import SellerContactRequest, ViewingAppointment
+
+    inquiry_status_labels = {
+        "new": "Pendiente de respuesta",
+        "read": "Leída",
+        "answered": "Respondida",
+        "archived": "Archivada",
+    }
+    appointment_kind_labels = {
+        "visita_presencial": "Visita presencial",
+        "prueba_dinamica": "Prueba dinámica",
+        "videollamada": "Videollamada",
+    }
+    appointment_status_labels = {
+        "pending": "Pendiente de confirmar",
+        "confirmed": "Confirmada",
+        "cancelled": "Cancelada",
+        "completed": "Realizada",
+    }
+
+    inquiries = [
+        {
+            "id": item.id,
+            "listing_title": item.listing.title,
+            "listing_slug": item.listing.slug,
+            "sender_name": item.sender_name,
+            "topic": item.topic,
+            "status": item.status,
+            "status_label": (
+                "Respondida"
+                if item.replied_at is not None
+                else inquiry_status_labels.get(item.status, "Pendiente de respuesta")
+            ),
+            "created_at": item.created_at.isoformat(),
+        }
+        for item in SellerContactRequest.objects.select_related("listing")
+        .only(
+            "id",
+            "sender_name",
+            "topic",
+            "status",
+            "replied_at",
+            "created_at",
+            "listing_id",
+            "listing__id",
+            "listing__title",
+            "listing__slug",
+        )
+        .order_by("-created_at")[:inquiry_limit]
+    ]
+
+    appointments = [
+        {
+            "public_id": str(appt.public_id),
+            "listing_title": appt.listing.title,
+            "listing_slug": appt.listing.slug,
+            "requester_name": appt.requester_name,
+            "appointment_kind_label": appointment_kind_labels.get(appt.appointment_kind, "Visita"),
+            "scheduled_for": appt.scheduled_for.isoformat(),
+            "status": appt.status,
+            "status_label": appointment_status_labels.get(appt.status, appt.status),
+            "created_at": appt.created_at.isoformat(),
+        }
+        for appt in ViewingAppointment.objects.select_related("listing")
+        .only(
+            "id",
+            "public_id",
+            "requester_name",
+            "appointment_kind",
+            "scheduled_for",
+            "status",
+            "created_at",
+            "listing_id",
+            "listing__id",
+            "listing__title",
+            "listing__slug",
+        )
+        .order_by("-created_at")[:appointment_limit]
+    ]
+
+    return {"inquiries": inquiries, "appointments": appointments}
+
+
 class AdminOperationsCommunicationsView(APIView):
     """Supervisión ejecutiva de consultas comerciales y citas concertadas en la tienda."""
 
     permission_classes = [make_permission_class("moderation.review_listings")]
 
     def get(self, request):
-        inquiry_status_labels = {
-            "new": "Pendiente de respuesta",
-            "read": "Leída",
-            "answered": "Respondida",
-            "archived": "Archivada",
-        }
-        appointment_kind_labels = {
-            "visita_presencial": "Visita presencial",
-            "prueba_dinamica": "Prueba dinámica",
-            "videollamada": "Videollamada",
-        }
-        appointment_status_labels = {
-            "pending": "Pendiente de confirmar",
-            "confirmed": "Confirmada",
-            "cancelled": "Cancelada",
-            "completed": "Realizada",
-        }
-
-        inquiries = [
-            {
-                "id": item.id,
-                "listing_title": item.listing.title,
-                "listing_slug": item.listing.slug,
-                "sender_name": item.sender_name,
-                "topic": item.topic,
-                "status": item.status,
-                "status_label": (
-                    "Respondida"
-                    if item.replied_at is not None
-                    else inquiry_status_labels.get(item.status, "Pendiente de respuesta")
-                ),
-                "created_at": item.created_at.isoformat(),
-            }
-            for item in SellerContactRequest.objects.select_related("listing")
-            .only(
-                "id",
-                "sender_name",
-                "topic",
-                "status",
-                "replied_at",
-                "created_at",
-                "listing_id",
-                "listing__id",
-                "listing__title",
-                "listing__slug",
-            )
-            .order_by("-created_at")[:20]
-        ]
-
-        appointments = [
-            {
-                "public_id": str(appt.public_id),
-                "listing_title": appt.listing.title,
-                "listing_slug": appt.listing.slug,
-                "requester_name": appt.requester_name,
-                "appointment_kind_label": appointment_kind_labels.get(appt.appointment_kind, "Visita"),
-                "scheduled_for": appt.scheduled_for.isoformat(),
-                "status": appt.status,
-                "status_label": appointment_status_labels.get(appt.status, appt.status),
-                "created_at": appt.created_at.isoformat(),
-            }
-            for appt in ViewingAppointment.objects.select_related("listing")
-            .only(
-                "id",
-                "public_id",
-                "requester_name",
-                "appointment_kind",
-                "scheduled_for",
-                "status",
-                "created_at",
-                "listing_id",
-                "listing__id",
-                "listing__title",
-                "listing__slug",
-            )
-            .order_by("-created_at")[:20]
-        ]
-
-        return Response({"inquiries": inquiries, "appointments": appointments})
+        return Response(build_admin_communications_payload())
 
 
 class AdminOperationAppointmentUpdateView(APIView):
@@ -4579,23 +4612,35 @@ class PublicCatalogHomeCuratedView(APIView):
             .defer("description", "moderation_notes")
             .prefetch_related("images")
         )
-        fav_ids = _user_favorited_ids(request) if is_auth else set()
+        fav_ids: set[int] = set()
+        fav_slugs: set[str] = set()
+        if is_auth:
+            # Una única consulta de favoritos para ids y slugs (antes se repetía al personalizar).
+            for listing_id, slug in Favorite.objects.filter(user=request.user).values_list(
+                "listing_id", "listing__slug"
+            ):
+                fav_ids.add(listing_id)
+                if slug:
+                    fav_slugs.add(slug)
         ser_ctx = {"request": request, "favorited_ids": fav_ids} if is_admin else {"favorited_ids": set()}
 
-        published_total = base_qs.count()
-        min_price_val = base_qs.aggregate(m=Min("price_eur"))["m"] or 0
-        min_monthly_from_eur = compute_quick_monthly_from_eur(int(min_price_val)) if min_price_val else 0
         q_zero = build_dgt_badge_q("0")
         q_eco = build_dgt_badge_q("ECO")
-        dgt_eco_zero_count = (
-            base_qs.filter(q_zero | q_eco).count() if (q_zero is not None and q_eco is not None) else 0
-        )
-
-        featured_list = list(base_qs.filter(is_featured=True).order_by("-published_at", "-created_at")[:6])
-        if not featured_list:
-            featured_list = list(base_qs.order_by("-published_at", "-created_at")[:6])
+        # Una sola proyección escalar para total, precio mínimo y recuento ECO/0 (antes: 3 consultas).
+        counter_kwargs: dict = {"total": Count("id"), "min_price": Min("price_eur")}
+        if q_zero is not None and q_eco is not None:
+            counter_kwargs["eco_zero"] = Count("id", filter=(q_zero | q_eco))
+        counters = base_qs.aggregate(**counter_kwargs)
+        published_total = int(counters["total"] or 0)
+        min_price_val = counters["min_price"] or 0
+        min_monthly_from_eur = compute_quick_monthly_from_eur(int(min_price_val)) if min_price_val else 0
+        dgt_eco_zero_count = int(counters.get("eco_zero") or 0)
 
         latest_list = list(base_qs.order_by("-published_at", "-created_at")[:6])
+        featured_list = list(base_qs.filter(is_featured=True).order_by("-published_at", "-created_at")[:6])
+        if not featured_list:
+            # Sin destacados, la colección "Destacados" reutiliza «Recién llegados» (0 consultas extra).
+            featured_list = latest_list
 
         # Oportunidades exclusivas: rebajas verificadas recientes + mejores indicadores de mercado
         drop_listing_ids = list(
@@ -4679,8 +4724,8 @@ class PublicCatalogHomeCuratedView(APIView):
             base_qs.filter(fuel_type__in=["electrico", "hibrido"]).order_by("-power_cv", "-published_at")[:4]
         )
 
-        # Selección editorial del director de producto
-        flagship = base_qs.order_by("-price_eur", "-power_cv").first()
+        # Selección editorial del director de producto (sin diferir la descripción: 1 sola consulta)
+        flagship = base_qs.defer(None).order_by("-price_eur", "-power_cv").first()
         editorial_selection = None
         if flagship is not None:
             editorial_selection = {
@@ -4769,9 +4814,6 @@ class PublicCatalogHomeCuratedView(APIView):
             if is_auth and fav_ids:
                 import copy
 
-                fav_slugs = set(
-                    VehicleListing.objects.filter(id__in=fav_ids).values_list("slug", flat=True)
-                )
                 personalized = copy.deepcopy(payload)
                 for col_key in (
                     "featured_vehicles",

@@ -264,7 +264,7 @@ describe("Tier 55 — 1-Tap Seller Quick Price Adjustment, Saved Garage .txt Dos
           },
         };
       }
-      if (path === "/api/v1/favorites/") {
+      if (path.startsWith("/api/v1/favorites/")) {
         return {
           portfolio_summary: {
             saved_count: 1,

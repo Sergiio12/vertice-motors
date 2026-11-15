@@ -63,6 +63,67 @@ class SavedSearchAlertListCreateView(APIView):
         return Response(SavedSearchAlertSerializer(alert).data, status=status.HTTP_201_CREATED)
 
 
+class SavedSearchAlertBulkToggleView(APIView):
+    """Activa o pausa en 1 clic todas las alertas de búsqueda (o una selección) del usuario."""
+
+    permission_classes = [IsAuthenticated]
+    MAX_BULK_IDS = 25
+
+    def post(self, request):
+        mods = get_published_section("modules_features")
+        if not mods.get("saved_search_alerts", True):
+            return Response(
+                {
+                    "error": {
+                        "code": "alerts_disabled",
+                        "message": "Las alertas de búsqueda guardadas están desactivadas temporalmente.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        raw_active = request.data.get("is_active", None)
+        if not isinstance(raw_active, bool):
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_state",
+                        "message": "Indique si desea activar o pausar sus alertas.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        qs = SavedSearchAlert.objects.filter(user=request.user)
+        raw_ids = request.data.get("public_ids")
+        if raw_ids is not None:
+            if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > self.MAX_BULK_IDS:
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_bulk_selection",
+                            "message": "Seleccione entre 1 y 25 alertas propias para actualizar.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            clean_ids = [str(item).strip() for item in raw_ids if str(item).strip()]
+            qs = qs.filter(public_id__in=clean_ids)
+
+        updated = qs.update(is_active=raw_active, updated_at=timezone.now())
+        if updated:
+            record_audit_event(
+                domain="notifications",
+                action="saved_search_bulk_toggled",
+                summary=(
+                    f"{updated} alerta(s) de búsqueda {'activadas' if raw_active else 'pausadas'} en una operación."
+                ),
+                request=request,
+            )
+
+        return Response({"is_active": raw_active, "updated_count": updated}, status=status.HTTP_200_OK)
+
+
 class SavedSearchAlertDetailView(APIView):
     permission_classes = [IsAuthenticated]
 

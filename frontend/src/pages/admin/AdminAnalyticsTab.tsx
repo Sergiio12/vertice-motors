@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Clock, Download, RefreshCw, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../../api/client";
@@ -110,6 +110,7 @@ export const AdminAnalyticsTab: React.FC = () => {
   const { hasPerm } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const inboxParam = searchParams.get("inbox");
+  const inboxHandledRef = useRef<string>("");
   const [data, setData] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [commOpen, setCommOpen] = useState(
@@ -128,13 +129,34 @@ export const AdminAnalyticsTab: React.FC = () => {
   } | null>(null);
   const [verifyingAudit, setVerifyingAudit] = useState(false);
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (includeCommunications = false) => {
     setLoading(true);
     try {
-      const res = await apiRequest<AnalyticsOverview>("/api/v1/admin/analytics/overview/");
+      const res = await apiRequest<
+        AnalyticsOverview & {
+          communications?: {
+            inquiries: AdminInquirySummaryRow[];
+            appointments: AdminAppointmentSummaryRow[];
+          };
+        }>(
+        includeCommunications
+          ? "/api/v1/admin/analytics/overview/?include_communications=1"
+          : "/api/v1/admin/analytics/overview/"
+      );
       setData(res);
+      if (res?.communications) {
+        // La bandeja comercial llega dentro del resumen: el enlace directo se resuelve en 1 petición.
+        const bundled = {
+          inquiries: res.communications.inquiries ?? [],
+          appointments: res.communications.appointments ?? [],
+        };
+        setCommunications(bundled);
+        return bundled;
+      }
+      return null;
     } catch {
       setData(null);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -158,12 +180,18 @@ export const AdminAnalyticsTab: React.FC = () => {
     }
   }, []);
 
+  // Enlace directo desde el ribbon estando ya dentro del panel: 1 sola petición con la bandeja embebida.
   useEffect(() => {
-    if (inboxParam === "inquiries" || inboxParam === "appointments") {
-      setCommOpen(true);
-      void loadCommunicationsInbox();
-    }
-  }, [inboxParam, loadCommunicationsInbox]);
+    const wantsInbox = inboxParam === "inquiries" || inboxParam === "appointments";
+    if (!wantsInbox || inboxHandledRef.current === inboxParam) return;
+    inboxHandledRef.current = inboxParam ?? "";
+    setCommOpen(true);
+    if (communications) return;
+    void loadOverview(true).then((bundled) => {
+      if (!bundled) void loadCommunicationsInbox();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inboxParam]);
 
   const handleVerifyAuditIntegrity = async () => {
     setVerifyingAudit(true);
@@ -290,7 +318,22 @@ export const AdminAnalyticsTab: React.FC = () => {
   };
 
   useEffect(() => {
-    void loadOverview();
+    const wantsInbox = inboxParam === "inquiries" || inboxParam === "appointments";
+    if (wantsInbox) {
+      setCommOpen(true);
+      inboxHandledRef.current = inboxParam ?? "";
+    }
+    // 1 sola petición: resumen ejecutivo (+ bandeja comercial cuando el enlace directo la abre).
+    void loadOverview(wantsInbox).then((bundled) => {
+      if (!wantsInbox) return;
+      if (bundled) {
+        setCommLoading(false);
+        return;
+      }
+      // Red de seguridad si el backend aún no embebe la bandeja.
+      void loadCommunicationsInbox();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadOverview]);
 
   if (loading) {

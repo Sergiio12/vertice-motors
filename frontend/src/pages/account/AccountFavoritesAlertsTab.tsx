@@ -45,15 +45,35 @@ export const AccountFavoritesAlertsTab: React.FC = () => {
 
   const loadFavorites = useCallback(async () => {
     setLoadingTab(true);
+    type FavoritesBootstrap = {
+      results?: VehicleListing[];
+      portfolio_summary?: FavoritesPortfolioSummary;
+      saved_alerts?: SavedSearchAlertItem[];
+    };
     try {
+      const alertsFeature = isFeatureEnabled("saved_search_alerts");
+      // Pestaña «Guardados» en 1 sola petición: vehículos guardados + resumen + alertas de búsqueda.
+      const bundled = await apiRequest<FavoritesBootstrap>(
+        `/api/v1/favorites/${alertsFeature ? "?include_alerts=1" : ""}`,
+        { bypassCache: true }
+      ).catch(() => null);
+
+      if (bundled && Array.isArray(bundled.saved_alerts)) {
+        setFavorites(Array.isArray(bundled.results) ? bundled.results : []);
+        setFavoritesPortfolio(bundled.portfolio_summary ?? null);
+        setSavedAlerts(bundled.saved_alerts);
+        return;
+      }
+
+      // Compatibilidad con respuestas antiguas o mocks parciales: 2 peticiones en paralelo.
       const [favRes, alertsRes] = await Promise.all([
-        apiRequest<{
-          results: VehicleListing[];
-          portfolio_summary?: FavoritesPortfolioSummary;
-        }>("/api/v1/favorites/", {
-          bypassCache: true,
-        }).catch(() => ({ results: [], portfolio_summary: undefined })),
-        isFeatureEnabled("saved_search_alerts")
+        bundled
+          ? Promise.resolve(bundled)
+          : apiRequest<FavoritesBootstrap>("/api/v1/favorites/", { bypassCache: true }).catch(() => ({
+              results: [],
+              portfolio_summary: undefined,
+            })),
+        alertsFeature
           ? apiRequest<{ results?: SavedSearchAlertItem[] }>("/api/v1/alerts/saved-searches/", {
               bypassCache: true,
             }).catch(() => ({ results: [] }))
@@ -88,6 +108,18 @@ export const AccountFavoritesAlertsTab: React.FC = () => {
       await apiRequest(`/api/v1/alerts/saved-searches/${alert.public_id}/`, {
         method: "PATCH",
         body: { is_active: !alert.is_active },
+      });
+      await loadFavorites();
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const handleBulkToggleAlerts = async (nextActive: boolean) => {
+    try {
+      await apiRequest("/api/v1/alerts/saved-searches/bulk-toggle/", {
+        method: "POST",
+        body: { is_active: nextActive },
       });
       await loadFavorites();
     } catch {
@@ -332,7 +364,37 @@ export const AccountFavoritesAlertsTab: React.FC = () => {
 
       {isFeatureEnabled("saved_search_alerts") && savedAlerts.length > 0 && (
         <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
-          <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Alertas de búsqueda guardadas</h2>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Alertas de búsqueda guardadas</h2>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              <button
+                type="button"
+                data-testid="btn-activate-all-alerts"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() => void handleBulkToggleAlerts(true)}
+                disabled={savedAlerts.every((alert) => alert.is_active)}
+              >
+                Activar todas ({savedAlerts.filter((alert) => !alert.is_active).length})
+              </button>
+              <button
+                type="button"
+                data-testid="btn-pause-all-alerts"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => void handleBulkToggleAlerts(false)}
+                disabled={savedAlerts.every((alert) => !alert.is_active)}
+              >
+                Pausar todas ({savedAlerts.filter((alert) => alert.is_active).length})
+              </button>
+            </div>
+          </div>
           <div style={{ display: "grid", gap: "10px" }}>
             {savedAlerts.map((alert) => (
               <div

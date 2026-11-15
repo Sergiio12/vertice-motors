@@ -5,6 +5,11 @@ from apps.notifications import views
 urlpatterns = [
     path("alerts/saved-searches/", views.SavedSearchAlertListCreateView.as_view(), name="saved-search-alerts"),
     path(
+        "alerts/saved-searches/bulk-toggle/",
+        views.SavedSearchAlertBulkToggleView.as_view(),
+        name="saved-search-alerts-bulk-toggle",
+    ),
+    path(
         "alerts/saved-searches/<uuid:public_id>/",
         views.SavedSearchAlertDetailView.as_view(),
         name="saved-search-alert-detail",
