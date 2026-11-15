@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -117,6 +117,8 @@ export const HomePage: React.FC = () => {
   const [curatedTab, setCuratedTab] = useState<CuratedTabKey>("featured");
   const [heroSlideIdx, setHeroSlideIdx] = useState<number>(0);
   const [heroPaused, setHeroPaused] = useState<boolean>(false);
+  const [heroInView, setHeroInView] = useState<boolean>(true);
+  const heroRef = useRef<HTMLElement | null>(null);
 
   const [recentVehicles, setRecentVehicles] = useState<VehicleListing[]>(() => {
     if (typeof window === "undefined") return [];
@@ -203,8 +205,23 @@ export const HomePage: React.FC = () => {
     document.title = titleParts.length > 0 ? titleParts.join(" — ") : "VÉRTICE Motors";
   }, [vis.brand_name, vis.brand_tagline]);
 
+  // El carrusel solo avanza cuando la portada está realmente visible: evita re-renderizar
+  // toda la página cada 5,4 s mientras el visitante recorre el catálogo o el pie.
   useEffect(() => {
-    if (heroSlides.length <= 1 || heroPaused) return;
+    const node = heroRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setHeroInView(entry.isIntersecting);
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || heroPaused || !heroInView) return;
     if (
       typeof window === "undefined" ||
       typeof IntersectionObserver === "undefined" ||
@@ -217,7 +234,7 @@ export const HomePage: React.FC = () => {
       setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length);
     }, 5400);
     return () => window.clearInterval(timer);
-  }, [heroSlides.length, heroPaused]);
+  }, [heroSlides.length, heroPaused, heroInView]);
 
   useEffect(() => {
     let active = true;
@@ -308,8 +325,12 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const availableHomeBrands = metadata.brands.filter(
-    (b) => !category || !b.category_slugs?.length || b.category_slugs.includes(category)
+  const availableHomeBrands = useMemo(
+    () =>
+      metadata.brands.filter(
+        (b) => !category || !b.category_slugs?.length || b.category_slugs.includes(category)
+      ),
+    [metadata.brands, category]
   );
 
   const handleQuickSearch = (e: React.FormEvent) => {
@@ -380,6 +401,7 @@ export const HomePage: React.FC = () => {
       return (
         <section
           key="hero"
+          ref={heroRef}
           data-testid="vm-hero-stage"
           aria-label="Portada principal"
           className="vm-hero-stage"

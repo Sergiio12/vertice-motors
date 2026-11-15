@@ -33,25 +33,58 @@ def _master_key_material() -> bytes:
     return raw.encode("utf-8")
 
 
+_PREVIOUS_KEYS_CACHE: tuple[str, list[bytes]] | None = None
+_FIELD_KEY_CACHE: dict[tuple[str, bytes], bytes] = {}
+_FIELD_KEY_CACHE_MAX = 256
+
+
 def _candidate_key_materials() -> list[bytes]:
-    keys = [_master_key_material()]
+    global _PREVIOUS_KEYS_CACHE
+
+    primary = _master_key_material()
     prev_raw = os.environ.get("DJANGO_FIELD_ENCRYPTION_PREVIOUS_KEYS", "")
-    for item in prev_raw.split(","):
-        cleaned = item.strip()
-        if cleaned:
-            encoded = cleaned.encode("utf-8")
-            if encoded not in keys:
-                keys.append(encoded)
-    return keys
+    # El keyring se parsea una sola vez por combinación (antes: split + encode en cada descifrado).
+    if _PREVIOUS_KEYS_CACHE is not None and _PREVIOUS_KEYS_CACHE[0] == prev_raw:
+        keys = _PREVIOUS_KEYS_CACHE[1]
+    else:
+        keys = []
+        for item in prev_raw.split(","):
+            cleaned = item.strip()
+            if cleaned:
+                encoded = cleaned.encode("utf-8")
+                if encoded not in keys:
+                    keys.append(encoded)
+        _PREVIOUS_KEYS_CACHE = (prev_raw, keys)
+
+    if keys:
+        return [primary, *[k for k in keys if k != primary]]
+    return [primary]
 
 
 def _derive_aead_key(context: str, key_material: bytes | None = None) -> bytes:
-    return HKDF(
+    """Deriva (y memoriza) la clave AEAD de un contexto.
+
+    HKDF-SHA256 es determinista para cada par (contexto, material de clave), así que la clave
+    derivada se reutiliza entre lecturas y escrituras: se elimina una derivación por cada valor
+    cifrado descifrado en cada petición, manteniendo intacta la rotación de claves.
+    """
+    material = key_material if key_material is not None else _master_key_material()
+    cache_key = (context, material)
+    cached = _FIELD_KEY_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    derived = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=b"vertice-motors-aead-field-salt-v1",
         info=f"vertice:field:{context}".encode(),
-    ).derive(key_material if key_material is not None else _master_key_material())
+    ).derive(material)
+
+    if len(_FIELD_KEY_CACHE) >= _FIELD_KEY_CACHE_MAX:
+        _FIELD_KEY_CACHE.clear()
+    _FIELD_KEY_CACHE[cache_key] = derived
+    return derived
 
 
 def encrypt_field_value(plaintext: str, *, context: str = "default") -> str:

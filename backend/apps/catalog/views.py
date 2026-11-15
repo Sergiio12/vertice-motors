@@ -1437,6 +1437,161 @@ class SellerInquiryDetailView(APIView):
         return Response(SellerContactRequestReadSerializer(inquiry).data)
 
 
+class SellerInquiryBulkReplyView(APIView):
+    """Responde en 1 clic todas las consultas pendientes del vendedor con una plantilla cortés."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ContactInquiryThrottle]
+    MAX_BULK = 50
+
+    TEMPLATES_ES = {
+        "availability": {
+            "label": "Confirmar disponibilidad",
+            "text": (
+                "Hola {name}, gracias por su interés. La unidad «{title}» sigue disponible y puede "
+                "visitarla cuando lo necesite; si lo prefiere, le reservo una prueba sin compromiso."
+            ),
+        },
+        "history": {
+            "label": "Enviar historial y mantenimiento",
+            "text": (
+                "Hola {name}, gracias por escribir. «{title}» cuenta con libro de mantenimiento al día y "
+                "revisiones documentadas; puedo enviarle el detalle completo antes de su visita."
+            ),
+        },
+        "visit": {
+            "label": "Proponer visita o prueba",
+            "text": (
+                "Hola {name}, gracias por su consulta sobre «{title}». Propongo una visita o prueba dinámica "
+                "esta semana en el horario que mejor le encaje; dígame qué día le viene bien y lo reservo."
+            ),
+        },
+    }
+
+    def post(self, request):
+        mods = get_published_section("modules_features")
+        if not mods.get("seller_contact", True):
+            return Response(
+                {
+                    "error": {
+                        "code": "contact_disabled",
+                        "message": "La bandeja de consultas está desactivada temporalmente.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        template_key = str(request.data.get("template", "availability")).strip() or "availability"
+        if template_key not in self.TEMPLATES_ES:
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_template",
+                        "message": "Seleccione una de las plantillas de respuesta disponibles.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        template = self.TEMPLATES_ES[template_key]
+
+        pending_qs = SellerContactRequest.objects.filter(
+            listing__owner=request.user,
+            replied_at__isnull=True,
+            status__in=("new", "read"),
+        ).select_related("listing", "sender_user")
+
+        raw_ids = request.data.get("ids")
+        if raw_ids is not None:
+            if not isinstance(raw_ids, list) or not raw_ids:
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_bulk_selection",
+                            "message": "Seleccione al menos una consulta propia para responder.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                clean_ids = sorted({int(item) for item in raw_ids})[: self.MAX_BULK]
+            except (TypeError, ValueError):
+                return Response(
+                    {
+                        "error": {
+                            "code": "invalid_bulk_selection",
+                            "message": "Los identificadores de consulta no son válidos.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            pending_qs = pending_qs.filter(pk__in=clean_ids)
+
+        targets = list(pending_qs[: self.MAX_BULK])
+        if not targets:
+            return Response(
+                {
+                    "replied_count": 0,
+                    "pending_remaining": 0,
+                    "template_label_es": template["label"],
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        from apps.notifications.services import emit_user_notification
+
+        now = timezone.now()
+        replied_count = 0
+        with transaction.atomic():
+            for inquiry in targets:
+                # Cada respuesta se personaliza con el nombre del interesado y el vehículo consultado.
+                inquiry.reply_message = template["text"].format(
+                    name=(inquiry.sender_name or "cliente").strip()[:60] or "cliente",
+                    title=inquiry.listing.title,
+                )[:2000]
+                inquiry.replied_at = now
+                inquiry.status = "answered"
+                inquiry.save(update_fields=["reply_message", "replied_at", "status"])
+                replied_count += 1
+
+                if inquiry.sender_user_id:
+                    emit_user_notification(
+                        recipient=inquiry.sender_user,
+                        category="inquiry_reply",
+                        title=f"Respuesta del vendedor sobre '{inquiry.listing.title}'",
+                        body=inquiry.reply_message[:600],
+                        action_url=f"/vehiculo/{inquiry.listing.slug}",
+                        metadata={"inquiry_id": inquiry.pk, "template": template_key},
+                    )
+
+            record_audit_event(
+                domain="moderation",
+                action="seller_inquiries_bulk_replied",
+                summary=(
+                    f"{replied_count} consulta(s) respondidas en una sola operación con la plantilla "
+                    f"«{template['label']}»."
+                ),
+                actor=request.user,
+                request=request,
+                target_type="SellerContactRequest",
+                metadata={"replied_count": replied_count, "template": template_key},
+            )
+
+        pending_remaining = SellerContactRequest.objects.filter(
+            listing__owner=request.user,
+            replied_at__isnull=True,
+            status__in=("new", "read"),
+        ).count()
+
+        return Response(
+            {
+                "replied_count": replied_count,
+                "pending_remaining": pending_remaining,
+                "template_label_es": template["label"],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class SellerInquirySmartReplyView(APIView):
     """Redactor 100 % Backend de respuestas comerciales corteses para consultas recibidas por el anunciante."""
 

@@ -89,6 +89,11 @@ urlpatterns = [
     path("seller/listings/<uuid:public_id>/images/", views.SellerListingImageUploadView.as_view(), name="seller-listing-images"),
     path("seller/listings/<uuid:public_id>/images/<int:image_id>/", views.SellerListingImageDeleteView.as_view(), name="seller-listing-image-delete"),
     path("seller/inquiries/", views.SellerInquiryListView.as_view(), name="seller-inquiries"),
+    path(
+        "seller/inquiries/bulk-reply/",
+        views.SellerInquiryBulkReplyView.as_view(),
+        name="seller-inquiries-bulk-reply",
+    ),
     path("seller/inquiries/<int:pk>/", views.SellerInquiryDetailView.as_view(), name="seller-inquiry-detail"),
     path(
         "seller/inquiries/<int:pk>/smart-reply/",

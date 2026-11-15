@@ -109,6 +109,7 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
   });
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [smartReplyLoadingKey, setSmartReplyLoadingKey] = useState<string | null>(null);
+  const [bulkReplyLoading, setBulkReplyLoading] = useState(false);
   const [bulkConfirmingAppts, setBulkConfirmingAppts] = useState(false);
   const [loadingTab, setLoadingTab] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -254,6 +255,24 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
       }
     } catch {
       // Silencioso
+    }
+  };
+
+  const handleBulkReplyInquiries = async () => {
+    setBulkReplyLoading(true);
+    try {
+      await apiRequest("/api/v1/seller/inquiries/bulk-reply/", {
+        method: "POST",
+        body: { template: "availability" },
+      });
+      await loadInquiriesAndAppointments();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("vm:admin-ribbon-refresh"));
+      }
+    } catch {
+      // Silencioso: la bandeja conserva su estado real
+    } finally {
+      setBulkReplyLoading(false);
     }
   };
 
@@ -447,11 +466,25 @@ export const AccountInquiriesAppointmentsTab: React.FC<AccountInquiriesAppointme
                 Resumen de gestiones y agenda
               </h2>
             </div>
-            {sellerInqSummary?.status_label_es && (
-              <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.75rem" }}>
-                {sellerInqSummary.status_label_es}
-              </span>
-            )}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+              {(sellerInqSummary?.pending_count ?? 0) > 0 && (
+                <button
+                  type="button"
+                  data-testid="btn-bulk-reply-inquiries"
+                  className="vm-btn vm-btn-primary vm-btn-sm"
+                  onClick={() => void handleBulkReplyInquiries()}
+                  disabled={bulkReplyLoading}
+                >
+                  <MessageSquare size={14} aria-hidden="true" />
+                  Responder a las {sellerInqSummary?.pending_count} pendientes
+                </button>
+              )}
+              {sellerInqSummary?.status_label_es && (
+                <span className="vm-badge vm-badge-accent" style={{ fontSize: "0.75rem" }}>
+                  {sellerInqSummary.status_label_es}
+                </span>
+              )}
+            </div>
           </div>
 
           <div
