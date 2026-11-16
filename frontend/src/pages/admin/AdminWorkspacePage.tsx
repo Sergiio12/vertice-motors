@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../../api/client";
 import { ReauthCountdownBadge } from "../../components/ReauthCountdownBadge";
+import { ResponsiveImage } from "../../components/ResponsiveImage";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
 import type {
@@ -827,9 +828,11 @@ export const AdminWorkspacePage: React.FC = () => {
             </div>
 
             {(inspectedListing.primary_image || inspectedListing.cover_image_url) && (
-              <img
+              <ResponsiveImage
                 src={inspectedListing.primary_image || inspectedListing.cover_image_url || ""}
                 alt={inspectedListing.title}
+                sizes="(max-width: 900px) 92vw, 720px"
+                loading="lazy"
                 style={{
                   width: "100%",
                   maxHeight: "230px",
@@ -1616,9 +1619,14 @@ export const AdminWorkspacePage: React.FC = () => {
                           />
 
                           {thumbUrl ? (
-                            <img
+                            <ResponsiveImage
                               src={thumbUrl}
                               alt={item.title}
+                              sizes="96px"
+                              widths={[160]}
+                              width={160}
+                              height={87}
+                              loading="lazy"
                               style={{
                                 width: "96px",
                                 height: "68px",

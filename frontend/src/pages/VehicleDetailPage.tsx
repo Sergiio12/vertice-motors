@@ -23,6 +23,7 @@ import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { VehicleCard } from "../components/VehicleCard";
+import { ResponsiveImage } from "../components/ResponsiveImage";
 import type { VehicleListing } from "../types/domain";
 
 const FinancingSimulator = React.lazy(() =>
@@ -790,10 +791,14 @@ export const VehicleDetailPage: React.FC = () => {
                   cursor: "zoom-in",
                 }}
               >
-                <img
+                <ResponsiveImage
                   key={activeImage}
                   src={activeImage}
                   alt={vehicle.title}
+                  sizes="(max-width: 900px) 96vw, 760px"
+                  widths={[560, 1100]}
+                  loading="eager"
+                  fetchPriority="high"
                   className="vm-surface-enter"
                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                 />
@@ -905,9 +910,14 @@ export const VehicleDetailPage: React.FC = () => {
                     flexShrink: 0,
                   }}
                 >
-                  <img
+                  <ResponsiveImage
                     src={url}
                     alt=""
+                    sizes="96px"
+                    widths={[160]}
+                    width={160}
+                    height={87}
+                    loading="lazy"
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 </button>
@@ -2088,9 +2098,12 @@ export const VehicleDetailPage: React.FC = () => {
               </>
             )}
 
-            <img
+            <ResponsiveImage
               src={activeImage}
               alt={vehicle.title}
+              sizes="(max-width: 900px) 96vw, 1100px"
+              widths={[760, 1100]}
+              loading="eager"
               style={{
                 width: "100%",
                 maxHeight: "84vh",

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Bell, CalendarCheck2, Check, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiRequestError, setCsrfToken } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { ResponsiveImage } from "../components/ResponsiveImage";
 import { usePlatform } from "../context/PlatformContext";
 
 type AuthMode = "login" | "register" | "recover" | "reset_confirm" | "mfa";
@@ -633,10 +634,10 @@ export const AuthPage: React.FC = () => {
               backgroundColor: "var(--vm-bg-primary)",
             }}
           >
-            <img
+            <ResponsiveImage
               src="/media/vehicles/porsche-911-gt.jpg"
               alt=""
-              aria-hidden="true"
+              sizes="(max-width: 900px) 92vw, 560px"
               loading="lazy"
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
             />

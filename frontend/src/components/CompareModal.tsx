@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Calendar, Check, Copy, Download, Link2, Plus, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { useCompare } from "../context/CompareContext";
+import { ResponsiveImage } from "./ResponsiveImage";
 import { usePlatform } from "../context/PlatformContext";
 import type { PaginatedResponse, VehicleListing } from "../types/domain";
 export { CompareDock } from "./CompareDock";
@@ -975,9 +976,12 @@ export const CompareComparisonSurface: React.FC<{
                   >
                     <div style={{ display: "grid", gap: "8px" }}>
                       {veh.primary_image && (
-                        <img
+                        <ResponsiveImage
                           src={veh.primary_image}
                           alt={veh.title}
+                          sizes="220px"
+                          widths={[160, 560]}
+                          loading="lazy"
                           style={{
                             width: "100%",
                             maxWidth: "220px",

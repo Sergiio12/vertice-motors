@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ResponsiveImage, HERO_PHOTO_WIDTH, HERO_PHOTO_HEIGHT } from "../components/ResponsiveImage";
 import {
   ArrowRight,
   Calculator,
@@ -546,11 +547,16 @@ export const HomePage: React.FC = () => {
                   onFocus={() => setHeroPaused(true)}
                   onBlur={() => setHeroPaused(false)}
                 >
-                  <img
+                  <ResponsiveImage
                     key={activeSlide.url}
                     src={activeSlide.url}
                     alt={heroTitle || vis.brand_name || "Vehículo destacado"}
                     className="vm-surface-enter"
+                    sizes="(max-width: 720px) 96vw, (max-width: 1180px) 52vw, 640px"
+                    width={HERO_PHOTO_WIDTH}
+                    height={HERO_PHOTO_HEIGHT}
+                    loading="eager"
+                    fetchPriority="high"
                     style={{
                       width: "100%",
                       height: "clamp(250px, 33vw, 392px)",
@@ -1188,13 +1194,14 @@ export const HomePage: React.FC = () => {
                       minWidth: 0,
                     }}
                   >
-                    <img
+                    <ResponsiveImage
                       src={
                         curated.editorial_selection.vehicle.primary_image ||
                         curated.editorial_selection.vehicle.gallery_preview_urls?.[0] ||
                         "/media/vehicles/porsche-911-gt.jpg"
                       }
                       alt={curated.editorial_selection.vehicle.title}
+                      sizes="(max-width: 720px) 92vw, 46vw"
                       loading="lazy"
                       style={{
                         width: "100%",
@@ -1622,10 +1629,13 @@ export const HomePage: React.FC = () => {
               <TiltShowcaseCard maxTiltDeg={3.5} style={{ minWidth: 0 }}>
                 <Link to="/catalogo?category=coches" className="vm-segment-portal">
                   <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
-                    <img
+                    <ResponsiveImage
                       src="/media/vehicles/taycan-performance.jpg"
                       alt=""
-                      aria-hidden="true"
+                      sizes="76px"
+                      widths={[160]}
+                      width={160}
+                      height={87}
                       loading="lazy"
                       style={{
                         width: "76px",
@@ -1656,10 +1666,13 @@ export const HomePage: React.FC = () => {
               <TiltShowcaseCard maxTiltDeg={3.5} style={{ minWidth: 0 }}>
                 <Link to="/catalogo?category=motos" className="vm-segment-portal">
                   <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0 }}>
-                    <img
+                    <ResponsiveImage
                       src="/media/vehicles/ducati-panigale.jpg"
                       alt=""
-                      aria-hidden="true"
+                      sizes="76px"
+                      widths={[160]}
+                      width={160}
+                      height={87}
                       loading="lazy"
                       style={{
                         width: "76px",

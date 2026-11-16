@@ -13,6 +13,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { apiRequest, ApiRequestError } from "../api/client";
+import { ResponsiveImage } from "../components/ResponsiveImage";
 import { useAuth } from "../context/AuthContext";
 import { usePlatform } from "../context/PlatformContext";
 import type { VehicleListing } from "../types/domain";
@@ -1771,9 +1772,14 @@ export const AccountPortalPage: React.FC = () => {
                                   width: "128px",
                                 }}
                               >
-                                <img
+                                <ResponsiveImage
                                   src={img.image_url}
                                   alt={img.alt_text || item.title}
+                                  sizes="120px"
+                                  widths={[160]}
+                                  width={160}
+                                  height={87}
+                                  loading="lazy"
                                   style={{
                                     width: "100%",
                                     height: "74px",

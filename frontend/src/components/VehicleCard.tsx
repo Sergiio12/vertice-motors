@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ResponsiveImage, HERO_PHOTO_WIDTH, HERO_PHOTO_HEIGHT } from "./ResponsiveImage";
 import { ChevronLeft, ChevronRight, Heart, MapPin, Scale } from "lucide-react";
 import type { VehicleListing } from "../types/domain";
 import { usePlatform } from "../context/PlatformContext";
@@ -123,10 +124,15 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
           style={{ display: "block", width: "100%", height: "100%" }}
         >
           {photoUrl ? (
-            <img
+            <ResponsiveImage
               key={photoUrl}
               src={photoUrl}
               alt=""
+              // La tarjeta mide entre 260 y 380 px de ancho: nunca hace falta el original de 1408 px.
+              sizes="(max-width: 720px) 92vw, (max-width: 1180px) 46vw, 32vw"
+              widths={[160, 560, 1100]}
+              width={HERO_PHOTO_WIDTH}
+              height={HERO_PHOTO_HEIGHT}
               loading="lazy"
               className="vm-surface-enter"
             />
