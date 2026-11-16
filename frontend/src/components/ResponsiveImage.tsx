@@ -1,14 +1,22 @@
 import React from "react";
 
 /**
- * Entrega adaptativa de las fotografías locales de portada.
+ * Entrega adaptativa de las fotografías de la plataforma.
  *
  * Los JPEG originales del escaparate pesan entre 135 kB y 286 kB; las variantes WebP
  * generadas con `scripts/optimize_media_images.py` pesan entre el 1 % (miniaturas) y el
- * 44 % (héroe de escritorio) del original. El navegador elige el tamaño adecuado con
- * `srcset`/`sizes`, y los navegadores sin soporte WebP siguen recibiendo el JPEG.
+ * 44 % (héroe de escritorio) del original. Las fotografías que suben los vendedores reciben
+ * las mismas cuatro variantes en el propio backend al procesar la imagen. El navegador elige
+ * el tamaño adecuado con `srcset`/`sizes`, y los navegadores sin soporte WebP siguen
+ * recibiendo el JPEG.
  */
 const OPTIMIZED_DIR = "/media/vehicles/";
+
+/**
+ * Fotografías de anuncios subidas por los vendedores: el backend genera siempre las cuatro
+ * variantes al re-codificar la imagen, así que cualquier JPEG de este prefijo las tiene.
+ */
+const UPLOAD_DIR = "/media/uploads/listings/";
 
 /** Fotografías con variantes generadas (`-160`, `-560`, `-760` y `-1100` en WebP). */
 const OPTIMIZED_PHOTOS: ReadonlySet<string> = new Set([
@@ -29,8 +37,19 @@ export interface WebpSources {
 }
 
 export function webpSourcesFor(url: string, widths: readonly number[] = [160, 560, 760, 1100]): WebpSources | null {
-  if (!url || !url.startsWith(OPTIMIZED_DIR)) return null;
-  const file = url.slice(OPTIMIZED_DIR.length).split("?")[0];
+  if (!url) return null;
+  const clean = url.split("?")[0];
+
+  if (clean.startsWith(UPLOAD_DIR)) {
+    // Solo los JPEG de anuncio re-codificados por el servidor tienen variantes.
+    if (!/\.jpe?g$/i.test(clean)) return null;
+    const base = clean.slice(0, clean.lastIndexOf("."));
+    const srcSet = widths.map((w) => `${base}-${w}.webp ${w}w`).join(", ");
+    return { srcSet, smallSrc: `${base}-160.webp` };
+  }
+
+  if (!clean.startsWith(OPTIMIZED_DIR)) return null;
+  const file = clean.slice(OPTIMIZED_DIR.length);
   const base = file.replace(/\.(jpe?g|png|webp)$/i, "");
   if (!OPTIMIZED_PHOTOS.has(base)) return null;
   const srcSet = widths.map((w) => `${OPTIMIZED_DIR}${base}-${w}.webp ${w}w`).join(", ");

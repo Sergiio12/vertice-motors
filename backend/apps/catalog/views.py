@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import csv
 import io
+from pathlib import Path
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Avg, BooleanField, Count, Max, Min, OuterRef, Q, Subquery, Sum, Value
@@ -1072,6 +1074,30 @@ class SellerListingBulkTransitionView(APIView):
         )
 
 
+def _remove_listing_image_files(image_url: str) -> None:
+    """Borra del disco el JPEG del anuncio y sus variantes WebP (evita huérfanos)."""
+    prefix = str(settings.MEDIA_URL)
+    if not image_url.startswith(prefix):
+        return
+    relative = image_url[len(prefix) :]
+    media_root = Path(settings.MEDIA_ROOT).resolve()
+    try:
+        jpeg_path = (media_root / relative).resolve()
+    except OSError:
+        return
+    if not str(jpeg_path).startswith(str(media_root)):
+        return
+    from apps.catalog.image_variants import delete_webp_variants
+
+    delete_webp_variants(jpeg_path)
+    try:
+        jpeg_path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError:
+        pass
+
+
 class SellerListingImageUploadView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [MediaUploadThrottle]
@@ -1138,6 +1164,7 @@ class SellerListingImageDeleteView(APIView):
         img = get_object_or_404(ListingImage, pk=image_id, listing=listing)
         deleted_url = img.image_url
         with transaction.atomic():
+            _remove_listing_image_files(deleted_url)
             img.delete()
             if listing.cover_image_url == deleted_url:
                 next_img = listing.images.order_by("display_order", "id").first()

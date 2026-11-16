@@ -58,8 +58,13 @@ describe("Tier 70 — Entrega adaptativa de fotografías (WebP + srcset)", () =>
       "/media/vehicles/porsche-911-gt-160.webp 160w"
     );
 
-    // Fotografías subidas por usuarios o de CMS: intactas, sin variantes inventadas.
-    expect(webpSourcesFor("/media/uploads/2026/foto-cliente.jpg")).toBeNull();
+    // Las fotografías de anuncio reciben las mismas cuatro variantes en el servidor.
+    expect(webpSourcesFor("/media/uploads/listings/abc/def123.jpg", [160, 560])?.srcSet).toBe(
+      "/media/uploads/listings/abc/def123-160.webp 160w, " +
+        "/media/uploads/listings/abc/def123-560.webp 560w"
+    );
+    // Otros ficheros (CMS, imágenes externas) no tienen variantes y se sirven intactos.
+    expect(webpSourcesFor("/media/uploads/2026/foto-cliente.png")).toBeNull();
     expect(webpSourcesFor("https://cdn.example.com/coche.jpg")).toBeNull();
   });
 
