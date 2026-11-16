@@ -27,7 +27,11 @@ function isReadCacheablePath(path: string): boolean {
   return (
     path === "/api/v1/cms/faqs/" ||
     path.startsWith("/api/v1/cms/pages/") ||
-    path === "/api/v1/catalog/pulse/"
+    path === "/api/v1/catalog/pulse/" ||
+    // El escaparate curado se solicita al montar la portada y vuelve a pedirse cuando la
+    // configuración pública confirma qué secciones están visibles: con esta caché en memoria
+    // (15 s, invalidada por cualquier escritura) se evita la segunda descarga.
+    path === "/api/v1/catalog/home-curated/"
   );
 }
 
@@ -40,6 +44,19 @@ export function setCsrfToken(token: string): void {
   if (token) {
     inMemoryCsrfToken = token;
   }
+}
+
+/**
+ * Precalienta el canal cifrado nada más arrancar la aplicación.
+ *
+ * La negociación ECDH P-256 + HKDF-SHA256 cuesta decenas de milisegundos de CPU y, hasta
+ * ahora, se pagaba entera dentro de la primera consulta de datos: la portada no podía pintar
+ * su contenido hasta terminar la negociación (≈ 200 ms de espera encadenada). Al lanzarla en
+ * paralelo al montaje de React, cuando llega la primera consulta la clave ya está lista.
+ */
+export function warmCryptoChannel(): void {
+  if (typeof window === "undefined") return;
+  void negotiateCryptoChannel().catch(() => null);
 }
 
 export function resetCryptoChannelForTests(): void {

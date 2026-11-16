@@ -19,6 +19,11 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import App from "./App";
+import { warmCryptoChannel } from "./api/client";
+
+// Negociación del canal cifrado en paralelo al primer render (ahorra la espera encadenada
+// entre el arranque de la aplicación y la primera consulta de datos).
+warmCryptoChannel();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
