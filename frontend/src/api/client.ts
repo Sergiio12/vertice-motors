@@ -31,7 +31,11 @@ function isReadCacheablePath(path: string): boolean {
     // El escaparate curado se solicita al montar la portada y vuelve a pedirse cuando la
     // configuración pública confirma qué secciones están visibles: con esta caché en memoria
     // (15 s, invalidada por cualquier escritura) se evita la segunda descarga.
-    path === "/api/v1/catalog/home-curated/"
+    path === "/api/v1/catalog/home-curated/" ||
+    // Ficha concreta de un vehículo: la precarga por intención deja los datos listos para
+    // que la página aparezca al instante. Solo la ficha (un segmento), nunca el listado
+    // filtrado, que cambia con cada combinación de búsqueda.
+    /^\/api\/v1\/catalog\/listings\/[^/?]+\/$/.test(path)
   );
 }
 

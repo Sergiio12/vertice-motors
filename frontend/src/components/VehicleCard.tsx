@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { prefetchVehicleDetail } from "../utils/routePrefetch";
 import { ResponsiveImage, HERO_PHOTO_WIDTH, HERO_PHOTO_HEIGHT } from "./ResponsiveImage";
 import { ChevronLeft, ChevronRight, Heart, MapPin, Scale } from "lucide-react";
 import type { VehicleListing } from "../types/domain";
@@ -35,14 +36,6 @@ function formatDgtShortCode(code?: string): string | null {
   return `DGT ${normalized}`;
 }
 
-let vehicleDetailChunkPrefetched = false;
-function prefetchVehicleDetailChunk(): void {
-  if (vehicleDetailChunkPrefetched) return;
-  vehicleDetailChunkPrefetched = true;
-  void import("../pages/VehicleDetailPage").catch(() => {
-    vehicleDetailChunkPrefetched = false;
-  });
-}
 
 const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact = false }) => {
   const { formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
@@ -94,8 +87,9 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
   return (
     <article
       className={`vm-card vm-vehicle-card${compact ? " vm-vehicle-card--compact" : ""}`}
-      onPointerEnter={prefetchVehicleDetailChunk}
-      onFocus={prefetchVehicleDetailChunk}
+      onPointerEnter={() => void prefetchVehicleDetail(vehicle.slug)}
+      onFocus={() => void prefetchVehicleDetail(vehicle.slug)}
+      onTouchStart={() => void prefetchVehicleDetail(vehicle.slug)}
     >
       <div
         className="vm-vehicle-card-media"

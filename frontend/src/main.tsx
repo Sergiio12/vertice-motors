@@ -20,10 +20,13 @@ import "./styles/tokens.css";
 import "./styles/global.css";
 import App from "./App";
 import { warmCryptoChannel } from "./api/client";
+import { prefetchLikelyRoutes } from "./utils/routePrefetch";
 
 // Negociación del canal cifrado en paralelo al primer render (ahorra la espera encadenada
 // entre el arranque de la aplicación y la primera consulta de datos).
 warmCryptoChannel();
+// Con el navegador libre, adelanta las dos pantallas más probables desde la portada.
+prefetchLikelyRoutes();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

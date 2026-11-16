@@ -4,6 +4,7 @@ import { CircleHelp, LogOut, Menu, Scale, SunMoon, User, X } from "lucide-react"
 import { usePlatform } from "../context/PlatformContext";
 import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
+import { prefetchRoute, routeForHref } from "../utils/routePrefetch";
 
 function isNavItemActive(itemHref: string, pathname: string, search: string): boolean {
   const [targetPath, targetQuery = ""] = itemHref.split("?");
@@ -26,24 +27,10 @@ function isNavItemActive(itemHref: string, pathname: string, search: string): bo
   return true;
 }
 
-const prefetchedRoutes = new Set<string>();
+/** Precarga del fragmento de la ruta apuntada por un enlace interno (utilidad compartida). */
 function prefetchRouteChunk(href: string): void {
-  const path = href.split("?")[0] || "/";
-  if (prefetchedRoutes.has(path)) return;
-  prefetchedRoutes.add(path);
-  if (path === "/catalogo") {
-    void import("../pages/CatalogPage").catch(() => prefetchedRoutes.delete(path));
-  } else if (path === "/mi-cuenta") {
-    void import("../pages/AccountPortalPage").catch(() => prefetchedRoutes.delete(path));
-  } else if (path === "/acceso") {
-    void import("../pages/AuthPage").catch(() => prefetchedRoutes.delete(path));
-  } else if (path === "/ayuda") {
-    void import("../pages/HelpManualPage").catch(() => prefetchedRoutes.delete(path));
-  } else if (path.startsWith("/p/") || path.startsWith("/pagina/")) {
-    void import("../pages/PublicContentPage").catch(() => prefetchedRoutes.delete(path));
-  } else if (path === "/comparar") {
-    void import("../pages/ComparePage").catch(() => prefetchedRoutes.delete(path));
-  }
+  const route = routeForHref(href);
+  if (route) prefetchRoute(route);
 }
 
 export const Header: React.FC = () => {
@@ -219,6 +206,7 @@ export const Header: React.FC = () => {
                   to={item.href}
                   onPointerEnter={() => prefetchRouteChunk(item.href)}
                   onFocus={() => prefetchRouteChunk(item.href)}
+                  onTouchStart={() => prefetchRouteChunk(item.href)}
                   aria-current={active ? "page" : undefined}
                   className={`vm-nav-link${active ? " is-active" : ""}`}
                 >
