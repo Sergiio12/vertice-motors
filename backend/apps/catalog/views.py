@@ -2569,7 +2569,7 @@ class AdminAnalyticsOverviewView(APIView):
 
             with connection.cursor() as cur:
                 cur.execute(
-                    f"SELECT "
+                    "SELECT "  # nosec B608 - solo se interpolan nombres de tabla/columna citados por el ORM
                     f"(SELECT COUNT(*) FROM {inq_tbl}), "
                     f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status = %s AND replied_at IS NULL), "
                     f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status IN (%s, %s) OR replied_at IS NOT NULL), "
@@ -5398,7 +5398,7 @@ def build_seller_dashboard_summary(user) -> dict:
     uid = int(user.id)
     with connection.cursor() as cur:
         cur.execute(
-            f"SELECT COUNT(*), "
+            "SELECT COUNT(*), "  # nosec B608 - nombres de tabla/columna citados; los valores van como parámetros
             f"COUNT(*) FILTER (WHERE {status_col} = %s), "
             f"COUNT(*) FILTER (WHERE {status_col} = %s), "
             f"COUNT(*) FILTER (WHERE {status_col} = %s), "

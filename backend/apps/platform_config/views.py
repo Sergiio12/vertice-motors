@@ -548,7 +548,7 @@ class AdminStatusRibbonView(APIView):
 
             with connection.cursor() as cur:
                 cur.execute(
-                    f"SELECT "
+                    "SELECT "  # nosec B608 - solo se interpolan nombres de tabla citados por el ORM
                     f"(SELECT COUNT(*) FROM {listing_tbl} WHERE status = %s), "
                     f"(SELECT COUNT(*) FROM {listing_tbl} WHERE status = %s), "
                     f"(SELECT COUNT(*) FROM {listing_tbl} WHERE status = %s), "
