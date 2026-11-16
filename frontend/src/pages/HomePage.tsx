@@ -83,6 +83,9 @@ type CuratedTabKey =
   | "sedans"
   | "electrified";
 
+/** Duración de la coreografía de entrada del héroe (una sola reproducción). */
+const HERO_MOTION_WINDOW_MS = 760;
+
 function resolveSectionText(configuredValue: string | undefined, fallback: string): string {
   if (configuredValue !== undefined) {
     return configuredValue;
@@ -119,6 +122,11 @@ export const HomePage: React.FC = () => {
   const [heroSlideIdx, setHeroSlideIdx] = useState<number>(0);
   const [heroPaused, setHeroPaused] = useState<boolean>(false);
   const [heroInView, setHeroInView] = useState<boolean>(true);
+  // La coreografía de entrada del héroe se reproduce una única vez: cuando la portada
+  // vuelve a montarse (por ejemplo, al llegar la configuración definitiva del servidor)
+  // las clases de animación se sustituyen por su estado final para que el texto nunca
+  // desaparezca ni retrase el primer pintado con contenido.
+  const [heroMotionDone, setHeroMotionDone] = useState<boolean>(false);
   const heroRef = useRef<HTMLElement | null>(null);
 
   const [recentVehicles, setRecentVehicles] = useState<VehicleListing[]>(() => {
@@ -220,6 +228,12 @@ export const HomePage: React.FC = () => {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (heroMotionDone) return;
+    const timer = window.setTimeout(() => setHeroMotionDone(true), HERO_MOTION_WINDOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [heroMotionDone]);
 
   useEffect(() => {
     if (heroSlides.length <= 1 || heroPaused || !heroInView) return;
@@ -347,6 +361,11 @@ export const HomePage: React.FC = () => {
     navigate(qs ? `/catalogo?${qs}` : "/catalogo");
   }, [q, category, brand, maxPrice, navigate]);
 
+  const heroEnterClass = useCallback(
+    (step: 1 | 2 | 3 | 4) => (heroMotionDone ? "vm-hero-static" : `vm-hero-stagger-${step}`),
+    [heroMotionDone]
+  );
+
   const heroTitle = resolveSectionText(
     home.hero_title,
     "Vehículos seleccionados con criterio técnico"
@@ -427,7 +446,7 @@ export const HomePage: React.FC = () => {
               <div style={{ display: "grid", gap: "16px" }}>
                 {(totalPublished > 0 || Boolean(vis.brand_tagline?.trim())) && (
                   <div
-                    className="vm-hero-stagger-1"
+                    className={heroEnterClass(1)}
                     style={{
                       display: "flex",
                       flexWrap: "wrap",
@@ -487,7 +506,7 @@ export const HomePage: React.FC = () => {
 
                 {heroTitle && (
                   <h1
-                    className="vm-hero-stagger-2"
+                    className={heroEnterClass(2)}
                     style={{
                       fontSize: "clamp(1.78rem, 5.2vw, 3.45rem)",
                       margin: 0,
@@ -501,7 +520,7 @@ export const HomePage: React.FC = () => {
 
                 {heroSubtitle && (
                   <p
-                    className="vm-hero-stagger-3"
+                    className={heroEnterClass(3)}
                     style={{
                       fontSize: "1.05rem",
                       color: "var(--vm-text-secondary)",
@@ -515,7 +534,7 @@ export const HomePage: React.FC = () => {
 
                 {(primaryCtaLabel || secondaryCtaLabel) && (
                   <div
-                    className="vm-hero-stagger-4"
+                    className={heroEnterClass(4)}
                     style={{ display: "flex", flexWrap: "wrap", gap: "12px", paddingTop: "4px" }}
                   >
                     {primaryCtaLabel && (
@@ -541,7 +560,7 @@ export const HomePage: React.FC = () => {
               {activeSlide && (
                 <TiltShowcaseCard
                   data-testid="vm-hero-tilt-frame"
-                  className="vm-hero-frame-wrap"
+                  className={heroMotionDone ? "vm-hero-frame-wrap vm-hero-static" : "vm-hero-frame-wrap"}
                   onMouseEnter={() => setHeroPaused(true)}
                   onMouseLeave={() => setHeroPaused(false)}
                   onFocus={() => setHeroPaused(true)}
@@ -1004,7 +1023,7 @@ export const HomePage: React.FC = () => {
 
                 <div
                   data-testid="vm-home-trust-strip"
-                  className="vm-hero-stagger-4"
+                  className={heroEnterClass(4)}
                   style={{
                     display: "grid",
                     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 215px), 1fr))",

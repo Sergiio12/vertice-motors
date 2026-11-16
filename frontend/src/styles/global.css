@@ -2462,10 +2462,24 @@ html {
   }
 }
 
+/* Titular del héroe: entra deslizándose SIN pasar por opacidad 0, de modo que el texto
+   principal esté pintado desde el primer fotograma (mejora directa del LCP) sin perder
+   la coreografía de entrada. */
+@keyframes vmHeroSlideUp {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes vmHeroFrameEnter {
   from {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.975);
+    opacity: 1;
+    transform: translate3d(0, 12px, 0) scale(0.985);
   }
   to {
     opacity: 1;
@@ -2608,7 +2622,7 @@ html {
 }
 
 .vm-hero-stagger-2 {
-  animation: vmHeroRevealUp 520ms var(--vm-ease-out) 65ms both;
+  animation: vmHeroSlideUp 520ms var(--vm-ease-out) 65ms both;
 }
 
 .vm-hero-stagger-3 {
@@ -2617,6 +2631,14 @@ html {
 
 .vm-hero-stagger-4 {
   animation: vmHeroRevealUp 560ms var(--vm-ease-out) 195ms both;
+}
+
+/* Estado final de la entrada del héroe: evita que un remontaje reinicie la animación
+   y deje el texto o la fotografía invisibles (retrasaba el primer pintado con contenido). */
+.vm-hero-static {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
 }
 
 .vm-hero-frame-wrap {
