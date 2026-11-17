@@ -1,6 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { prefetchVehicleDetail } from "../utils/routePrefetch";
+import {
+  VEHICLE_DETAIL_TITLE_ID,
+  markTransitionSource,
+  runViewTransition,
+  setPendingFocusTarget,
+} from "../utils/viewTransitions";
 import { ResponsiveImage, HERO_PHOTO_WIDTH, HERO_PHOTO_HEIGHT } from "./ResponsiveImage";
 import { ChevronLeft, ChevronRight, Heart, MapPin, Scale } from "lucide-react";
 import type { VehicleListing } from "../types/domain";
@@ -55,6 +61,33 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
 
   const [photoIdx, setPhotoIdx] = useState<number>(0);
   const touchStartXRef = useRef<number | null>(null);
+  const mediaRef = useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
+
+  /**
+   * Abre la ficha con un morph entre la fotografía de la tarjeta y la de la ficha.
+   * Solo se intercepta el clic principal sin modificadores: abrir en otra pestaña o
+   * descargar el enlace debe seguir funcionando como siempre.
+   */
+  const handleDetailNavigation = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      markTransitionSource(mediaRef.current);
+      setPendingFocusTarget(VEHICLE_DETAIL_TITLE_ID);
+      runViewTransition(() => navigate(`/vehiculo/${vehicle.slug}`));
+    },
+    [navigate, vehicle.slug]
+  );
 
   useEffect(() => {
     setPhotoIdx(0);
@@ -92,6 +125,7 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
       onTouchStart={() => void prefetchVehicleDetail(vehicle.slug)}
     >
       <div
+        ref={mediaRef}
         className="vm-vehicle-card-media"
         onTouchStart={(e) => {
           if (!hasMultiplePreviewPhotos) return;
@@ -113,6 +147,7 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
       >
         <Link
           to={`/vehiculo/${vehicle.slug}`}
+          onClick={handleDetailNavigation}
           tabIndex={-1}
           aria-hidden="true"
           style={{ display: "block", width: "100%", height: "100%" }}
@@ -333,7 +368,11 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }}>
           <div>
             <h2 style={{ margin: 0, fontSize: "1.05rem", lineHeight: 1.28 }}>
-              <Link to={`/vehiculo/${vehicle.slug}`} style={{ color: "var(--vm-text-primary)" }}>
+              <Link
+                to={`/vehiculo/${vehicle.slug}`}
+                onClick={handleDetailNavigation}
+                style={{ color: "var(--vm-text-primary)" }}
+              >
                 {vehicle.title}
               </Link>
             </h2>
@@ -455,6 +494,7 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
           {detailCtaLabel && (
             <Link
               to={`/vehiculo/${vehicle.slug}`}
+              onClick={handleDetailNavigation}
               className="vm-btn vm-btn-secondary"
               style={{ flex: 1, minHeight: "44px", fontSize: "0.85rem" }}
             >

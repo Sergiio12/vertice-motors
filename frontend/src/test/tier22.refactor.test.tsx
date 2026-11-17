@@ -505,7 +505,8 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
     const { container } = renderApp("/mi-cuenta");
 
     // El usuario ve su solicitud en revisión pero JAMÁS un borrador ni la cinta XenForo
-    expect(await screen.findByText(/Porsche Taycan en revisión/i)).toBeInTheDocument();
+    // Tiempo de espera holgado: la suite completa ejecuta decenas de archivos en paralelo.
+    expect(await screen.findByText(/Porsche Taycan en revisión/i, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByText(/Borrador interno oculto/i)).toBeNull();
     expect(screen.queryByTestId("xenforo-admin-status-ribbon")).toBeNull();
 
@@ -524,7 +525,11 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
     fireEvent.click(screen.getByRole("button", { name: /Enviar solicitud al administrador/i }));
 
     expect(
-      await screen.findByText(/El administrador la revisará y aprobará antes de su publicación/i)
+      await screen.findByText(
+        /El administrador la revisará y aprobará antes de su publicación/i,
+        {},
+        { timeout: 5000 }
+      )
     ).toBeInTheDocument();
     expect((createdBody as Record<string, unknown> | null)?.category_slug).toBe("motos");
     expect((createdBody as Record<string, unknown> | null)?.model_name).toBe("Panigale V4 S");

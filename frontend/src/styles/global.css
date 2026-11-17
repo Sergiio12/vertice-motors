@@ -3166,3 +3166,67 @@ html {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Transiciones de vista (catálogo → ficha)
+   La fotografía de la tarjeta pulsada y la de la ficha comparten nombre, así que el
+   navegador las empareja y anima el cambio de tamaño y posición en lugar de hacer un
+   corte seco. Solo hay una tarjeta marcada a la vez: dos elementos con el mismo nombre
+   obligarían al navegador a cancelar la animación.
+--------------------------------------------------------------------------- */
+.vm-vt-source,
+.vm-vt-destination {
+  view-transition-name: vm-vehicle-media;
+}
+
+/* La fotografía de la ficha reduce su radio mientras dura el morph para que el
+   emparejamiento con la tarjeta no se vea como un salto de esquinas. */
+::view-transition-group(vm-vehicle-media) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+::view-transition-old(vm-vehicle-media),
+::view-transition-new(vm-vehicle-media) {
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Representación diferida de tarjetas fuera de la pantalla
+   Las seis primeras tarjetas de cada rejilla pueden estar a la vista; a partir de la
+   séptima el navegador puede saltarse su cálculo de maquetación y pintado hasta que se
+   acercan al viewport. `contain-intrinsic-size` reserva su altura para que la barra de
+   desplazamiento no salte y `auto` recuerda el tamaño real una vez medido.
+--------------------------------------------------------------------------- */
+@supports (content-visibility: auto) {
+  .vm-catalog-grid > :nth-child(n + 7),
+  .vm-vehicle-grid > :nth-child(n + 7),
+  .vm-grid-cards > :nth-child(n + 7) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 372px;
+  }
+
+  /* La vista compacta apila imagen y datos en móvil y los pone en fila a partir de 780 px:
+     la altura estimada acompaña a cada disposición para que la barra de desplazamiento no
+     cambie de tamaño mientras se baja. */
+  .vm-catalog-compact-grid > :nth-child(n + 7) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 300px;
+  }
+}
+
+@media (min-width: 780px) {
+  @supports (content-visibility: auto) {
+    .vm-catalog-compact-grid > :nth-child(n + 7) {
+      contain-intrinsic-size: auto 208px;
+    }
+  }
+}

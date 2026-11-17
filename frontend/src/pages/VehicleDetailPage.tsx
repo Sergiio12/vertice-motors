@@ -24,6 +24,10 @@ import { useAuth } from "../context/AuthContext";
 import { useCompare } from "../context/CompareContext";
 import { VehicleCard } from "../components/VehicleCard";
 import { ResponsiveImage } from "../components/ResponsiveImage";
+import {
+  VEHICLE_DETAIL_TITLE_ID,
+  consumePendingFocusTarget,
+} from "../utils/viewTransitions";
 import type { VehicleListing } from "../types/domain";
 
 const FinancingSimulator = React.lazy(() =>
@@ -469,6 +473,17 @@ export const VehicleDetailPage: React.FC = () => {
     }
   };
 
+  // Enrutado de foco de las transiciones de vista: solo se activa cuando la navegación
+  // vino de una tarjeta del catálogo (no en cargas directas ni al recargar la página).
+  useEffect(() => {
+    if (!vehicle) return;
+    const target = consumePendingFocusTarget();
+    if (!target) return;
+    const heading = document.getElementById(target);
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+  }, [vehicle]);
+
   if (loading) {
     return (
       <div className="vm-container vm-page-shell">
@@ -643,7 +658,15 @@ export const VehicleDetailPage: React.FC = () => {
         }}
       >
         <div>
-          <h1 style={{ margin: 0, fontSize: "clamp(1.55rem, 2.8vw, 2.2rem)" }}>{vehicle.title}</h1>
+          {/* `tabIndex={-1}`: tras el morph desde el catálogo el foco se coloca aquí, porque
+              la tarjeta pulsada desaparece y el teclado se quedaría sin contexto. */}
+          <h1
+            id={VEHICLE_DETAIL_TITLE_ID}
+            tabIndex={-1}
+            style={{ margin: 0, fontSize: "clamp(1.55rem, 2.8vw, 2.2rem)" }}
+          >
+            {vehicle.title}
+          </h1>
           <div
             style={{
               display: "inline-flex",
@@ -766,7 +789,7 @@ export const VehicleDetailPage: React.FC = () => {
             data-testid="vehicle-gallery-stage"
             onTouchStart={handleGalleryTouchStart}
             onTouchEnd={handleGalleryTouchEnd}
-            className="vm-card"
+            className="vm-card vm-vt-destination"
             style={{
               position: "relative",
               padding: 0,

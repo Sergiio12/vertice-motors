@@ -30,6 +30,7 @@ Sigue estas reglas de enrutamiento de diseño en cualquier intervención visual 
 - **Para efectos y fondos:** evalúa `DavidHDev/canvas-ui`, `paper-design/shaders` y `ui-layouts/ui-layouts`, únicamente cuando una tarea concreta los justifique.
 - **Para componentes:** consulta `kuratlielia/arc-library` y `Seokwoooo/lucian-uxui` cuando necesites elementos específicos.
 - **Para integrar Figma:** evalúa `Glips/Figma-Context-MCP` cuando el usuario proporcione un enlace de Figma. Si la integración necesita un token no disponible, solicítalo únicamente cuando sea necesario para esa tarea.
+- **Antes de escribir o modificar HTML, CSS o JavaScript de cliente:** consulta `GoogleChrome/modern-web-guidance` (skill oficial de Chrome, `skills/modern-web-guidance/SKILL.md`): `npx -y modern-web-guidance@latest search "<consulta en inglés de 2–5 palabras>"` y después `retrieve "<id>"`. Es la referencia preferente para Core Web Vitals (LCP, INP, CLS), diálogos, formularios, autofill, transiciones de vista, `content-visibility`, accesibilidad y seguridad del navegador; no sustituye a `impeccable` ni a las skills de diseño, que siguen gobernando el criterio estético.
 - **Antes de entregar una interfaz significativa:** audítala con `pbakaus/impeccable` (`npx impeccable detect` y `.agents/skills/impeccable/SKILL.md`), corrige los problemas relevantes y comprueba nuevamente el resultado.
 
 Reglas de instalación selectiva:
@@ -49,6 +50,17 @@ Referencias curadas de producto digital e identidad visual adaptadas al criterio
 - [Brand Guidelines](https://brandguidelines.net/): identidad visual y guías de marca (usado para formalizar el sistema de tokens, escalas tipográficas y reglas de contraste en `DESIGN.md` y `docs/design-system.md`).
 - [Backgrounds Supply](https://backgrounds.supply/): fondos y recursos gráficos (usado para definir superficies sólidas escalonadas por luminancia en lugar de halos radiales decorativos o sombras coloreadas).
 - [Reelfolio](https://reelfolio.io/): presentación visual de proyectos y portfolios (usado para encuadre editorial de galerías de vehículos y protagonismo de la fotografía real).
+
+## Política de compatibilidad de navegador
+
+- **Base segura:** las funciones *Baseline Widely available* se usan sin fallback.
+- **Funciones recientes** (*Newly available*, p. ej. View Transitions, `content-visibility`, `hidden="until-found"`):
+  se adoptan siempre con **mejora progresiva** y detección de soporte en tiempo de ejecución o vía `@supports`;
+  nunca se rompe la funcionalidad ni la navegación si el navegador no las implementa.
+- **Sin polyfills de terceros** en el bundle inicial: si hace falta una alternativa, debe ser ligera (≤ 20 líneas),
+  escrita en el propio repositorio y sin dependencias externas.
+- **`prefers-reduced-motion` es obligatorio**: cualquier animación o transición debe desactivarse por completo
+  (nunca solo acortarse) cuando la persona lo haya pedido en su sistema.
 
 ## Verificación obligatoria antes de cerrar cambios
 
