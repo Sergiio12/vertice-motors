@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../api/client";
 import type { CatalogMetadata, PublicConfigPayload } from "../types/domain";
+import { ensureOptionalFonts } from "../utils/optionalFonts";
 
 const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
   version: 1,
@@ -338,6 +339,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     [refreshPublicConfig]
   );
+
+  // Las familias tipográficas alternativas (Outfit, DM Sans, Plus Jakarta Sans, Inter,
+  // JetBrains Mono) solo se descargan cuando la configuración activa las elige.
+  useEffect(() => {
+    const vis = config.sections.visual_identity;
+    ensureOptionalFonts([vis.font_display, vis.font_body, vis.font_mono]);
+  }, [config]);
 
   // Propagación reactiva de tokens visuales al DOM
   useEffect(() => {
