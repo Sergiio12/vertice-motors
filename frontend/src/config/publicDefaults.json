@@ -1,0 +1,285 @@
+{
+  "isPreview": false,
+  "sections": {
+    "catalog_schema": {
+      "allowed_fuel_types": [
+        {
+          "label": "Gasolina",
+          "value": "gasolina"
+        },
+        {
+          "label": "Diésel",
+          "value": "diesel"
+        },
+        {
+          "label": "Híbrido (HEV/PHEV)",
+          "value": "hibrido"
+        },
+        {
+          "label": "100% Eléctrico",
+          "value": "electrico"
+        }
+      ],
+      "allowed_transmissions": [
+        {
+          "label": "Automático / Secuencial",
+          "value": "automatico"
+        },
+        {
+          "label": "Manual",
+          "value": "manual"
+        }
+      ],
+      "commercial_tags": [
+        "Único propietario",
+        "IVA deducible",
+        "Historial verificado",
+        "Entrega inmediata",
+        "Libro mantenimiento oficial"
+      ],
+      "default_page_size": 12,
+      "default_sort": "-published_at",
+      "show_sold_in_catalog": true,
+      "sort_options": [
+        {
+          "label": "Más recientes",
+          "value": "-published_at"
+        },
+        {
+          "label": "Precio: menor a mayor",
+          "value": "price_asc"
+        },
+        {
+          "label": "Precio: mayor a menor",
+          "value": "price_desc"
+        },
+        {
+          "label": "Menor kilometraje",
+          "value": "mileage_asc"
+        },
+        {
+          "label": "Año más reciente",
+          "value": "year_desc"
+        },
+        {
+          "label": "Mayor potencia (CV)",
+          "value": "power_desc"
+        }
+      ]
+    },
+    "content_pages": {
+      "announcement_enabled": false,
+      "announcement_text": "",
+      "corporate_info": {
+        "business_hours": "Lunes a Viernes 09:30–20:00 · Sábados 10:00–14:00",
+        "contact_email": "clientes@verticemotors.es",
+        "contact_phone": "+34 910 608 420",
+        "headquarters_address": "Paseo de la Castellana 164, 28046 Madrid · Delegación Extremadura (Cáceres)",
+        "legal_entity_placeholder": "Operador Comercial VÉRTICE Motors (pendiente de razón social definitiva del cliente)"
+      },
+      "footer_links": [
+        {
+          "href": "/p/sobre-nosotros",
+          "label": "Sobre VÉRTICE Motors"
+        },
+        {
+          "href": "/p/aviso-legal-operador",
+          "label": "Aviso Legal del Operador"
+        },
+        {
+          "href": "/p/privacidad",
+          "label": "Política de Privacidad"
+        }
+      ],
+      "header_links": [
+        {
+          "external": false,
+          "href": "/catalogo",
+          "label": "Catálogo"
+        },
+        {
+          "external": false,
+          "href": "/catalogo?category=coches",
+          "label": "Coches"
+        },
+        {
+          "external": false,
+          "href": "/catalogo?category=motos",
+          "label": "Motos"
+        },
+        {
+          "external": false,
+          "href": "/p/sobre-nosotros",
+          "label": "Sobre VÉRTICE"
+        }
+      ]
+    },
+    "forms_workflows": {
+      "allow_seller_self_registration": true,
+      "contact_max_message_chars": 1200,
+      "contact_require_phone": false,
+      "contact_topics": [
+        "Solicitud de información general",
+        "Concertar visita o prueba",
+        "Consulta sobre estado mecánico / historial",
+        "Propuesta de compra o entrega a cuenta"
+      ],
+      "listing_min_description_chars": 40,
+      "listing_require_city": true,
+      "listing_require_year": true,
+      "registration_require_phone": false
+    },
+    "homepage": {
+      "featured_section_subtitle": "Unidades revisadas listas para consulta y comparación inmediata.",
+      "featured_section_title": "Vehículos publicados destacados",
+      "hero_image_url": "/media/vehicles/porsche-911-gt.jpg",
+      "hero_primary_cta_href": "/catalogo",
+      "hero_primary_cta_label": "Ver catálogo disponible",
+      "hero_secondary_cta_href": "/mi-cuenta",
+      "hero_secondary_cta_label": "",
+      "hero_subtitle": "Especificaciones contrastadas, costes de transferencia claros y solicitud directa en toda España.",
+      "hero_title": "Coches y motocicletas seleccionados con historial transparente",
+      "promo_banner_body": "Envía tu solicitud desde tu cuenta de usuario para revisión y aprobación por el administrador.",
+      "promo_banner_cta_href": "/mi-cuenta",
+      "promo_banner_cta_label": "Enviar solicitud de publicación",
+      "promo_banner_enabled": true,
+      "promo_banner_title": "¿Deseas publicar tu coche o motocicleta?",
+      "sections_order": [
+        "hero",
+        "featured_vehicles",
+        "categories_showcase",
+        "value_pillars",
+        "promo_banner",
+        "faq_section"
+      ],
+      "sections_visibility": {
+        "categories_showcase": true,
+        "faq_section": false,
+        "featured_vehicles": true,
+        "hero": true,
+        "promo_banner": true,
+        "value_pillars": true
+      },
+      "show_quick_search": true
+    },
+    "modules_features": {
+      "abuse_reporting": true,
+      "advanced_search": true,
+      "appointment_booking": true,
+      "catalog_public": true,
+      "favorites": true,
+      "featured_vehicles": true,
+      "financing_simulator": true,
+      "notifications_center": true,
+      "prior_moderation": true,
+      "promotional_banners": true,
+      "saved_search_alerts": true,
+      "seller_contact": true,
+      "transfer_cost_calculator": true,
+      "user_listing_publication": true,
+      "user_registration": true,
+      "vehicle_comparison": true
+    },
+    "operational_public": {
+      "maintenance_banner_active": false,
+      "maintenance_message": "",
+      "max_photos_per_listing": 10,
+      "max_upload_size_mb": 6,
+      "read_only_marketplace": false
+    },
+    "regional": {
+      "currency_code": "EUR",
+      "currency_symbol": "€",
+      "date_format": "DD/MM/YYYY",
+      "default_locale": "es-ES",
+      "default_phone_prefix": "+34",
+      "dgt_transfer_fee_eur": 55,
+      "distance_unit": "km",
+      "market_country": "ES",
+      "max_financing_months": 96,
+      "opening_fee_pct": 1.5,
+      "power_unit": "CV",
+      "reference_tin_pct": 6.45,
+      "supported_currencies": [
+        "EUR",
+        "GBP",
+        "USD"
+      ],
+      "supported_locales": [
+        "es-ES",
+        "en-GB",
+        "pt-PT"
+      ],
+      "timezone_display": "Europe/Madrid",
+      "transfer_tax_rates_by_region": {
+        "Andalucía": 4.0,
+        "Canarias": 5.5,
+        "Castilla y León": 5.0,
+        "Cataluña": 5.0,
+        "Comunidad Valenciana": 6.0,
+        "Extremadura": 6.0,
+        "Galicia": 8.0,
+        "Madrid": 4.0,
+        "Otras comunidades": 5.0,
+        "País Vasco": 4.0
+      }
+    },
+    "seo": {
+      "allow_public_indexing": true,
+      "default_meta_description": "Compra y venta profesional de coches y motos en España. Fichas técnicas verificadas, comparador y trato transparente.",
+      "disallow_private_routes_indexing": true,
+      "enable_vehicle_jsonld": true,
+      "og_image_url": "/media/vehicles/porsche-911-gt.jpg",
+      "site_title_template": "{page} | VÉRTICE Motors — Coches y Motos en España"
+    },
+    "visual_identity": {
+      "allow_user_theme_toggle": false,
+      "bg_elevated": "#19231D",
+      "bg_primary": "#050706",
+      "bg_surface": "#090D0A",
+      "border_style": "subtle",
+      "border_subtle": "#19231D",
+      "brand_accent": "#35C879",
+      "brand_forest": "#103D2B",
+      "brand_monogram": "VM",
+      "brand_name": "VÉRTICE Motors",
+      "brand_tagline": "Ingeniería automovilística de alta gama con trazabilidad íntegra",
+      "button_style": "solid",
+      "card_density": "balanced",
+      "container_width": "standard",
+      "favicon_url": "/favicon.svg",
+      "font_body": "Manrope",
+      "font_display": "Sora",
+      "font_mono": "IBM Plex Mono",
+      "logo_alt_url": "",
+      "logo_primary_url": "",
+      "radius_profile": "precision",
+      "shadow_style": "soft",
+      "status_danger": "#F26464",
+      "status_success": "#35C879",
+      "status_warning": "#F5B942",
+      "text_on_accent": "#050706",
+      "text_primary": "#EDF3EF",
+      "text_secondary": "#A3ADA6",
+      "theme_mode": "dark",
+      "ui_labels": {
+        "catalog_subtitle": "Coches y motocicletas publicados disponibles en España.",
+        "catalog_title": "Catálogo de vehículos",
+        "comparator_subtitle": "Compara especificaciones y costes de transferencia sin salir de tu búsqueda.",
+        "comparator_title": "Comparador de vehículos",
+        "cta_account": "Mi cuenta",
+        "cta_admin": "Administración",
+        "cta_compare": "Comparador",
+        "cta_contact_seller": "Solicitar información",
+        "cta_explore": "Explorar catálogo",
+        "cta_login": "Acceder",
+        "cta_sell": "Solicitar publicación",
+        "empty_catalog_action": "Restablecer filtros",
+        "empty_catalog_title": "No hay vehículos que coincidan con estos criterios",
+        "footer_summary": "Compraventa especializada de coches y motocicletas con especificaciones verificadas.",
+        "search_placeholder": "Marca, modelo o ciudad..."
+      }
+    }
+  },
+  "version": 1
+}

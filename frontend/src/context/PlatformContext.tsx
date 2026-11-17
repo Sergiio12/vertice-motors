@@ -2,202 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { apiRequest } from "../api/client";
 import type { CatalogMetadata, PublicConfigPayload } from "../types/domain";
 import { ensureOptionalFonts } from "../utils/optionalFonts";
-
-const FALLBACK_PUBLIC_CONFIG: PublicConfigPayload = {
-  version: 1,
-  isPreview: false,
-  sections: {
-    visual_identity: {
-      brand_name: "VÉRTICE Motors",
-      brand_monogram: "VM",
-      brand_tagline: "Ingeniería automovilística de alta gama con trazabilidad íntegra",
-      logo_primary_url: "",
-      logo_alt_url: "",
-      favicon_url: "/favicon.svg",
-      theme_mode: "dark",
-      allow_user_theme_toggle: false,
-      bg_primary: "#050706",
-      bg_surface: "#090D0A",
-      bg_elevated: "#19231D",
-      brand_forest: "#103D2B",
-      brand_accent: "#35C879",
-      text_on_accent: "#050706",
-      text_primary: "#EDF3EF",
-      text_secondary: "#A3ADA6",
-      border_subtle: "#19231D",
-      status_success: "#35C879",
-      status_warning: "#E5B24A",
-      status_danger: "#E86A6A",
-      font_display: "Sora",
-      font_body: "Plus Jakarta Sans",
-      font_mono: "JetBrains Mono",
-      radius_profile: "precision",
-      card_density: "balanced",
-      ui_labels: {
-        cta_explore: "Explorar catálogo",
-        cta_sell: "Publicar vehículo",
-        cta_contact_seller: "Solicitar información al vendedor",
-        search_placeholder: "Ej. 911 GTS, Taycan, AMG, Madrid",
-        empty_catalog_title: "No hay vehículos que coincidan con estos criterios",
-        empty_catalog_action: "Restablecer filtros",
-      },
-    },
-    homepage: {
-      hero_title: "Coches de altas prestaciones y motocicletas con historial transparente",
-      hero_subtitle:
-        "Especificaciones contrastadas, precios llave en mano y contacto directo con propietarios y especialistas seleccionados en toda España.",
-      hero_image_url: "/media/vehicles/porsche-911-gt.jpg",
-      hero_primary_cta_label: "Ver inventario disponible",
-      hero_primary_cta_href: "/catalogo",
-      hero_secondary_cta_label: "Publicar mi vehículo",
-      hero_secondary_cta_href: "/mi-cuenta",
-      show_quick_search: true,
-      promo_banner_enabled: true,
-      promo_banner_title: "Programa Selección VÉRTICE",
-      promo_banner_body: "Publicación guiada con revisión fotográfica y comparador llave en mano integrado.",
-      promo_banner_cta_label: "Explorar catálogo completo",
-      promo_banner_cta_href: "/catalogo",
-      sections_order: [
-        "hero",
-        "featured_vehicles",
-        "categories_showcase",
-        "value_pillars",
-        "promo_banner",
-        "faq_section",
-      ],
-      sections_visibility: {
-        hero: true,
-        featured_vehicles: true,
-        categories_showcase: true,
-        value_pillars: true,
-        promo_banner: true,
-        faq_section: true,
-      },
-    },
-    content_pages: {
-      announcement_enabled: false,
-      announcement_text: "",
-      header_links: [
-        { label: "Catálogo", href: "/catalogo" },
-        { label: "Coches", href: "/catalogo?category=coches" },
-        { label: "Motos", href: "/catalogo?category=motos" },
-        { label: "Sobre VÉRTICE", href: "/p/sobre-nosotros" },
-      ],
-      footer_links: [
-        { label: "Sobre VÉRTICE Motors", href: "/p/sobre-nosotros" },
-        { label: "Aviso Legal del Operador", href: "/p/aviso-legal-operador" },
-        { label: "Política de Privacidad", href: "/p/privacidad" },
-      ],
-      corporate_info: {
-        legal_entity_placeholder: "Operador Comercial VÉRTICE Motors",
-        contact_email: "clientes@verticemotors.es",
-        contact_phone: "+34 910 608 420",
-        headquarters_address: "Madrid · Cáceres",
-        business_hours: "Lunes a Viernes 09:30–20:00",
-      },
-    },
-    catalog_schema: {
-      allowed_fuel_types: [
-        { value: "gasolina", label: "Gasolina" },
-        { value: "diesel", label: "Diésel" },
-        { value: "hibrido", label: "Híbrido (HEV/PHEV)" },
-        { value: "electrico", label: "100% Eléctrico" },
-      ],
-      allowed_transmissions: [
-        { value: "automatico", label: "Automático / Secuencial" },
-        { value: "manual", label: "Manual" },
-      ],
-      commercial_tags: ["Único propietario", "IVA deducible", "Historial verificado", "Entrega inmediata"],
-      sort_options: [
-        { value: "-published_at", label: "Más recientes" },
-        { value: "price_asc", label: "Precio: menor a mayor" },
-        { value: "price_desc", label: "Precio: mayor a menor" },
-        { value: "mileage_asc", label: "Menor kilometraje" },
-        { value: "year_desc", label: "Año más reciente" },
-        { value: "power_desc", label: "Mayor potencia (CV)" },
-      ],
-      default_sort: "-published_at",
-      default_page_size: 12,
-      show_sold_in_catalog: true,
-    },
-    forms_workflows: {
-      registration_require_phone: false,
-      allow_seller_self_registration: true,
-      listing_min_description_chars: 40,
-      listing_require_city: true,
-      listing_require_year: true,
-      contact_require_phone: false,
-      contact_max_message_chars: 1200,
-      contact_topics: [
-        "Solicitud de información general",
-        "Concertar visita o prueba",
-        "Consulta sobre estado mecánico / historial",
-      ],
-    },
-    modules_features: {
-      catalog_public: true,
-      advanced_search: true,
-      favorites: true,
-      vehicle_comparison: true,
-      user_registration: true,
-      user_listing_publication: true,
-      prior_moderation: true,
-      seller_contact: true,
-      featured_vehicles: true,
-      notifications_center: true,
-      saved_search_alerts: true,
-      transfer_cost_calculator: true,
-      financing_simulator: true,
-      appointment_booking: true,
-      abuse_reporting: true,
-      promotional_banners: true,
-    },
-    seo: {
-      site_title_template: "{page} | VÉRTICE Motors",
-      default_meta_description: "Compra y venta profesional de coches y motos en España.",
-      og_image_url: "/media/vehicles/porsche-911-gt.jpg",
-      allow_public_indexing: true,
-      enable_vehicle_jsonld: true,
-      disallow_private_routes_indexing: true,
-    },
-    regional: {
-      default_locale: "es-ES",
-      supported_locales: ["es-ES", "en-GB", "pt-PT"],
-      currency_code: "EUR",
-      currency_symbol: "€",
-      supported_currencies: ["EUR", "GBP", "USD"],
-      distance_unit: "km",
-      power_unit: "CV",
-      date_format: "DD/MM/YYYY",
-      timezone_display: "Europe/Madrid",
-      default_phone_prefix: "+34",
-      market_country: "ES",
-      dgt_transfer_fee_eur: 55,
-      reference_tin_pct: 6.45,
-      opening_fee_pct: 1.5,
-      max_financing_months: 96,
-      transfer_tax_rates_by_region: {
-        Madrid: 4.0,
-        Andalucía: 4.0,
-        Cataluña: 5.0,
-        "Comunidad Valenciana": 6.0,
-        Extremadura: 6.0,
-        Galicia: 8.0,
-        "País Vasco": 4.0,
-        "Castilla y León": 5.0,
-        Canarias: 5.5,
-        "Otras comunidades": 5.0,
-      },
-    },
-    operational_public: {
-      maintenance_banner_active: false,
-      maintenance_message: "",
-      read_only_marketplace: false,
-      max_photos_per_listing: 10,
-      max_upload_size_mb: 6,
-    },
-  },
-};
+import {
+  PUBLIC_CONFIG_DEFAULTS,
+  cachePublicConfig,
+  isSamePublicConfig,
+  readCachedPublicConfig,
+} from "../utils/publicConfigCache";
 
 interface PlatformContextValue {
   config: PublicConfigPayload;
@@ -229,7 +39,9 @@ function loadInitialThemeOverride(): "dark" | "light" | null {
 }
 
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [config, setConfig] = useState<PublicConfigPayload>(FALLBACK_PUBLIC_CONFIG);
+  const [config, setConfig] = useState<PublicConfigPayload>(
+    () => readCachedPublicConfig() ?? PUBLIC_CONFIG_DEFAULTS
+  );
   const [previewMode, setPreviewMode] = useState(false);
   const [userThemeOverride, setUserThemeOverrideState] = useState<"dark" | "light" | null>(
     loadInitialThemeOverride
@@ -256,15 +68,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const applyPublicConfigPayload = useCallback((data?: Partial<PublicConfigPayload> | null) => {
     if (data && data.sections && data.sections.visual_identity) {
-      setConfig({
+      const next: PublicConfigPayload = {
         version: data.version ?? 1,
         isPreview: Boolean(data.isPreview),
         sections: {
-          ...FALLBACK_PUBLIC_CONFIG.sections,
+          ...PUBLIC_CONFIG_DEFAULTS.sections,
           ...data.sections,
         },
-      });
-      setPreviewMode(Boolean(data.isPreview));
+      };
+      if (next.isPreview) {
+        setConfig(next);
+      } else {
+        // Solo la configuración publicada se guarda para el siguiente arranque.
+        cachePublicConfig(next);
+        setConfig((prev) => (isSamePublicConfig(prev, next) ? prev : next));
+      }
+      setPreviewMode(next.isPreview);
       return true;
     }
     return false;

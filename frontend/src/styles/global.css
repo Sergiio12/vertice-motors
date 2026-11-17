@@ -2589,6 +2589,24 @@ html {
     linear-gradient(180deg, var(--vm-bg-primary) 0%, var(--vm-bg-surface) 100%);
 }
 
+/* Fila de señales del héroe: reserva su altura final desde el primer pintado.
+   Sin esta reserva, la llegada del inventario empujaba el titular y los botones
+   (desplazamiento de diseño en la portada móvil). */
+.vm-hero-signal-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-height: 32px;
+}
+
+@media (max-width: 719px) {
+  /* En móvil los indicadores ocupan dos filas de forma habitual. */
+  .vm-hero-signal-row {
+    min-height: 64px;
+  }
+}
+
 .vm-hero-ambient-grid {
   position: absolute;
   inset: 0;

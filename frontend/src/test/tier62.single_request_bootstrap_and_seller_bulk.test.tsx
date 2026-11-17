@@ -30,6 +30,9 @@ const PUBLIC_CONFIG = {
   version: 1,
   sections: {
     visual_identity: { brand_name: "VÉRTICE Motors", brand_tagline: "Alta gama verificada" },
+    // El bloque de preguntas frecuentes se declara visible a propósito: la prueba
+    // verifica que sus datos viajan dentro del payload curado de la portada.
+    homepage: { sections_visibility: { hero: true, faq_section: true } },
   },
 };
 

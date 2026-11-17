@@ -128,6 +128,8 @@ export const HomePage: React.FC = () => {
   // desaparezca ni retrase el primer pintado con contenido.
   const [heroMotionDone, setHeroMotionDone] = useState<boolean>(false);
   const heroRef = useRef<HTMLElement | null>(null);
+  /** Última respuesta de /catalog/home-curated/ para no repetir la petición. */
+  const curatedRef = useRef<HomeCuratedPayload | null>(null);
 
   const [recentVehicles, setRecentVehicles] = useState<VehicleListing[]>(() => {
     if (typeof window === "undefined") return [];
@@ -256,10 +258,17 @@ export const HomePage: React.FC = () => {
     const load = async () => {
       setLoading(true);
       try {
+        // El payload curado se pide una única vez por visita: si más adelante cambia la
+        // visibilidad de una sección (llega la configuración publicada), se reutiliza la
+        // respuesta ya recibida en lugar de repetir la petición.
         const curatedRes = showFeatured
-          ? await apiRequest<HomeCuratedPayload>("/api/v1/catalog/home-curated/").catch(() => null)
+          ? (curatedRef.current ??
+            (await apiRequest<HomeCuratedPayload>("/api/v1/catalog/home-curated/").catch(
+              () => null
+            )))
           : null;
         if (!active) return;
+        if (curatedRes) curatedRef.current = curatedRes;
 
         // Las preguntas frecuentes viajan dentro del payload curado: portada hidratada con 1 sola petición.
         let faqResults: FaqItem[] = Array.isArray(curatedRes?.faqs)
@@ -444,16 +453,14 @@ export const HomePage: React.FC = () => {
               }}
             >
               <div style={{ display: "grid", gap: "16px" }}>
-                {(totalPublished > 0 || Boolean(vis.brand_tagline?.trim())) && (
-                  <div
-                    className={heroEnterClass(1)}
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      gap: "8px 14px",
-                    }}
-                  >
+                {/* Fila de señales siempre presente: reserva su altura para que la
+                    llegada del inventario no desplace el titular ni los botones (CLS). */}
+                <div
+                  className={`vm-hero-signal-row ${heroEnterClass(1)}`}
+                  data-testid="vm-hero-signal-row"
+                >
+                  {totalPublished > 0 || Boolean(vis.brand_tagline?.trim()) ? (
+                    <>
                     {totalPublished > 0 && (
                       <span
                         style={{
@@ -501,8 +508,9 @@ export const HomePage: React.FC = () => {
                         Desde {formatPrice(minMonthlySummary)}/mes
                       </span>
                     )}
-                  </div>
-                )}
+                    </>
+                  ) : null}
+                </div>
 
                 {heroTitle && (
                   <h1
