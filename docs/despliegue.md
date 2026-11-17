@@ -49,6 +49,19 @@
    "
    ```
 
+### 2.1 Variables de compilación del frontend (precargas críticas)
+
+La compilación inserta en `dist/index.html` la precarga de la fotografía de cabecera y de las dos
+tipografías del tema (Sora 700 y Manrope 400). Esto evita que la imagen LCP y las fuentes se
+descubran solo después de ejecutar el JavaScript.
+
+| Variable | Por defecto | Cuándo cambiarla |
+| :--- | :--- | :--- |
+| `VITE_HERO_IMAGE_BASE` | `/media/vehicles/porsche-911-gt` | Si se publica en el centro de configuración una fotografía de cabecera distinta **y** se sirve como ficheros propios con variantes `-160/-560/-760/-1100.webp`: indicar su ruta sin sufijo ni extensión. |
+| `VITE_CRITICAL_PRELOADS` | activo | `off` desactiva todas las precargas (por ejemplo, si se prefiere no descargar la imagen por defecto cuando la cabecera es personalizada). |
+
+Ambas se leen en tiempo de compilación (`docker compose build web`), no en ejecución.
+
 ## 3. Lista de verificación para transferencia de propiedad al cliente
 
 Antes de dar por cerrada la puesta en producción definitiva por parte del cliente receptor:

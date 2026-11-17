@@ -26,6 +26,10 @@
 - `apps/cms/`: páginas informativas y legales públicas del operador (`PublicPage`) y preguntas frecuentes (`FaqItem`).
 - `apps/legal_internal/`: entidad independiente `DeveloperLiabilityNotice` e historial `DeveloperLiabilityNoticeVersion`, protegidos en servidor mediante `legal_internal.view_developer_liability_notice` y `legal_internal.edit_developer_liability_notice`.
 
+### 3.1 Compilación y entrega crítica (`frontend/vite-plugins/`)
+
+- `vite-plugins/criticalPreloads.ts`: plugin de compilación que inyecta en `dist/index.html` la precarga de la fotografía de cabecera (con `imagesrcset`/`imagesizes`, `type="image/webp"` y `fetchpriority="high"`) y de las dos tipografías del primer pintado (Sora 700 y Manrope 400, siempre con `crossorigin`). Los nombres con hash de las fuentes se toman del paquete emitido, de modo que coinciden exactamente con los que referencia la hoja de estilos y no se descarga ningún fichero dos veces; si una fuente no se emitió, simplemente no se precarga. Se limita a una imagen y dos fuentes (sin competir por ancho de banda) e ignora `importance` y `fetchpriority="auto"`. Configurable con `VITE_HERO_IMAGE_BASE` y `VITE_CRITICAL_PRELOADS=off` (ver `docs/despliegue.md`).
+
 ## 3. Estructura modular del Frontend (`frontend/src/`)
 
 - `api/client.ts`: cliente HTTP con credenciales `same-origin` y cabecera `X-CSRFToken`; cero persistencia de tokens en `localStorage` o `sessionStorage`.

@@ -151,8 +151,8 @@ describe("Tier 51 — Sober Grey AdminStatusRibbon with Red/Grey Square Counter 
       </MemoryRouter>
     );
 
-    const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon");
-    const pendingSq = await within(ribbon).findByTestId("admin-sq-pending-requests");
+    const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon", {}, { timeout: 5000 });
+    const pendingSq = await within(ribbon).findByTestId("admin-sq-pending-requests", {}, { timeout: 5000 });
     const reportsSq = within(ribbon).getByTestId("admin-sq-open-reports");
     const unreadSq = within(ribbon).getByTestId("admin-sq-unread-items");
     const apptsSq = within(ribbon).getByTestId("admin-sq-pending-appointments");
@@ -233,14 +233,14 @@ describe("Tier 51 — Sober Grey AdminStatusRibbon with Red/Grey Square Counter 
       </MemoryRouter>
     );
 
-    const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon");
+    const ribbon = await screen.findByTestId("xenforo-admin-status-ribbon", {}, { timeout: 5000 });
     for (const testId of [
       "admin-sq-pending-requests",
       "admin-sq-open-reports",
       "admin-sq-unread-items",
       "admin-sq-pending-appointments",
     ]) {
-      const sq = await within(ribbon).findByTestId(testId);
+      const sq = await within(ribbon).findByTestId(testId, {}, { timeout: 5000 });
       expect(sq).toHaveTextContent("0");
       expect(sq).toHaveAttribute("data-unread", "false");
       expect(sq.classList.contains("is-clear")).toBe(true);

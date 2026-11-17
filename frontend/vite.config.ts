@@ -1,8 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { criticalPreloadsPlugin } from "./vite-plugins/criticalPreloads.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  // El plugin añade las precargas del héroe y de las dos tipografías críticas al HTML final.
+  plugins: [react(), criticalPreloadsPlugin()],
   server: {
     host: "0.0.0.0",
     port: 5173,
