@@ -57,6 +57,15 @@ La API comprime gzip en el propio proceso de Django (ver `docs/arquitectura.md` 
 - Conviene **mantener** la compresión del proxy para los ficheros estáticos de `frontend/dist` (JS, CSS, fuentes, HTML), que Django no sirve.
 - Los ETag de las lecturas públicas anónimas se emiten como validadores débiles (`W/"…"`) cuando la respuesta va comprimida. Cualquier CDN del cliente debe respetar `Vary: Accept-Encoding` (lo emite el backend en ambas variantes).
 
+Política de caché que aplica ya `frontend/nginx.conf`:
+
+| Ruta | Cabecera | Motivo |
+| :--- | :--- | :--- |
+| `/assets/` | `public, max-age=31536000, immutable` | Ficheros con hash en el nombre: cambian de nombre al cambiar de contenido. |
+| `/media/` | `public, max-age=604800` | Fotografías del escaparate servidas por la web (cabecera del héroe y miniaturas). |
+| `/media/uploads/` | sin caché de proxy (va al backend) | Fotografías de anuncios: pueden retirarse en cualquier momento. |
+| `/index.html` | `no-cache, must-revalidate` | Es quien apunta a los ficheros con hash vigentes. |
+
 ### 2.1 Variables de compilación del frontend (precargas críticas)
 
 La compilación inserta en `dist/index.html` la precarga de la fotografía de cabecera y de las dos

@@ -38,6 +38,12 @@
 - `get_or_bootstrap_state()` resuelve estado e historial de versiones con **una sola consulta** (antes dos en cada lectura en frío); el alta de una instalación nueva conserva su coste mínimo.
 - `/catalog/home-curated/` serializa cada vehículo **una sola vez** aunque aparezca en varias colecciones (16 serializaciones para 16 vehículos reales, frente a 35 apariciones): el JSON servido es byte a byte idéntico, pero el tiempo de CPU en frío baja de 33,9 ms a 28,3 ms de mediana.
 
+### 3.0 Reparto de paquetes y presupuesto del arranque (`vite.config.ts`)
+
+- Solo React y el enrutador se agrupan en `vendor-react` (paquete con caché de un año que se reutiliza entre versiones). Los iconos de `lucide-react` **no** se fuerzan a un paquete común: al agruparlos, la portada descargaba también los iconos de las pantallas privadas de administración antes de pintar. Ahora cada pantalla paga los suyos y solo se comparte el soporte `createLucideIcon`: **arranque 382.275 B → 372.579 B sin comprimir y 117.164 B → 113.948 B comprimidos** (−3,2 kB gzip en la ruta crítica), a cambio de 4,6 kB repartidos entre fragmentos que se cargan bajo demanda y se cachean un año.
+- `src/test/tier79.boot_budget.test.ts` fija el conjunto crítico (documento, hoja de estilos y los paquetes que el HTML precarga): máx. 6 `modulepreload`, ≤ 400.000 B sin comprimir y ≤ 120.000 B comprimidos, ausencia de un paquete monolítico de iconos y presencia del trazado de un icono exclusivo de administración **solo** en su fragmento. La prueba se verificó reintroduciendo el reparto antiguo: falla como debe.
+- `nginx.conf`: `/media/` (fotografías del escaparate servidas por la web) responde con `Cache-Control: public, max-age=604800`, mientras `/media/uploads/` sigue yendo al backend sin caché de proxy. `/assets/` mantiene un año `immutable` y `/index.html` sigue sin caché.
+
 ## 3. Estructura modular del Frontend (`frontend/src/`)
 
 - `api/client.ts`: cliente HTTP con credenciales `same-origin` y cabecera `X-CSRFToken`; cero persistencia de tokens en `localStorage` o `sessionStorage`.
