@@ -26,6 +26,22 @@ from vertice_config.crypto import (
     verify_channel_request_mac,
 )
 
+def _normalize_etag(value: str) -> str:
+    """Quita el prefijo de validador débil (``W/``) para poder comparar por contenido."""
+    token = (value or "").strip()
+    if token[:2] in ("W/", "w/"):
+        token = token[2:].strip()
+    return token
+
+
+def _etag_matches(header_value: str, etag: str) -> bool:
+    """Comprueba ``If-None-Match`` ignorando la debilidad de cada validador."""
+    target = _normalize_etag(etag)
+    for part in (header_value or "").split(","):
+        if _normalize_etag(part) == target:
+            return True
+    return False
+
 FORBIDDEN_OBJECT_KEYS = {
     "__proto__",
     "prototype",
@@ -315,7 +331,13 @@ class ApiPerimeterAndCryptoMiddleware:
             response["ETag"] = etag
             response["Cache-Control"] = "public, max-age=0, must-revalidate"
             inm = (request.META.get("HTTP_IF_NONE_MATCH", "") or "").strip()
-            if inm and (inm == etag or inm == "*" or etag in [part.strip() for part in inm.split(",")]):
+            # Comparación débil (RFC 9110 §13.1.2): el middleware de compresión degrada el
+            # ETag a `W/"…"` cuando entrega la variante gzip, y el navegador devuelve ese
+            # prefijo. Sin esta normalización el 304 se perdería y se reenviaría el JSON entero.
+            if inm and (
+                inm == "*"
+                or _etag_matches(inm, etag)
+            ):
                 response.status_code = 304
                 response.content = b""
                 if response.has_header("Content-Length"):

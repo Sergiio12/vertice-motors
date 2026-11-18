@@ -5180,10 +5180,28 @@ class PublicCatalogHomeCuratedView(APIView):
             for listing in every_listing:
                 listing._prefetched_objects_cache = {"images": images_by_listing.get(listing.pk, [])}
 
+        # Serialización compartida: 16 de los 35 vehículos de la portada aparecen en dos o más
+        # colecciones. Serializar por `pk` una sola vez evita repetir el cálculo de imagen
+        # principal, galería, distintivo DGT e indicador de mercado, y el JSON resultante es
+        # idéntico al de antes (cada colección conserva sus objetos completos). Compartir el
+        # mismo diccionario es seguro porque la personalización por favoritos ya trabaja sobre
+        # una copia profunda y el resto del camino solo lee.
+        serialized_listings: dict[int, object] = {}
+
+        def serialize_collection(items) -> list:
+            output = []
+            for item in items:
+                data = serialized_listings.get(item.pk)
+                if data is None:
+                    data = VehicleListingListSerializer(item, context=ser_ctx).data
+                    serialized_listings[item.pk] = data
+                output.append(data)
+            return output
+
         editorial_selection = None
         if flagship is not None:
             editorial_selection = {
-                "vehicle": VehicleListingListSerializer(flagship, context=ser_ctx).data,
+                "vehicle": serialize_collection([flagship])[0],
                 "curatorial_headline_es": (
                     f"{flagship.brand.name} {flagship.model_name}: arquitectura de {flagship.power_cv} CV "
                     f"con procedencia contrastada en {flagship.city}"
@@ -5247,18 +5265,14 @@ class PublicCatalogHomeCuratedView(APIView):
                 "min_monthly_from_eur": min_monthly_from_eur,
                 "brands_active_count": len(most_searched_brands),
             },
-            "featured_vehicles": VehicleListingListSerializer(featured_list, many=True, context=ser_ctx).data,
-            "latest_arrivals": VehicleListingListSerializer(latest_list, many=True, context=ser_ctx).data,
-            "exclusive_opportunities": VehicleListingListSerializer(
-                opportunities_list, many=True, context=ser_ctx
-            ).data,
+            "featured_vehicles": serialize_collection(featured_list),
+            "latest_arrivals": serialize_collection(latest_list),
+            "exclusive_opportunities": serialize_collection(opportunities_list),
             "most_searched_brands": most_searched_brands,
-            "sports_vehicles": VehicleListingListSerializer(sports_list, many=True, context=ser_ctx).data,
-            "premium_suvs": VehicleListingListSerializer(suvs_list, many=True, context=ser_ctx).data,
-            "executive_sedans": VehicleListingListSerializer(sedans_list, many=True, context=ser_ctx).data,
-            "hybrid_electric_vehicles": VehicleListingListSerializer(
-                hybrid_ev_list, many=True, context=ser_ctx
-            ).data,
+            "sports_vehicles": serialize_collection(sports_list),
+            "premium_suvs": serialize_collection(suvs_list),
+            "executive_sedans": serialize_collection(sedans_list),
+            "hybrid_electric_vehicles": serialize_collection(hybrid_ev_list),
             "editorial_selection": editorial_selection,
             "price_drop_highlights": price_drop_highlights,
         }

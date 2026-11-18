@@ -49,6 +49,14 @@
    "
    ```
 
+### 2.2 Compresión de respuestas y validadores HTTP
+
+La API comprime gzip en el propio proceso de Django (ver `docs/arquitectura.md` §2.1). Por eso:
+
+- **No es necesario** activar `gzip`/`brotli` para `/api/` en el proxy inverso; si se activa, el middleware no recomprime nada porque respeta `Content-Encoding`.
+- Conviene **mantener** la compresión del proxy para los ficheros estáticos de `frontend/dist` (JS, CSS, fuentes, HTML), que Django no sirve.
+- Los ETag de las lecturas públicas anónimas se emiten como validadores débiles (`W/"…"`) cuando la respuesta va comprimida. Cualquier CDN del cliente debe respetar `Vary: Accept-Encoding` (lo emite el backend en ambas variantes).
+
 ### 2.1 Variables de compilación del frontend (precargas críticas)
 
 La compilación inserta en `dist/index.html` la precarga de la fotografía de cabecera y de las dos

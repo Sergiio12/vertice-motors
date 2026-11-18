@@ -6,6 +6,7 @@ from typing import Any
 
 from django.core.cache import cache
 from django.db import OperationalError, ProgrammingError, transaction
+from django.db.models import Count
 
 from apps.platform_config.defaults import SECTION_METADATA, get_default_config_copy
 from apps.platform_config.models import PlatformConfigState, PlatformConfigVersion
@@ -30,27 +31,73 @@ def deep_merge_with_defaults(stored: dict[str, Any] | None) -> dict[str, dict[st
     return merged
 
 
-def get_or_bootstrap_state() -> PlatformConfigState:
+def _bootstrap_defaults() -> dict[str, Any]:
     defaults = get_default_config_copy()
-    state, created = PlatformConfigState.objects.get_or_create(
-        singleton_key="primary",
+    return {
+        "published_config": defaults,
+        "draft_config": copy.deepcopy(defaults),
+        "published_version": 1,
+        "has_unpublished_changes": False,
+    }
+
+
+def _has_history(state: PlatformConfigState) -> bool:
+    """Historial de versiones sin consulta extra cuando ya viene anotado en la fila."""
+    annotated = getattr(state, "_vertice_versions_count", None)
+    if annotated is None:
+        return state.versions.exists()
+    return bool(annotated)
+
+
+def _ensure_base_version(state: PlatformConfigState) -> None:
+    PlatformConfigVersion.objects.get_or_create(
+        state=state,
+        version_number=state.published_version,
         defaults={
-            "published_config": defaults,
-            "draft_config": copy.deepcopy(defaults),
-            "published_version": 1,
-            "has_unpublished_changes": False,
+            "snapshot": state.published_config,
+            "change_summary": "Configuración base inicial de VÉRTICE Motors.",
+            "published_by_identifier": "sistema",
         },
     )
-    if created or not state.versions.exists():
-        PlatformConfigVersion.objects.get_or_create(
-            state=state,
-            version_number=state.published_version,
-            defaults={
-                "snapshot": state.published_config,
-                "change_summary": "Configuración base inicial de VÉRTICE Motors.",
-                "published_by_identifier": "sistema",
-            },
+    state._vertice_versions_count = max(1, getattr(state, "_vertice_versions_count", 0))
+
+
+def _state_with_version_count() -> PlatformConfigState | None:
+    return (
+        PlatformConfigState.objects.filter(singleton_key="primary")
+        .annotate(_vertice_versions_count=Count("versions"))
+        .first()
+    )
+
+
+def get_or_bootstrap_state() -> PlatformConfigState:
+    """Devuelve el estado único de configuración, creándolo si la instalación es nueva.
+
+    En el camino normal (estado ya creado) se resuelve con **una sola consulta**: la existencia
+    del historial de versiones viaja anotada en la misma fila. Antes se pagaban dos consultas
+    por cada lectura en frío (estado + `versions.exists()`), y esa lectura en frío ocurre en
+    todas las rutas públicas después de cada invalidación de caché. La instalación nueva
+    conserva el mínimo de antes (crear estado, comprobar y crear la versión base) sin añadir
+    una comprobación redundante.
+    """
+    state = _state_with_version_count()
+    if state is not None and _has_history(state):
+        return state
+
+    if state is None:
+        state, created = PlatformConfigState.objects.get_or_create(
+            singleton_key="primary",
+            defaults=_bootstrap_defaults(),
         )
+        if created:
+            _ensure_base_version(state)
+            return state
+        # Otra transacción lo creó entre la lectura y la escritura: revalidar con una lectura.
+        state = _state_with_version_count() or state
+        if _has_history(state):
+            return state
+
+    _ensure_base_version(state)
     return state
 
 

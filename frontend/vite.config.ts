@@ -73,5 +73,8 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
+    // Con 80 archivos en paralelo, 5 s por prueba es demasiado justo para páginas completas.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });

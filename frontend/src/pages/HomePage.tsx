@@ -238,6 +238,18 @@ export const HomePage: React.FC = () => {
   }, [heroMotionDone]);
 
   useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setHeroReducedMotion(query.matches);
+    sync();
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", sync);
+      return () => query.removeEventListener("change", sync);
+    }
+    return undefined;
+  }, []);
+
+  useEffect(() => {
     if (heroSlides.length <= 1 || heroPaused || !heroInView) return;
     if (
       typeof window === "undefined" ||
@@ -409,7 +421,22 @@ export const HomePage: React.FC = () => {
       ? "/acceso?next=/mi-cuenta"
       : home.hero_secondary_cta_href || "/mi-cuenta";
 
-  const activeSlide = heroSlides[heroSlideIdx % Math.max(1, heroSlides.length)];
+  const heroActiveIndex = heroSlideIdx % Math.max(1, heroSlides.length);
+  const activeSlide = heroSlides[heroActiveIndex];
+  // Prioridad de carga del héroe (guía `optimize-image-priority`): solo la primera fotografía
+  // es candidata a LCP y recibe `fetchpriority="high"`; las demás son diapositivas ya visibles
+  // pero reveladas más tarde, así que se sirven con `fetchpriority="low"` + `loading="lazy"`
+  // para no competir por el ancho de banda del primer pintado.
+  const isFirstHeroSlide = heroActiveIndex === 0;
+  // La diapositiva siguiente se calienta en segundo plano (prioridad baja) en cuanto la
+  // primera termina de cargar: el avance del carrusel no espera a la red. Se omite con
+  // `prefers-reduced-motion` porque en ese caso el carrusel no avanza solo.
+  const [heroFirstSlideLoaded, setHeroFirstSlideLoaded] = useState<boolean>(false);
+  const [heroReducedMotion, setHeroReducedMotion] = useState<boolean>(false);
+  const nextHeroSlide =
+    heroSlides.length > 1 && !heroReducedMotion && (isFirstHeroSlide ? heroFirstSlideLoaded : true)
+      ? heroSlides[(heroActiveIndex + 1) % heroSlides.length]
+      : null;
   const ecoZeroCount = curated?.summary?.dgt_eco_zero_count ?? 0;
   const minMonthlySummary = curated?.summary?.min_monthly_from_eur ?? 0;
 
@@ -582,14 +609,34 @@ export const HomePage: React.FC = () => {
                     sizes="(max-width: 720px) 96vw, (max-width: 1180px) 52vw, 640px"
                     width={HERO_PHOTO_WIDTH}
                     height={HERO_PHOTO_HEIGHT}
-                    loading="eager"
-                    fetchPriority="high"
+                    loading={isFirstHeroSlide ? "eager" : "lazy"}
+                    fetchPriority={isFirstHeroSlide ? "high" : "low"}
+                    onLoad={
+                      isFirstHeroSlide ? () => setHeroFirstSlideLoaded(true) : undefined
+                    }
                     style={{
                       width: "100%",
                       height: "clamp(250px, 33vw, 392px)",
                       objectFit: "cover",
                     }}
                   />
+
+                  {nextHeroSlide && (
+                    <span
+                      className="vm-hero-next-slide"
+                      data-testid="vm-hero-next-slide"
+                      aria-hidden="true"
+                    >
+                      <ResponsiveImage
+                        src={nextHeroSlide.url}
+                        alt=""
+                        sizes="(max-width: 720px) 96vw, (max-width: 1180px) 52vw, 640px"
+                        loading="eager"
+                        fetchPriority="low"
+                        widths={[560, 760]}
+                      />
+                    </span>
+                  )}
 
                   <div
                     data-testid="vm-hero-slide-progress"

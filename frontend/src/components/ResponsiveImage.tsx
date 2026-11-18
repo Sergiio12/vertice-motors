@@ -71,6 +71,8 @@ export interface ResponsiveImageProps {
   /** Solo se descargan las variantes indicadas (por ejemplo, 160 para miniaturas). */
   widths?: readonly number[];
   onClick?: React.MouseEventHandler<HTMLImageElement>;
+  /** Se dispara cuando la variante elegida termina de descargarse. */
+  onLoad?: React.ReactEventHandler<HTMLImageElement>;
 }
 
 export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
@@ -86,6 +88,7 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
   fetchPriority,
   widths,
   onClick,
+  onLoad,
 }) => {
   const sources = webpSourcesFor(src, widths);
 
@@ -101,6 +104,7 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
       decoding={decoding}
       fetchPriority={fetchPriority}
       onClick={onClick}
+      onLoad={onLoad}
     />
   );
 

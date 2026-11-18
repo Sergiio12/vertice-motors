@@ -130,7 +130,23 @@ def test_tier68_curated_home_uses_a_single_image_query_and_a_bounded_statement_b
         for q in ctx.captured_queries
         if not q["sql"].startswith(("SAVEPOINT", "RELEASE SAVEPOINT", "ROLLBACK"))
     ]
-    assert len(statements) <= 16
+    # Instalación recién creada: la primera petición paga el alta del estado de configuración
+    # (una lectura anotada que no encuentra fila, el alta y su versión base) además del render.
+    assert len(statements) <= 17
+
+    # A partir de ahí el estado ya existe y la lectura en frío (caché vacía) baja a 16: Tier 79
+    # resolvió estado + historial de versiones en una sola consulta.
+    cache.clear()
+    with CaptureQueriesContext(connection) as ctx_warm_boot:
+        steady = client.get("/api/v1/catalog/home-curated/")
+    assert steady.status_code == 200
+    assert len(
+        [
+            q
+            for q in ctx_warm_boot.captured_queries
+            if not q["sql"].startswith(("SAVEPOINT", "RELEASE SAVEPOINT", "ROLLBACK"))
+        ]
+    ) <= 16
 
     payload = response.json()
     cards = [

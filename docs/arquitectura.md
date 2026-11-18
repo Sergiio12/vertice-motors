@@ -30,6 +30,14 @@
 
 - `vite-plugins/criticalPreloads.ts`: plugin de compilación que inyecta en `dist/index.html` la precarga de la fotografía de cabecera (con `imagesrcset`/`imagesizes`, `type="image/webp"` y `fetchpriority="high"`) y de las dos tipografías del primer pintado (Sora 700 y Manrope 400, siempre con `crossorigin`). Los nombres con hash de las fuentes se toman del paquete emitido, de modo que coinciden exactamente con los que referencia la hoja de estilos y no se descarga ningún fichero dos veces; si una fuente no se emitió, simplemente no se precarga. Se limita a una imagen y dos fuentes (sin competir por ancho de banda) e ignora `importance` y `fetchpriority="auto"`. Configurable con `VITE_HERO_IMAGE_BASE` y `VITE_CRITICAL_PRELOADS=off` (ver `docs/despliegue.md`).
 
+### 2.1 Entrega comprimida y coste por lectura (`vertice_config/compression.py`)
+
+- `JsonResponseCompressionMiddleware` ocupa la primera posición de `MIDDLEWARE` (por tanto es la última en ver la respuesta) y comprime en el propio proceso de Django toda respuesta `application/json` de 200/203 con cuerpo `>= 1 kB`: **portada curada 59 895 B → 5 633 B, listado 19 042 B → 3 712 B, metadatos 5 623 B → 1 342 B, configuración pública 6 677 B → 2 905 B**. La mejora no depende de que el proxy inverso del cliente tenga gzip activado.
+- Nunca recomprime lo que ya está codificado (`Content-Encoding` presente) ni el sobre del canal cifrado (`X-Vertice-Encrypted: 1`), que ya viaja deflatado dentro del `AES-256-GCM`. Añade `Vary: Accept-Encoding` **también** a la variante sin comprimir, para que ninguna caché compartida mezcle ambas representaciones.
+- El `ETag` se degrada a validador débil (`W/"…"`) al comprimir: sigue siendo el `SHA-256` del JSON real. El perímetro compara `If-None-Match` con comparación débil (RFC 9110 §13.1.2), de modo que el `304` funciona con y sin compresión.
+- `get_or_bootstrap_state()` resuelve estado e historial de versiones con **una sola consulta** (antes dos en cada lectura en frío); el alta de una instalación nueva conserva su coste mínimo.
+- `/catalog/home-curated/` serializa cada vehículo **una sola vez** aunque aparezca en varias colecciones (16 serializaciones para 16 vehículos reales, frente a 35 apariciones): el JSON servido es byte a byte idéntico, pero el tiempo de CPU en frío baja de 33,9 ms a 28,3 ms de mediana.
+
 ## 3. Estructura modular del Frontend (`frontend/src/`)
 
 - `api/client.ts`: cliente HTTP con credenciales `same-origin` y cabecera `X-CSRFToken`; cero persistencia de tokens en `localStorage` o `sessionStorage`.

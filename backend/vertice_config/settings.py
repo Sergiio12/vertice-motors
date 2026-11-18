@@ -76,6 +76,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Compresión gzip en el propio proceso: la primera entrada ve la respuesta final de todas
+    # las capas internas, incluidos los ETag del perímetro, y no depende del proxy del cliente.
+    "vertice_config.compression.JsonResponseCompressionMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "vertice_config.api_security_middleware.ApiPerimeterAndCryptoMiddleware",

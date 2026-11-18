@@ -2681,6 +2681,28 @@ html {
   }
 }
 
+/* Diapositiva siguiente del héroe en segundo plano.
+   Es un elemento de 1×1 px recortado: carga la fotografía que va a sustituir a la actual sin
+   ocupar espacio (0 impacto en CLS), sin recibir clics y fuera del árbol de accesibilidad.
+   Nunca se usa `display: none`, porque entonces el navegador no descargaría la imagen. */
+.vm-hero-next-slide {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  clip-path: inset(50%);
+}
+
+.vm-hero-next-slide img,
+.vm-hero-next-slide source {
+  width: 1px;
+  height: 1px;
+}
+
 .vm-hero-floating-tag {
   position: absolute;
   left: 14px;
