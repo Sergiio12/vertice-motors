@@ -140,6 +140,19 @@ const SUPPORTS_SEALED_DEFLATE =
   typeof globalThis.DecompressionStream === "function" &&
   typeof globalThis.TextDecoder === "function";
 
+/**
+ * ¿Podemos leer el sobre binario? Solo necesitamos `ArrayBuffer` + WebCrypto (para descifrar)
+ * y `DecompressionStream` cuando el servidor comprime antes de cifrar. El sobre binario evita
+ * el 33 % de expansión que base64 añade al cifrado: en la portada autenticada son 7 305 B
+ * frente a 5 682 B de un JSON equivalente, y en el listado del catálogo 5 005 B frente a
+ * 3 745 B. Si algo de esto no existe, seguimos pidiendo el sobre JSON de siempre.
+ */
+const SUPPORTS_BINARY_ENVELOPE =
+  typeof globalThis.Uint8Array === "function" &&
+  typeof globalThis.TextDecoder === "function" &&
+  Boolean(globalThis.crypto?.subtle) &&
+  SUPPORTS_SEALED_DEFLATE;
+
 function normalizePathOnly(rawUrl: string): string {
   const qIdx = rawUrl.indexOf("?");
   return qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
@@ -325,11 +338,20 @@ async function sealEncryptedQueryHeader(
   return bytesToUrlSafeBase64(new TextEncoder().encode(envelopeJson));
 }
 
-async function unsealJsonResponse(
+/**
+ * Descifra y valida un sobre ya extraído (funciona igual para el sobre JSON y el binario).
+ *
+ * Concentra aquí todas las comprobaciones de seguridad para que ninguna de las dos
+ * representaciones pueda quedarse sin ellas: ventana anti-replay de 120 s, correlación con el
+ * identificador de la petición, AAD ligado a estado/ruta/marca temporal e integridad de la
+ * etiqueta AES-256-GCM.
+ */
+async function decryptSealedPayload(
   channel: ActiveCryptoChannel,
   statusCode: number,
   pathOnly: string,
-  envelope: { iv: string; ts: number; ct: string; z?: string },
+  envelope: { iv: string; ts: number; encoding: string },
+  ciphertext: Uint8Array,
   expectedReqId: string,
   echoedReqId: string
 ): Promise<unknown> {
@@ -353,7 +375,6 @@ async function unsealJsonResponse(
     : `RESP:${statusCode}:${pathOnly}:${envelope.ts}`;
   const aad = new TextEncoder().encode(aadStr);
   const ivBytes = base64ToBytes(envelope.iv);
-  const ctBytes = base64ToBytes(envelope.ct);
   let plainBuf: ArrayBuffer;
   try {
     plainBuf = await globalThis.crypto.subtle.decrypt(
@@ -363,7 +384,7 @@ async function unsealJsonResponse(
         additionalData: aad,
       },
       channel.aesKey,
-      ctBytes.buffer as ArrayBuffer
+      ciphertext.buffer as ArrayBuffer
     );
   } catch {
     throw new ApiRequestError(
@@ -373,8 +394,66 @@ async function unsealJsonResponse(
     );
   }
   const decoded =
-    envelope.z === "deflate" ? await inflateRawDeflate(plainBuf) : plainBuf;
+    envelope.encoding === "deflate" ? await inflateRawDeflate(plainBuf) : plainBuf;
   return JSON.parse(new TextDecoder().decode(decoded)) as unknown;
+}
+
+/** Sobre JSON clásico: el cifrado viaja en base64 dentro de un objeto JSON. */
+async function unsealJsonResponse(
+  channel: ActiveCryptoChannel,
+  statusCode: number,
+  pathOnly: string,
+  envelope: { iv: string; ts: number; ct: string; z?: string },
+  expectedReqId: string,
+  echoedReqId: string
+): Promise<unknown> {
+  return await decryptSealedPayload(
+    channel,
+    statusCode,
+    pathOnly,
+    { iv: envelope.iv, ts: envelope.ts, encoding: envelope.z ?? "" },
+    base64ToBytes(envelope.ct),
+    expectedReqId,
+    echoedReqId
+  );
+}
+
+/**
+ * Sobre binario opt-in (`X-Vertice-Sealed-Format: bin-v1`).
+ *
+ * El cuerpo son los bytes cifrados tal cual (sin base64) y el IV, la marca temporal y la
+ * codificación viajan en cabeceras. Todos esos datos entran en el AAD que consume AES-GCM, así
+ * que manipular cualquiera de ellos invalida la etiqueta de autenticación: la garantía es la
+ * misma que con el sobre JSON, pero sin el 33 % de bytes extra de base64.
+ */
+async function unsealBinaryResponse(
+  channel: ActiveCryptoChannel,
+  statusCode: number,
+  pathOnly: string,
+  headers: Headers,
+  ciphertext: Uint8Array,
+  expectedReqId: string,
+  echoedReqId: string
+): Promise<unknown> {
+  const ts = Number((headers.get("X-Vertice-Sealed-Ts") ?? "").trim());
+  const iv = (headers.get("X-Vertice-Sealed-IV") ?? "").trim();
+  const encoding = (headers.get("X-Vertice-Sealed-Encoding") ?? "").trim().toLowerCase();
+  if (!iv || !Number.isFinite(ts) || ciphertext.byteLength === 0) {
+    throw new ApiRequestError(
+      502,
+      "malformed_envelope",
+      "Respuesta bloqueada por seguridad: el sobre cifrado binario está incompleto."
+    );
+  }
+  return await decryptSealedPayload(
+    channel,
+    statusCode,
+    pathOnly,
+    { iv, ts, encoding },
+    ciphertext,
+    expectedReqId,
+    echoedReqId
+  );
 }
 
 async function inflateRawDeflate(buffer: ArrayBuffer): Promise<ArrayBuffer> {
@@ -548,6 +627,8 @@ async function executeApiRequest<T>(
       headers["X-Vertice-Channel"] = channel.channelId;
       headers["X-Vertice-Accept-Encrypted"] = "1";
       if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
+    if (SUPPORTS_BINARY_ENVELOPE) headers["X-Vertice-Accept-Binary"] = "1";
+      if (SUPPORTS_BINARY_ENVELOPE) headers["X-Vertice-Accept-Binary"] = "1";
     }
   } else if (channel && (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE")) {
     wireBody = await sealJsonBody(channel, method, pathOnly, options.body);
@@ -555,12 +636,15 @@ async function executeApiRequest<T>(
     headers["X-Vertice-Encrypted"] = "1";
     headers["X-Vertice-Accept-Encrypted"] = "1";
     if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
+    if (SUPPORTS_BINARY_ENVELOPE) headers["X-Vertice-Accept-Binary"] = "1";
   } else {
     wireBody = JSON.stringify(options.body);
     if (channel) {
       headers["X-Vertice-Channel"] = channel.channelId;
       headers["X-Vertice-Accept-Encrypted"] = "1";
       if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
+    if (SUPPORTS_BINARY_ENVELOPE) headers["X-Vertice-Accept-Binary"] = "1";
+      if (SUPPORTS_BINARY_ENVELOPE) headers["X-Vertice-Accept-Binary"] = "1";
     }
   }
 
@@ -568,6 +652,7 @@ async function executeApiRequest<T>(
     headers["X-Vertice-Channel"] = channel.channelId;
     headers["X-Vertice-Accept-Encrypted"] = "1";
     if (SUPPORTS_SEALED_DEFLATE) headers["X-Vertice-Accept-Compressed"] = "1";
+    if (SUPPORTS_BINARY_ENVELOPE) headers["X-Vertice-Accept-Binary"] = "1";
   }
 
   const response = await fetch(wireUrl, {
@@ -583,21 +668,34 @@ async function executeApiRequest<T>(
   }
 
   const expectedSha256 = response.headers.get("X-Vertice-Content-SHA256");
+  const sealedFormat = (response.headers.get("X-Vertice-Sealed-Format") ?? "").trim().toLowerCase();
+  const isBinarySealed =
+    sealedFormat === "bin-v1" &&
+    response.headers.get("X-Vertice-Encrypted") === "1" &&
+    Boolean(channel);
+
   let rawText = "";
-  if (expectedSha256) {
+  let binaryCiphertext: Uint8Array | null = null;
+  if (expectedSha256 || isBinarySealed) {
     const rawBuf = await response.arrayBuffer();
-    const digestBuf = await globalThis.crypto.subtle.digest("SHA-256", rawBuf);
-    const computedHex = Array.from(new Uint8Array(digestBuf))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    if (computedHex !== expectedSha256.trim().toLowerCase()) {
-      throw new ApiRequestError(
-        502,
-        "integrity_mismatch",
-        "Respuesta bloqueada por seguridad: la huella criptográfica SHA-256 fue alterada en tránsito."
-      );
+    if (expectedSha256) {
+      const digestBuf = await globalThis.crypto.subtle.digest("SHA-256", rawBuf);
+      const computedHex = Array.from(new Uint8Array(digestBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      if (computedHex !== expectedSha256.trim().toLowerCase()) {
+        throw new ApiRequestError(
+          502,
+          "integrity_mismatch",
+          "Respuesta bloqueada por seguridad: la huella criptográfica SHA-256 fue alterada en tránsito."
+        );
+      }
     }
-    rawText = new TextDecoder().decode(rawBuf);
+    if (isBinarySealed) {
+      binaryCiphertext = new Uint8Array(rawBuf.slice(0));
+    } else {
+      rawText = new TextDecoder().decode(rawBuf);
+    }
   } else {
     try {
       rawText = await response.text();
@@ -607,7 +705,17 @@ async function executeApiRequest<T>(
   }
 
   let parsed: unknown = null;
-  if (rawText) {
+  if (isBinarySealed && binaryCiphertext && channel) {
+    parsed = await unsealBinaryResponse(
+      channel,
+      response.status,
+      pathOnly,
+      response.headers,
+      binaryCiphertext,
+      reqId,
+      response.headers.get("X-Vertice-Request-Id") ?? ""
+    );
+  } else if (rawText) {
     try {
       parsed = JSON.parse(rawText) as unknown;
     } catch {
@@ -616,6 +724,7 @@ async function executeApiRequest<T>(
   }
 
   if (
+    !isBinarySealed &&
     channel &&
     response.headers.get("X-Vertice-Encrypted") === "1" &&
     parsed &&

@@ -49,7 +49,7 @@
    "
    ```
 
-### 2.2 Compresión de respuestas y validadores HTTP
+### 2.1 Variables de compilación del frontend (precargas críticas)
 
 La API comprime gzip en el propio proceso de Django (ver `docs/arquitectura.md` §2.1). Por eso:
 
@@ -66,7 +66,7 @@ Política de caché que aplica ya `frontend/nginx.conf`:
 | `/media/uploads/` | sin caché de proxy (va al backend) | Fotografías de anuncios: pueden retirarse en cualquier momento. |
 | `/index.html` | `no-cache, must-revalidate` | Es quien apunta a los ficheros con hash vigentes. |
 
-### 2.1 Variables de compilación del frontend (precargas críticas)
+### 2.2 Compresión de respuestas y validadores HTTP
 
 La compilación inserta en `dist/index.html` la precarga de la fotografía de cabecera y de las dos
 tipografías del tema (Sora 700 y Manrope 400). Esto evita que la imagen LCP y las fuentes se
@@ -78,6 +78,14 @@ descubran solo después de ejecutar el JavaScript.
 | `VITE_CRITICAL_PRELOADS` | activo | `off` desactiva todas las precargas (por ejemplo, si se prefiere no descargar la imagen por defecto cuando la cabecera es personalizada). |
 
 Ambas se leen en tiempo de compilación (`docker compose build web`), no en ejecución.
+
+### 2.3 Proxy inverso y sobre cifrado binario
+
+El canal cifrado admite dos representaciones de respuesta: el sobre JSON clásico (compatible con cualquier cliente) y el sobre binario `bin-v1`, que el navegador pide con `X-Vertice-Accept-Binary: 1`. Requisitos para el proxy del cliente:
+
+- **No reescribir** `Content-Type` ni el cuerpo de las respuestas con `X-Vertice-Encrypted: 1` (son `application/octet-stream` cuando usan `bin-v1`). Cualquier WAF que inspeccione y recodifique cuerpos binarios rompería la etiqueta `AES-256-GCM`; si el cliente tiene uno de ese tipo, basta con no anunciar la capacidad (el cliente degrada solo o se puede servir el sobre JSON).
+- **Exponer** las cabeceras `X-Vertice-Sealed-Format`, `X-Vertice-Sealed-IV`, `X-Vertice-Sealed-Ts` y `X-Vertice-Sealed-Encoding` (ya están en `CORS_EXPOSE_HEADERS`).
+- **Nunca cachear** respuestas con `X-Vertice-Encrypted: 1` (llevan `Cache-Control: no-store, private`).
 
 ## 3. Lista de verificación para transferencia de propiedad al cliente
 

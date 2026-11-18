@@ -21,6 +21,7 @@ from vertice_config.crypto import (
     get_channel_aes_key,
     perform_server_ecdh_handshake,
     seal_api_envelope,
+    seal_api_envelope_binary,
     unseal_api_envelope,
     unseal_encrypted_query_string,
     verify_channel_request_mac,
@@ -132,6 +133,12 @@ class ApiPerimeterAndCryptoMiddleware:
         # El cliente anuncia si sabe descomprimir sobres sellados (DEFLATE antes de AES-GCM).
         accepts_compressed = (
             str(request.headers.get("X-Vertice-Accept-Compressed", "")).strip() == "1"
+        )
+        # Sobre binario: los bytes cifrados viajan sin base64 (−25 % de ancho de banda neto en
+        # cada respuesta autenticada). Es opcional y con retroceso total: quien no lo pide
+        # recibe exactamente el sobre JSON de siempre.
+        accepts_binary_envelope = (
+            str(request.headers.get("X-Vertice-Accept-Binary", "")).strip() == "1"
         )
         strict_channel_mode = (
             bool(getattr(settings, "API_REQUIRE_ENCRYPTED_CHANNEL", False))
@@ -286,27 +293,52 @@ class ApiPerimeterAndCryptoMiddleware:
             and getattr(response, "content", b"")
         ):
             try:
-                sealed = seal_api_envelope(
-                    channel_id=channel_id,
-                    status_code=response.status_code,
-                    path=path,
-                    plaintext_bytes=response.content,
-                    client_fingerprint=client_fp,
-                    request_id=clean_req_id,
-                    compress=accepts_compressed,
-                )
-                response.content = sealed
-                response["Content-Length"] = str(len(sealed))
-                response["X-Vertice-Encrypted"] = "1"
-                if '"z":"deflate"' in sealed.decode("latin-1", "ignore"):
-                    response["X-Vertice-Content-Encoding"] = "deflate"
+                if accepts_binary_envelope:
+                    binary = seal_api_envelope_binary(
+                        channel_id=channel_id,
+                        status_code=response.status_code,
+                        path=path,
+                        plaintext_bytes=response.content,
+                        client_fingerprint=client_fp,
+                        request_id=clean_req_id,
+                        compress=accepts_compressed,
+                    )
+                    response.content = binary.ciphertext
+                    response["Content-Length"] = str(len(binary.ciphertext))
+                    response["Content-Type"] = "application/octet-stream"
+                    response["X-Vertice-Encrypted"] = "1"
+                    response["X-Vertice-Sealed-Format"] = "bin-v1"
+                    response["X-Vertice-Sealed-IV"] = binary.iv_b64
+                    response["X-Vertice-Sealed-Ts"] = str(binary.ts)
+                    if binary.encoding:
+                        response["X-Vertice-Sealed-Encoding"] = binary.encoding
+                        response["X-Vertice-Content-Encoding"] = binary.encoding
+                    sealed = binary.ciphertext
+                else:
+                    sealed = seal_api_envelope(
+                        channel_id=channel_id,
+                        status_code=response.status_code,
+                        path=path,
+                        plaintext_bytes=response.content,
+                        client_fingerprint=client_fp,
+                        request_id=clean_req_id,
+                        compress=accepts_compressed,
+                    )
+                    response.content = sealed
+                    response["Content-Length"] = str(len(sealed))
+                    response["X-Vertice-Encrypted"] = "1"
+                    if '"z":"deflate"' in sealed.decode("latin-1", "ignore"):
+                        response["X-Vertice-Content-Encoding"] = "deflate"
             except EnvelopeSecurityError:
                 pass
 
         if clean_req_id:
             response["X-Vertice-Request-Id"] = clean_req_id
 
-        if getattr(response, "content", b"") and "application/json" in resp_ct:
+        if getattr(response, "content", b"") and (
+            "application/json" in resp_ct or response.get("X-Vertice-Encrypted") == "1"
+        ):
+            # La huella cubre el cuerpo tal y como viaja: JSON en claro o sobre sellado binario.
             response["X-Vertice-Content-SHA256"] = hashlib.sha256(response.content).hexdigest()
 
         user_obj = getattr(request, "user", None)

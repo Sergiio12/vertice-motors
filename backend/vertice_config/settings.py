@@ -232,9 +232,16 @@ CORS_ALLOW_HEADERS = [
     "x-vertice-channel",
     "x-vertice-encrypted",
     "x-vertice-accept-encrypted",
+    "x-vertice-accept-binary",
+    "x-vertice-accept-compressed",
 ]
 CORS_EXPOSE_HEADERS = [
     "ETag",
+    "X-Vertice-Sealed-Format",
+    "X-Vertice-Sealed-IV",
+    "X-Vertice-Sealed-Ts",
+    "X-Vertice-Sealed-Encoding",
+    "X-Vertice-Content-Encoding",
     "X-Vertice-Encrypted",
     "X-Vertice-Content-SHA256",
     "X-Idempotent-Replay",

@@ -38,6 +38,17 @@
 - `get_or_bootstrap_state()` resuelve estado e historial de versiones con **una sola consulta** (antes dos en cada lectura en frío); el alta de una instalación nueva conserva su coste mínimo.
 - `/catalog/home-curated/` serializa cada vehículo **una sola vez** aunque aparezca en varias colecciones (16 serializaciones para 16 vehículos reales, frente a 35 apariciones): el JSON servido es byte a byte idéntico, pero el tiempo de CPU en frío baja de 33,9 ms a 28,3 ms de mediana.
 
+### 2.2 Sobre cifrado binario (`bin-v1`) del canal AES-256-GCM
+
+El sobre JSON del canal transporta el cifrado en base64, lo que añade un 33 % de bytes sobre un contenido que ya va comprimido. La nueva representación **opcional** (cabecera de petición `X-Vertice-Accept-Binary: 1`) envía el cifrado tal cual:
+
+- `Content-Type: application/octet-stream`, cuerpo = bytes de `AESGCM.encrypt(...)` (incluye la etiqueta de 128 bits).
+- `X-Vertice-Sealed-Format: bin-v1`, `X-Vertice-Sealed-IV` (base64 de 12 B), `X-Vertice-Sealed-Ts`, `X-Vertice-Sealed-Encoding: deflate` cuando se comprimió antes de cifrar.
+- Mismo algoritmo, misma clave derivada (HKDF-SHA256 sobre ECDH P-256) y **mismo AAD** (`RESP:estado:ruta:marca temporal:id`): manipular el IV o la marca temporal invalida la etiqueta; la ventana anti-replay de 120 s y la correlación por petición se comprueban en el mismo punto único (`decryptSealedPayload`) para ambas representaciones.
+- `X-Vertice-Content-SHA256` cubre el cuerpo que viaja (el sobre cifrado), también en modo binario.
+
+Medido con sesión administrativa real (JSON claro → gzip → sobre JSON → sobre binario): portada curada 61 258 → 5 682 → 7 305 → **5 415 B**; cola de moderación 43 843 → 7 024 → 9 277 → **6 894 B**; listado 19 512 → 3 745 → 5 005 → **3 689 B**; `/auth/me/` 1 279 → 689 → 997 → **686 B**. El sobre binario es un **25,7–31,2 % menor** que el JSON y queda a la par (o por debajo) del gzip en claro, porque comprime con DEFLATE nivel 6. Quien no anuncia la capacidad sigue recibiendo exactamente el sobre JSON de siempre, y el cliente degrada solo si no dispone de `DecompressionStream`.
+
 ### 3.0 Reparto de paquetes y presupuesto del arranque (`vite.config.ts`)
 
 - Solo React y el enrutador se agrupan en `vendor-react` (paquete con caché de un año que se reutiliza entre versiones). Los iconos de `lucide-react` **no** se fuerzan a un paquete común: al agruparlos, la portada descargaba también los iconos de las pantallas privadas de administración antes de pintar. Ahora cada pantalla paga los suyos y solo se comparte el soporte `createLucideIcon`: **arranque 382.275 B → 372.579 B sin comprimir y 117.164 B → 113.948 B comprimidos** (−3,2 kB gzip en la ruta crítica), a cambio de 4,6 kB repartidos entre fragmentos que se cargan bajo demanda y se cachean un año.

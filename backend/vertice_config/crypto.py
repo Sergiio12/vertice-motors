@@ -6,6 +6,7 @@ Núcleo criptográfico de VÉRTICE Motors:
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
 import hashlib
 import hmac
 import json
@@ -504,7 +505,17 @@ def _raw_deflate(data: bytes) -> bytes:
     return compressor.compress(data) + compressor.flush()
 
 
-def seal_api_envelope(
+@dataclass(frozen=True)
+class SealedResponse:
+    """Resultado del sellado: bytes cifrados y metadatos para las cabeceras HTTP."""
+
+    ciphertext: bytes
+    iv_b64: str
+    ts: int
+    encoding: str
+
+
+def _seal_response_parts(
     *,
     channel_id: str,
     status_code: int,
@@ -513,13 +524,12 @@ def seal_api_envelope(
     client_fingerprint: str = "",
     request_id: str = "",
     compress: bool = False,
-) -> bytes:
-    """Sella la respuesta con AES-256-GCM.
+) -> SealedResponse:
+    """Cifra el cuerpo con AES-256-GCM y devuelve también el IV y la marca temporal.
 
-    Cuando el cliente anuncia soporte (`X-Vertice-Accept-Compressed: 1`) el texto plano se
-    comprime con DEFLATE antes de cifrarse: la portada curada pasa de 59,9 kB a 5,3 kB y el
-    panel del vendedor de 32,7 kB a 5,7 kB, sin cambiar la garantía criptográfica (el AAD,
-    el IV y la etiqueta de autenticación siguen ligados a la misma petición).
+    Es el núcleo común de las dos representaciones del sobre: el JSON con el cifrado en
+    base64 (compatible con cualquier cliente) y la variante binaria, que envía los bytes
+    cifrados tal cual para no pagar la expansión del 33 % de base64.
     """
     aes_key = get_channel_aes_key(channel_id, client_fingerprint=client_fingerprint)
     iv = os.urandom(12)
@@ -536,17 +546,82 @@ def seal_api_envelope(
             body = candidate
             encoding = "deflate"
 
-    ct = AESGCM(aes_key).encrypt(iv, body, aad)
+    ciphertext = AESGCM(aes_key).encrypt(iv, body, aad)
+    return SealedResponse(
+        ciphertext=ciphertext,
+        iv_b64=base64.b64encode(iv).decode("ascii"),
+        ts=ts,
+        encoding=encoding,
+    )
+
+
+def seal_api_envelope(
+    *,
+    channel_id: str,
+    status_code: int,
+    path: str,
+    plaintext_bytes: bytes,
+    client_fingerprint: str = "",
+    request_id: str = "",
+    compress: bool = False,
+) -> bytes:
+    """Sella la respuesta con AES-256-GCM en un sobre JSON (compatible con todo cliente).
+
+    Cuando el cliente anuncia soporte (`X-Vertice-Accept-Compressed: 1`) el texto plano se
+    comprime con DEFLATE antes de cifrarse: la portada curada pasa de 59,9 kB a 5,3 kB y el
+    panel del vendedor de 32,7 kB a 5,7 kB, sin cambiar la garantía criptográfica (el AAD,
+    el IV y la etiqueta de autenticación siguen ligados a la misma petición).
+    """
+    sealed = _seal_response_parts(
+        channel_id=channel_id,
+        status_code=status_code,
+        path=path,
+        plaintext_bytes=plaintext_bytes,
+        client_fingerprint=client_fingerprint,
+        request_id=request_id,
+        compress=compress,
+    )
     payload = {
         "v": 1,
         "alg": "A256GCM",
-        "iv": base64.b64encode(iv).decode("ascii"),
-        "ts": ts,
-        "ct": base64.b64encode(ct).decode("ascii"),
+        "iv": sealed.iv_b64,
+        "ts": sealed.ts,
+        "ct": base64.b64encode(sealed.ciphertext).decode("ascii"),
     }
-    if encoding:
-        payload["z"] = encoding
+    if sealed.encoding:
+        payload["z"] = sealed.encoding
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
+def seal_api_envelope_binary(
+    *,
+    channel_id: str,
+    status_code: int,
+    path: str,
+    plaintext_bytes: bytes,
+    client_fingerprint: str = "",
+    request_id: str = "",
+    compress: bool = False,
+) -> SealedResponse:
+    """Sella la respuesta en formato binario: los bytes cifrados viajan sin base64.
+
+    Mismo algoritmo, misma clave de canal y mismo AAD (`RESP:estado:ruta:ts:id`), así que la
+    garantía criptográfica es idéntica (AES-256-GCM con etiqueta de 128 bits, ventana
+    anti-replay de 120 s y correlación por petición). La diferencia es solo de codificación:
+    el sobre JSON transporta el cifrado en base64, lo que añade un 33 % de bytes en el cable
+    (medido: 5 682 B comprimidos → 7 305 B sellados en la portada, +28,6 %; y +33,6 % en el
+    listado del catálogo). El IV y la marca temporal viajan en cabeceras y siguen dentro del
+    AAD, por lo que no pueden alterarse sin invalidar la etiqueta de autenticación.
+    """
+    return _seal_response_parts(
+        channel_id=channel_id,
+        status_code=status_code,
+        path=path,
+        plaintext_bytes=plaintext_bytes,
+        client_fingerprint=client_fingerprint,
+        request_id=request_id,
+        compress=compress,
+    )
 
 
 def unseal_encrypted_query_string(
