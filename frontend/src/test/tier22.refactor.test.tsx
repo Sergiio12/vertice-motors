@@ -531,8 +531,15 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
         { timeout: 5000 }
       )
     ).toBeInTheDocument();
-    expect((createdBody as Record<string, unknown> | null)?.category_slug).toBe("motos");
-    expect((createdBody as Record<string, unknown> | null)?.model_name).toBe("Panigale V4 S");
+    // El cuerpo de la petición se rellena cuando se resuelve el envío: se espera a que llegue
+    // en lugar de leerlo de inmediato (bajo carga el mensaje de éxito puede pintarse antes).
+    await waitFor(
+      () => {
+        expect((createdBody as Record<string, unknown> | null)?.category_slug).toBe("motos");
+        expect((createdBody as Record<string, unknown> | null)?.model_name).toBe("Panigale V4 S");
+      },
+      { timeout: 5000 }
+    );
 
     await expectZeroAxeViolations(container);
   });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import axe from "axe-core";
 
@@ -157,12 +157,16 @@ describe("Tier 51 — Sober Grey AdminStatusRibbon with Red/Grey Square Counter 
     const unreadSq = within(ribbon).getByTestId("admin-sq-unread-items");
     const apptsSq = within(ribbon).getByTestId("admin-sq-pending-appointments");
 
+    // Los contadores llegan con la respuesta del servidor: el elemento puede existir antes
+    // de tener su valor, así que se espera al contenido en lugar de leerlo de inmediato.
     // Cuadradito rojo cuando hay elementos por revisar / sin leer (> 0)
-    expect(pendingSq).toHaveTextContent("2");
+    await waitFor(() => {
+      expect(pendingSq).toHaveTextContent("2");
+      expect(unreadSq).toHaveTextContent("3");
+    }, { timeout: 5000 });
     expect(pendingSq).toHaveAttribute("data-unread", "true");
     expect(pendingSq.classList.contains("is-unread")).toBe(true);
 
-    expect(unreadSq).toHaveTextContent("3");
     expect(unreadSq).toHaveAttribute("data-unread", "true");
     expect(unreadSq.classList.contains("is-unread")).toBe(true);
 
@@ -241,7 +245,7 @@ describe("Tier 51 — Sober Grey AdminStatusRibbon with Red/Grey Square Counter 
       "admin-sq-pending-appointments",
     ]) {
       const sq = await within(ribbon).findByTestId(testId, {}, { timeout: 5000 });
-      expect(sq).toHaveTextContent("0");
+      await waitFor(() => expect(sq).toHaveTextContent("0"), { timeout: 5000 });
       expect(sq).toHaveAttribute("data-unread", "false");
       expect(sq.classList.contains("is-clear")).toBe(true);
     }
