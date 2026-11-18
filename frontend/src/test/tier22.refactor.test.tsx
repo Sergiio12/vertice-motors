@@ -511,18 +511,35 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
     expect(screen.queryByTestId("xenforo-admin-status-ribbon")).toBeNull();
 
     // Cambiamos a la pestaña de solicitar publicación y enviamos una motocicleta
-    const publishTabBtn = screen.getByRole("tab", { name: /Solicitar publicación/i });
+    // `findBy*` con espera: entre la carga del panel y la llegada de la sesión puede haber
+    // una repintado intermedio; consultar de inmediato provocaba fallos intermitentes bajo
+    // la carga de toda la suite en paralelo.
+    const publishTabBtn = await screen.findByRole(
+      "tab",
+      { name: /Solicitar publicación/i },
+      { timeout: 5000 }
+    );
     fireEvent.click(publishTabBtn);
 
-    fireEvent.change(screen.getByLabelText(/Tipo de vehículo/i), { target: { value: "motos" } });
-    fireEvent.change(screen.getByLabelText(/^Modelo$/i), { target: { value: "Panigale V4 S" } });
-    fireEvent.change(screen.getByLabelText(/Descripción detallada/i), {
+    fireEvent.change(await screen.findByLabelText(/Tipo de vehículo/i, {}, { timeout: 5000 }), {
+      target: { value: "motos" },
+    });
+    fireEvent.change(await screen.findByLabelText(/^Modelo$/i, {}, { timeout: 5000 }), {
+      target: { value: "Panigale V4 S" },
+    });
+    fireEvent.change(await screen.findByLabelText(/Descripción detallada/i, {}, { timeout: 5000 }), {
       target: {
         value: "Motocicleta en estado impecable con historial de mantenimiento completo en servicio oficial.",
       },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Enviar solicitud al administrador/i }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /Enviar solicitud al administrador/i },
+        { timeout: 5000 }
+      )
+    );
 
     expect(
       await screen.findByText(

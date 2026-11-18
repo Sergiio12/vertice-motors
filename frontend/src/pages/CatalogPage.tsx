@@ -54,6 +54,119 @@ const CATEGORY_LABELS: Record<string, string> = {
   motos: "Motos",
 };
 
+interface CatalogResultsProps {
+  data: PaginatedResponse<VehicleListing> | null;
+  isInitialLoading: boolean;
+  loading: boolean;
+  viewMode: "grid" | "compact";
+  page: number;
+  hasActiveFilters: boolean;
+  onToggleFavorite: (publicId: string) => void;
+  onChangePage: (page: number) => void;
+  onResetFilters: () => void;
+}
+
+/**
+ * Rejilla de resultados aislada del resto de la página.
+ *
+ * Escribir en el buscador actualiza el estado del formulario en cada pulsación. Sin este
+ * aislamiento, cada pulsación volvía a renderizar las tarjetas ya pintadas: con 12 resultados
+ * y 7 pulsaciones se medían 108 renders de tarjeta, cada uno con su imagen, su termómetro de
+ * precio y sus estilos en línea. Memoizando el bloque (y estabilizando con `useCallback` las
+ * funciones que recibe) escribir no toca la rejilla: solo se vuelve a pintar cuando llegan
+ * resultados nuevos, cambia el modo de vista o cambia la página.
+ */
+const CatalogResults = React.memo(function CatalogResults({
+  data,
+  isInitialLoading,
+  loading,
+  viewMode,
+  page,
+  hasActiveFilters,
+  onToggleFavorite,
+  onChangePage,
+  onResetFilters,
+}: CatalogResultsProps) {
+  return (
+    <>
+      {isInitialLoading ? (
+        <div className="vm-catalog-grid">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="vm-skeleton" style={{ height: "370px" }} />
+          ))}
+        </div>
+      ) : !data || data.results.length === 0 ? (
+        <div className="vm-card" style={{ padding: "36px 24px", textAlign: "center" }}>
+          <h2 style={{ fontSize: "1.2rem", marginBottom: "8px" }}>
+            No hay vehículos que coincidan con tu búsqueda
+          </h2>
+          <p style={{ margin: "0 auto 16px", color: "var(--vm-text-secondary)" }}>
+            Prueba a ampliar el presupuesto o restablecer los filtros seleccionados.
+          </p>
+          {hasActiveFilters && (
+            <button type="button" className="vm-btn vm-btn-primary" onClick={onResetFilters}>
+              Ver todo el inventario
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div
+            key={viewMode}
+            className={`${viewMode === "compact" ? "vm-catalog-compact-grid" : "vm-catalog-grid"} vm-stagger-grid`}
+            style={{
+              opacity: loading ? 0.65 : 1,
+              transition: "opacity 160ms var(--vm-ease-out)",
+            }}
+          >
+            {data.results.map((vehicle) => (
+              <VehicleCard
+                key={vehicle.public_id}
+                vehicle={vehicle}
+                compact={viewMode === "compact"}
+                onToggleFavorite={onToggleFavorite}
+              />
+            ))}
+          </div>
+
+          {(data.total_pages ?? 1) > 1 && (
+            <nav
+              aria-label="Paginación del catálogo"
+              style={{
+                marginTop: "28px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "12px",
+              }}
+            >
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary"
+                disabled={page <= 1}
+                onClick={() => onChangePage(page - 1)}
+              >
+                Anterior
+              </button>
+              <span className="vm-mono" style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
+                Página {page} de {data.total_pages}
+              </span>
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary"
+                disabled={page >= (data.total_pages ?? 1)}
+                onClick={() => onChangePage(page + 1)}
+              >
+                Siguiente
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+    </>
+  );
+});
+
 export const CatalogPage: React.FC = () => {
   const { config, metadata, formatPrice, formatMileage, isFeatureEnabled, uiLabel } = usePlatform();
   const { user } = useAuth();
@@ -318,6 +431,9 @@ export const CatalogPage: React.FC = () => {
     );
   };
 
+  const updateFilterRef = useRef(updateFilter);
+  updateFilterRef.current = updateFilter;
+
   const updateDebouncedFilter = (key: string, value: string) => {
     setTypedDrafts((prev) => ({ ...prev, [key]: value }));
     if (typedDebounceRef.current[key]) {
@@ -328,6 +444,12 @@ export const CatalogPage: React.FC = () => {
       updateFilter(key, value, { replace: true });
     }, 160);
   };
+
+  // Callback estable para los botones de paginación (los usa la rejilla memoizada).
+  const handleChangePage = useCallback(
+    (target: number) => updateFilterRef.current("page", String(target)),
+    []
+  );
 
   const flushDebouncedFilter = (key: string) => {
     if (typedDebounceRef.current[key] && key in typedDrafts) {
@@ -355,12 +477,12 @@ export const CatalogPage: React.FC = () => {
     }, 110);
   };
 
-  const resetAllFilters = () => {
+  const resetAllFilters = useCallback(() => {
     if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
     setQInput("");
     setSmartSearchNote(null);
-    setSearchParams(new URLSearchParams());
-  };
+    setSearchParamsRef.current(new URLSearchParams());
+  }, []);
 
   const handleSmartSearch = async () => {
     if (qDebounceRef.current) clearTimeout(qDebounceRef.current);
@@ -395,31 +517,41 @@ export const CatalogPage: React.FC = () => {
     }
   };
 
-  const handleToggleFavorite = async (publicId: string) => {
-    if (!user) {
-      const returnUrl = `${location.pathname}${location.search}`;
-      navigate(`/acceso?next=${encodeURIComponent(returnUrl)}`);
-      return;
-    }
-    try {
-      const res = await apiRequest<{ favorited: boolean }>("/api/v1/favorites/", {
-        method: "POST",
-        body: { listing_public_id: publicId },
-      });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              results: prev.results.map((v) =>
-                v.public_id === publicId ? { ...v, is_favorited: res.favorited } : v
-              ),
-            }
-          : prev
-      );
-    } catch {
-      // Silencioso si expiró la sesión
-    }
-  };
+  // Identidad estable: `VehicleCard` está memoizado, pero al recrear esta función en cada
+  // render (cada pulsación del buscador) la memoización no servía de nada y se repintaban
+  // todas las tarjetas. Con `useCallback` las tarjetas se saltan el render salvo que cambien
+  // de verdad sus datos.
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const handleToggleFavorite = useCallback(
+    async (publicId: string) => {
+      if (!user) {
+        const current = locationRef.current;
+        const returnUrl = `${current.pathname}${current.search}`;
+        navigate(`/acceso?next=${encodeURIComponent(returnUrl)}`);
+        return;
+      }
+      try {
+        const res = await apiRequest<{ favorited: boolean }>("/api/v1/favorites/", {
+          method: "POST",
+          body: { listing_public_id: publicId },
+        });
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                results: prev.results.map((v) =>
+                  v.public_id === publicId ? { ...v, is_favorited: res.favorited } : v
+                ),
+              }
+            : prev
+        );
+      } catch {
+        // Silencioso si expiró la sesión
+      }
+    },
+    [user, navigate]
+  );
 
   const catSchema = config.sections.catalog_schema;
   const availableBrands = (metadata.brands ?? []).filter(
@@ -1595,80 +1727,17 @@ export const CatalogPage: React.FC = () => {
         </div>
       </div>
 
-      {isInitialLoading ? (
-        <div className="vm-catalog-grid">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="vm-skeleton" style={{ height: "370px" }} />
-          ))}
-        </div>
-      ) : !data || data.results.length === 0 ? (
-        <div className="vm-card" style={{ padding: "36px 24px", textAlign: "center" }}>
-          <h2 style={{ fontSize: "1.2rem", marginBottom: "8px" }}>
-            No hay vehículos que coincidan con tu búsqueda
-          </h2>
-          <p style={{ margin: "0 auto 16px", color: "var(--vm-text-secondary)" }}>
-            Prueba a ampliar el presupuesto o restablecer los filtros seleccionados.
-          </p>
-          {hasActiveFilters && (
-            <button type="button" className="vm-btn vm-btn-primary" onClick={resetAllFilters}>
-              Ver todo el inventario
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          <div
-            key={viewMode}
-            className={`${viewMode === "compact" ? "vm-catalog-compact-grid" : "vm-catalog-grid"} vm-stagger-grid`}
-            style={{
-              opacity: loading ? 0.65 : 1,
-              transition: "opacity 160ms var(--vm-ease-out)",
-            }}
-          >
-            {data.results.map((vehicle) => (
-              <VehicleCard
-                key={vehicle.public_id}
-                vehicle={vehicle}
-                compact={viewMode === "compact"}
-                onToggleFavorite={handleToggleFavorite}
-              />
-            ))}
-          </div>
-
-          {(data.total_pages ?? 1) > 1 && (
-            <nav
-              aria-label="Paginación del catálogo"
-              style={{
-                marginTop: "28px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "12px",
-              }}
-            >
-              <button
-                type="button"
-                className="vm-btn vm-btn-secondary"
-                disabled={page <= 1}
-                onClick={() => updateFilter("page", String(page - 1))}
-              >
-                Anterior
-              </button>
-              <span className="vm-mono" style={{ fontSize: "0.85rem", color: "var(--vm-text-secondary)" }}>
-                Página {page} de {data.total_pages}
-              </span>
-              <button
-                type="button"
-                className="vm-btn vm-btn-secondary"
-                disabled={page >= (data.total_pages ?? 1)}
-                onClick={() => updateFilter("page", String(page + 1))}
-              >
-                Siguiente
-              </button>
-            </nav>
-          )}
-        </>
-      )}
+      <CatalogResults
+        data={data}
+        isInitialLoading={isInitialLoading}
+        loading={loading}
+        viewMode={viewMode}
+        page={page}
+        hasActiveFilters={hasActiveFilters}
+        onToggleFavorite={handleToggleFavorite}
+        onChangePage={handleChangePage}
+        onResetFilters={resetAllFilters}
+      />
     </div>
   );
 };

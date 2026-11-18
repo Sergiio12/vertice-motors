@@ -55,6 +55,15 @@ Medido con sesión administrativa real (JSON claro → gzip → sobre JSON → s
 - `src/test/tier79.boot_budget.test.ts` fija el conjunto crítico (documento, hoja de estilos y los paquetes que el HTML precarga): máx. 6 `modulepreload`, ≤ 400.000 B sin comprimir y ≤ 120.000 B comprimidos, ausencia de un paquete monolítico de iconos y presencia del trazado de un icono exclusivo de administración **solo** en su fragmento. La prueba se verificó reintroduciendo el reparto antiguo: falla como debe.
 - `nginx.conf`: `/media/` (fotografías del escaparate servidas por la web) responde con `Cache-Control: public, max-age=604800`, mientras `/media/uploads/` sigue yendo al backend sin caché de proxy. `/assets/` mantiene un año `immutable` y `/index.html` sigue sin caché.
 
+### 3.0.1 Aislamiento de la rejilla del catálogo (INP)
+
+Escribir en el buscador del catálogo actualizaba el estado del formulario en cada pulsación y, con él, se re-renderizaba toda la página: **12 resultados × 9 renders = 108 renders de tarjeta** medidos con 7 pulsaciones, cada uno recalculando imagen principal, termómetro de precio y estilos en línea.
+
+- `CatalogResults` (en `src/pages/CatalogPage.tsx`) es un componente `React.memo` que contiene la rejilla, los esqueletos de carga, el estado vacío y la paginación. Al escribir, el padre se repinta pero la rejilla **no se toca** (0 renders medidos durante el tecleo).
+- `handleToggleFavorite`, `resetAllFilters` y `handleChangePage` son `useCallback` con identidad estable (`location` se lee por referencia para no recrearlas al cambiar la URL). Sin eso, `React.memo` de `VehicleCard` no servía de nada.
+- Solo se vuelve a pintar con resultados nuevos del servidor: 24 renders por recarga (una pasada de carga + una con la respuesta) frente a 108 por tecleo, y una prueba lo fija (`src/test/tier79.catalog_interaction_cost.test.tsx`), incluida la comprobación de que la rejilla **sí** se actualiza cuando cambian los datos.
+- `content-visibility: auto` de las tarjetas (Tier 78) aporta además contención de layout y pintado: una mutación dentro de una tarjeta no obliga a recalcular el resto de la página.
+
 ## 3. Estructura modular del Frontend (`frontend/src/`)
 
 - `api/client.ts`: cliente HTTP con credenciales `same-origin` y cabecera `X-CSRFToken`; cero persistencia de tokens en `localStorage` o `sessionStorage`.
