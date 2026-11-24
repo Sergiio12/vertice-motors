@@ -19,14 +19,32 @@ def is_session_mfa_satisfied(request) -> bool:
 
 
 def is_reauthenticated_recently(request) -> bool:
+    return reauth_remaining_seconds(request) > 0
+
+
+def reauth_remaining_seconds(request) -> int:
     until_ts = request.session.get("vm_sudo_until_ts")
     if not until_ts:
-        return False
+        return 0
     try:
         expiry = datetime.fromtimestamp(float(until_ts), tz=UTC)
     except (TypeError, ValueError):
-        return False
-    return expiry > timezone.now()
+        return 0
+    delta = int((expiry - timezone.now()).total_seconds())
+    return max(0, delta)
+
+
+def reauth_valid_until_iso(request) -> str | None:
+    until_ts = request.session.get("vm_sudo_until_ts")
+    if not until_ts:
+        return None
+    try:
+        expiry = datetime.fromtimestamp(float(until_ts), tz=UTC)
+    except (TypeError, ValueError):
+        return None
+    if expiry <= timezone.now():
+        return None
+    return expiry.isoformat()
 
 
 class RequirePlatformPermission(BasePermission):
@@ -43,13 +61,37 @@ class RequirePlatformPermission(BasePermission):
         if not user.is_active or user.account_status != "active":
             return False
 
+        req_path = getattr(request, "path", "") or ""
         perm = getattr(view, "required_permission", None) or self.required_permission
         if perm and not user.has_platform_perm(perm):
             self.message = "No dispone del permiso requerido para acceder a este recurso."
+            if req_path.startswith("/api/v1/admin/"):
+                from apps.audit.services import record_audit_event
+
+                record_audit_event(
+                    domain="security",
+                    action="admin_permission_denied",
+                    summary=f"Acceso administrativo denegado en '{req_path}' por falta de privilegios.",
+                    actor=user,
+                    request=request,
+                    outcome="denied",
+                    metadata={"required_permission": perm},
+                )
             return False
 
         if user.requires_admin_mfa() and not is_session_mfa_satisfied(request):
             self.message = "Esta cuenta administrativa requiere verificación MFA activa."
+            if req_path.startswith("/api/v1/admin/"):
+                from apps.audit.services import record_audit_event
+
+                record_audit_event(
+                    domain="security",
+                    action="admin_mfa_unverified_denied",
+                    summary=f"Solicitud administrativa bloqueada en '{req_path}' por sesión sin MFA activo.",
+                    actor=user,
+                    request=request,
+                    outcome="denied",
+                )
             return False
 
         needs_reauth = getattr(view, "require_reauth", self.require_reauth)

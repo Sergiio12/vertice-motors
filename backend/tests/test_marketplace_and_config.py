@@ -28,23 +28,23 @@ def test_public_vs_private_config_isolation_and_unauthorized_admin_access(users)
     assert buyer_client.get("/api/v1/config/public/?preview=1").status_code == 403
     assert buyer_client.get("/api/v1/admin/config/").status_code == 403
 
-    # Moderador tampoco puede acceder al hub de configuración administrativa
+    # Usuario ordinario tampoco puede acceder al hub de configuración administrativa
     mod_client = login_api_client(users["moderator"], "SafePassword!2026#Mod")
     assert mod_client.get("/api/v1/admin/config/").status_code == 403
 
-    # Admin ordinario ve sus secciones de negocio pero NO lee ni edita `security_critical`
+    # En el modelo de dos roles (admin / user), el administrador tiene acceso completo al 100 % de las secciones
     admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
     hub_resp = admin_client.get("/api/v1/admin/config/")
     assert hub_resp.status_code == 200
     assert "visual_identity" in hub_resp.json()["published"]
-    assert "security_critical" not in hub_resp.json()["published"]
+    assert "security_critical" in hub_resp.json()["published"]
     assert (
         admin_client.patch(
             "/api/v1/admin/config/sections/security_critical/",
             {"values": {"session_timeout_minutes": 120}},
             format="json",
         ).status_code
-        == 403
+        == 200
     )
 
 
@@ -103,7 +103,7 @@ def test_insecure_and_invalid_configurations_rejected_preserving_consistency(use
     # Verificar que el sistema sigue consistente tras los rechazos
     pub_after = APIClient().get("/api/v1/config/public/")
     assert pub_after.status_code == 200
-    assert pub_after.json()["sections"]["visual_identity"]["bg_primary"] == "#0A0D0B"
+    assert pub_after.json()["sections"]["visual_identity"]["bg_primary"] == "#050706"
 
 
 def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
@@ -115,7 +115,7 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
         "/api/v1/admin/config/sections/visual_identity/",
         {
             "values": {
-                "brand_tagline": "Showroom Certificado de Ingeniería",
+                "brand_tagline": "Showroom Especializado de Ingeniería",
                 "brand_accent": "#C6F752",
                 "text_on_accent": "#0A0F08",
             }
@@ -126,7 +126,7 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
     assert draft_resp.json()["hasUnpublishedChanges"] is True
 
     # Visitante público sigue viendo v1 publicada
-    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#B8F23A"
+    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#35C879"
 
     # Admin previsualiza borrador con ?preview=1 antes de publicar
     preview_data = admin_client.get("/api/v1/config/public/?preview=1").json()
@@ -147,13 +147,13 @@ def test_visual_config_draft_preview_publish_persistence_and_rollback(users):
     after_restart = anon.get("/api/v1/config/public/").json()
     assert after_restart["version"] == 2
     assert after_restart["sections"]["visual_identity"]["brand_accent"] == "#C6F752"
-    assert after_restart["sections"]["visual_identity"]["brand_tagline"] == "Showroom Certificado de Ingeniería"
+    assert after_restart["sections"]["visual_identity"]["brand_tagline"] == "Showroom Especializado de Ingeniería"
 
     # Revertir a v1
     rb_resp = admin_client.post("/api/v1/admin/config/rollback/1/", format="json")
     assert rb_resp.status_code == 200
     assert rb_resp.json()["publishedVersion"] == 3
-    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#B8F23A"
+    assert anon.get("/api/v1/config/public/").json()["sections"]["visual_identity"]["brand_accent"] == "#35C879"
 
 
 def test_complete_marketplace_lifecycle_seller_moderator_buyer(users):
@@ -161,11 +161,11 @@ def test_complete_marketplace_lifecycle_seller_moderator_buyer(users):
     brand_ducati = Brand.objects.get(slug="ducati")
 
     seller_client = login_api_client(users["seller_a"], "SafePassword!2026#SelA")
-    mod_client = login_api_client(users["moderator"], "SafePassword!2026#Mod")
+    admin_client = login_api_client(users["admin"], "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
     buyer_client = login_api_client(users["buyer"], "SafePassword!2026#Buy")
     anon = APIClient()
 
-    # 1. Vendedor crea anuncio de moto con atributos dinámicos validados
+    # 1. Usuario envía solicitud de publicación de moto con atributos dinámicos validados -> queda pendiente de revisión
     create_resp = seller_client.post(
         "/api/v1/seller/listings/",
         {
@@ -182,7 +182,7 @@ def test_complete_marketplace_lifecycle_seller_moderator_buyer(users):
             "province": "Cáceres",
             "city": "Cáceres",
             "description": "Unidad impecable con mantenimiento oficial sellado y neumáticos Pirelli nuevos.",
-            "commercial_tags": ["Certificado VÉRTICE", "Único propietario"],
+            "commercial_tags": ["Entrega inmediata", "Único propietario"],
             "dynamic_attributes": {
                 "tipo_moto": "Naked",
                 "cilindrada_cc": 1103,
@@ -196,15 +196,11 @@ def test_complete_marketplace_lifecycle_seller_moderator_buyer(users):
     listing = create_resp.json()
     pub_id = listing["public_id"]
     slug = listing["slug"]
-
-    # 2. Vendedor envía a revisión -> pasa a `pending_moderation` (aún oculto al público)
-    sub_resp = seller_client.post(f"/api/v1/seller/listings/{pub_id}/transition/", {"action": "submit"}, format="json")
-    assert sub_resp.status_code == 200
-    assert sub_resp.json()["status"] == "pending_moderation"
+    assert listing["status"] == "pending_moderation"
     assert anon.get(f"/api/v1/catalog/listings/{slug}/").status_code == 404
 
-    # 3. Moderador aprueba anuncio -> pasa a `published`
-    app_resp = mod_client.post(
+    # 2. Administrador revisa y aprueba la solicitud -> pasa a `published`
+    app_resp = admin_client.post(
         f"/api/v1/seller/listings/{pub_id}/transition/",
         {"action": "approve", "notes": "Documentación y fotos verificadas."},
         format="json",

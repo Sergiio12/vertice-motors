@@ -7,6 +7,8 @@ from django.conf import settings
 from django.db import models
 from django.utils.text import slugify
 
+from vertice_config.crypto import EncryptedTextField
+
 
 class VehicleCategory(models.Model):
     slug = models.SlugField(max_length=48, unique=True)
@@ -132,7 +134,7 @@ class VehicleListing(models.Model):
     cover_image_url = models.CharField(max_length=280, blank=True, default="")
     is_featured = models.BooleanField(default=False, db_index=True)
     status = models.CharField(max_length=24, choices=STATUS_CHOICES, default="draft", db_index=True)
-    moderation_notes = models.CharField(max_length=400, blank=True, default="")
+    moderation_notes = EncryptedTextField(blank=True, default="", crypto_context="listing_moderation_notes")
 
     published_at = models.DateTimeField(null=True, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -143,6 +145,11 @@ class VehicleListing(models.Model):
         indexes = [
             models.Index(fields=["status", "category", "-published_at"]),
             models.Index(fields=["status", "price_eur"]),
+            models.Index(fields=["status", "mileage_km"]),
+            models.Index(fields=["status", "-power_cv"]),
+            models.Index(fields=["owner", "status"]),
+            models.Index(fields=["status", "is_featured", "-published_at"]),
+            models.Index(fields=["status", "category", "brand", "price_eur"]),
         ]
 
     def save(self, *args, **kwargs):
@@ -193,11 +200,238 @@ class SellerContactRequest(models.Model):
     )
     sender_name = models.CharField(max_length=120)
     sender_email = models.EmailField()
-    sender_phone = models.CharField(max_length=32, blank=True, default="")
+    sender_phone = EncryptedTextField(blank=True, default="", crypto_context="inquiry_phone")
     topic = models.CharField(max_length=120, default="Solicitud de información general")
-    message = models.TextField()
+    message = EncryptedTextField(crypto_context="inquiry_message")
+    reply_message = EncryptedTextField(blank=True, default="", crypto_context="inquiry_reply")
+    replied_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["listing", "status"]),
+            models.Index(fields=["status", "-created_at"]),
+        ]
+
+
+class ListingPriceHistory(models.Model):
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="price_history")
+    previous_price_eur = models.PositiveIntegerField()
+    new_price_eur = models.PositiveIntegerField()
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="price_changes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["listing", "-created_at"]),
+        ]
+
+
+class ViewingAppointment(models.Model):
+    KIND_CHOICES = [
+        ("visita_presencial", "Visita presencial en exposición"),
+        ("prueba_dinamica", "Prueba dinámica en carretera"),
+        ("videollamada", "Inspección guiada por videollamada"),
+    ]
+    STATUS_CHOICES = [
+        ("pending", "Pendiente de confirmar"),
+        ("confirmed", "Confirmada"),
+        ("cancelled", "Cancelada"),
+        ("completed", "Realizada"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="appointments")
+    requester_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_appointments",
+    )
+    appointment_kind = models.CharField(max_length=32, choices=KIND_CHOICES, default="visita_presencial")
+    scheduled_for = models.DateTimeField(db_index=True)
+    requester_name = models.CharField(max_length=120)
+    requester_email = models.EmailField()
+    requester_phone = EncryptedTextField(blank=True, default="", crypto_context="appointment_phone")
+    notes = EncryptedTextField(blank=True, default="", crypto_context="appointment_notes")
+    seller_response = EncryptedTextField(blank=True, default="", crypto_context="appointment_response")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["scheduled_for", "-created_at"]
+        indexes = [
+            models.Index(fields=["listing", "scheduled_for", "status"]),
+        ]
+
+
+class ListingAbuseReport(models.Model):
+    REASON_CHOICES = [
+        ("precio_enganoso", "Precio o condiciones engañosas"),
+        ("kilometraje_manipulado", "Inconsistencia de kilometraje o historial"),
+        ("suplantacion", "Suplantación o fotografías ajenas"),
+        ("datos_incorrectos", "Ficha técnica incorrecta"),
+        ("otro", "Otra incidencia de seguridad"),
+    ]
+    STATUS_CHOICES = [
+        ("open", "Abierto"),
+        ("upheld", "Confirmado / Acción aplicada"),
+        ("dismissed", "Desestimado"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="abuse_reports")
+    reporter_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="submitted_abuse_reports",
+    )
+    reason = models.CharField(max_length=40, choices=REASON_CHOICES)
+    details = EncryptedTextField(crypto_context="report_details")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open", db_index=True)
+    resolution_notes = EncryptedTextField(blank=True, default="", crypto_context="report_resolution")
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="resolved_abuse_reports",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["listing", "status"]),
+        ]
+
+
+class ValuationReviewRequest(models.Model):
+    STATUS_CHOICES = [
+        ("pending", "Pendiente de revisión"),
+        ("reviewed", "Revisada"),
+        ("archived", "Archivada"),
+    ]
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    requester_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="valuation_requests",
+    )
+    category_slug = models.CharField(max_length=32, default="coches")
+    brand_name = models.CharField(max_length=80)
+    brand_slug = models.CharField(max_length=80, blank=True, default="")
+    model_name = models.CharField(max_length=120)
+    year = models.PositiveSmallIntegerField()
+    mileage_km = models.PositiveIntegerField(default=0)
+    power_cv = models.PositiveSmallIntegerField(default=150)
+    fuel_type = models.CharField(max_length=32, default="gasolina")
+    transmission = models.CharField(max_length=32, default="automatico")
+    estimated_min_eur = models.PositiveIntegerField()
+    estimated_ideal_eur = models.PositiveIntegerField()
+    estimated_max_eur = models.PositiveIntegerField()
+    requester_name = models.CharField(max_length=120)
+    requester_email = models.EmailField()
+    requester_phone = EncryptedTextField(blank=True, default="", crypto_context="valuation_phone")
+    notes = EncryptedTextField(blank=True, default="", crypto_context="valuation_notes")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
+    admin_appraised_eur = models.PositiveIntegerField(null=True, blank=True)
+    admin_notes = EncryptedTextField(blank=True, default="", crypto_context="valuation_admin_notes")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_valuations",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    @property
+    def reference_code(self) -> str:
+        return f"VM-TAS-{str(self.public_id).split('-')[0].upper()}"
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+CATALOG_EPOCH_CACHE_KEY = "vertice:catalog_epoch:v1"
+
+CATALOG_CACHE_KEYS = (
+    "vertice:catalog_metadata:v2",
+    "vertice:home_curated:anon:v2",
+    "vertice:catalog_pulse:v1",
+    "vertice:admin_ribbon_global:v1",
+    "vertice:admin_analytics_overview:v1",
+)
+
+
+def get_catalog_cache_epoch() -> int:
+    from django.core.cache import cache
+
+    val = cache.get(CATALOG_EPOCH_CACHE_KEY)
+    if val is None:
+        val = 1
+        cache.set(CATALOG_EPOCH_CACHE_KEY, val, timeout=None)
+    return int(val)
+
+
+def bump_catalog_cache_epoch() -> int:
+    from django.core.cache import cache
+
+    try:
+        return int(cache.incr(CATALOG_EPOCH_CACHE_KEY))
+    except ValueError:
+        nxt = int(cache.get(CATALOG_EPOCH_CACHE_KEY) or 1) + 1
+        cache.set(CATALOG_EPOCH_CACHE_KEY, nxt, timeout=None)
+        return nxt
+
+
+@receiver([post_save, post_delete], sender=VehicleListing)
+@receiver([post_save, post_delete], sender=ListingImage)
+@receiver([post_save, post_delete], sender=ListingPriceHistory)
+@receiver([post_save, post_delete], sender=Brand)
+@receiver([post_save, post_delete], sender=VehicleCategory)
+@receiver([post_save, post_delete], sender=DynamicAttributeDefinition)
+def _invalidate_catalog_caches(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete_many(CATALOG_CACHE_KEYS)
+    bump_catalog_cache_epoch()
+
+
+@receiver([post_save, post_delete], sender=ValuationReviewRequest)
+@receiver([post_save, post_delete], sender=ListingAbuseReport)
+@receiver([post_save, post_delete], sender=SellerContactRequest)
+@receiver([post_save, post_delete], sender=ViewingAppointment)
+def _invalidate_admin_ribbon_cache(**_kwargs) -> None:
+    from django.core.cache import cache
+
+    cache.delete_many(("vertice:admin_ribbon_global:v1", "vertice:admin_analytics_overview:v1"))
+    bump_catalog_cache_epoch()
+
+

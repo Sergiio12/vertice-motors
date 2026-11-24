@@ -9,6 +9,8 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from PIL import Image, UnidentifiedImageError
 
+from apps.catalog.image_variants import generate_webp_variants
+
 Image.MAX_IMAGE_PIXELS = 24_000_000  # Protección contra bombas de descompresión
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
@@ -58,6 +60,9 @@ def validate_and_store_listing_image(*, uploaded_file, listing_public_id: str, m
                 raise ValidationError("Ruta de almacenamiento inválida.")
 
             clean_rgb.save(dest_path, format="JPEG", quality=86, optimize=True)
+            # Variantes WebP ligeras (160/560/760/1100 px) para que las tarjetas y la ficha
+            # descarguen únicamente el tamaño que necesitan.
+            generate_webp_variants(dest_path)
     except ValidationError:
         raise
     except Exception as exc:

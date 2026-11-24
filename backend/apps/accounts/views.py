@@ -6,8 +6,10 @@ import secrets
 from datetime import timedelta
 
 import pyotp
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.sessions.models import Session
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -24,6 +26,8 @@ from apps.accounts.permissions import (
     is_reauthenticated_recently,
     is_session_mfa_satisfied,
     make_permission_class,
+    reauth_remaining_seconds,
+    reauth_valid_until_iso,
 )
 from apps.accounts.permissions_catalog import ALL_PERMISSIONS
 from apps.accounts.serializers import (
@@ -35,8 +39,8 @@ from apps.accounts.serializers import (
     UserSessionSerializer,
     actor_can_grant_permissions,
 )
-from apps.audit.services import hash_request_ip, record_audit_event
-from vertice_config.throttles import AuthSensitiveThrottle
+from apps.audit.services import hash_request_ip, record_audit_event, verify_audit_chain_integrity
+from vertice_config.throttles import AdminActionThrottle, AuthSensitiveThrottle
 
 
 def _complete_authenticated_session(request, user: User, *, mfa_verified: bool) -> UserSession:
@@ -88,6 +92,8 @@ class CurrentUserView(APIView):
                 "authenticated": True,
                 "mfaSatisfied": is_session_mfa_satisfied(request),
                 "reauthenticatedRecently": is_reauthenticated_recently(request),
+                "reauthRemainingSeconds": reauth_remaining_seconds(request),
+                "reauthValidUntil": reauth_valid_until_iso(request),
                 "csrfToken": get_token(request),
                 "user": UserProfileSerializer(request.user).data,
             }
@@ -129,10 +135,6 @@ class RegisterView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        requested_kind = data["account_kind"]
-        if requested_kind == "seller" and not forms_cfg.get("allow_seller_self_registration", True):
-            requested_kind = "buyer"
-
         with transaction.atomic():
             user = User.objects.create_user(
                 email=data["email"],
@@ -143,7 +145,7 @@ class RegisterView(APIView):
                 seller_type=data.get("seller_type", "private"),
                 company_name=data.get("company_name", ""),
                 marketing_opt_in=data.get("marketing_opt_in", False),
-                role_slug=requested_kind,
+                role_slug="user",
             )
             _complete_authenticated_session(request, user, mfa_verified=False)
             record_audit_event(
@@ -182,6 +184,30 @@ class LoginView(APIView):
 
         user = authenticate(request, username=email, password=password)
         if user is None:
+            candidate = User.objects.filter(email=email).first()
+            if (
+                candidate is not None
+                and candidate.check_password(password)
+                and (not candidate.is_active or candidate.account_status != "active")
+            ):
+                record_audit_event(
+                    domain="auth",
+                    action="login_blocked_status",
+                    summary="Intento de acceso a cuenta sancionada o inactiva.",
+                    actor=candidate,
+                    request=request,
+                    outcome="denied",
+                )
+                reason_suffix = f" Motivo: {candidate.sanction_reason}" if candidate.sanction_reason else ""
+                return Response(
+                    {
+                        "error": {
+                            "code": "account_inactive",
+                            "message": f"Esta cuenta se encuentra suspendida por administración.{reason_suffix}",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             record_audit_event(
                 domain="auth",
                 action="login_failed",
@@ -204,8 +230,14 @@ class LoginView(APIView):
                 request=request,
                 outcome="denied",
             )
+            reason_suffix = f" Motivo: {user.sanction_reason}" if user.sanction_reason else ""
             return Response(
-                {"error": {"code": "account_inactive", "message": "Esta cuenta no se encuentra activa."}},
+                {
+                    "error": {
+                        "code": "account_inactive",
+                        "message": f"Esta cuenta se encuentra suspendida por administración.{reason_suffix}",
+                    }
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -255,6 +287,7 @@ class MfaVerifyView(APIView):
         pending_uid = request.session.get("vm_pending_mfa_uid")
         pending_ts = request.session.get("vm_pending_mfa_ts")
         code = str(request.data.get("code", "")).strip()
+        backup_code = str(request.data.get("backup_code", "")).strip()
 
         if not pending_uid or not pending_ts:
             return Response(
@@ -271,7 +304,16 @@ class MfaVerifyView(APIView):
             )
 
         user = User.objects.filter(public_id=pending_uid, is_active=True, account_status="active").first()
-        if user is None or not user.verify_totp(code):
+        used_backup = False
+        if user is not None and backup_code:
+            verified = user.consume_mfa_backup_code(backup_code)
+            used_backup = verified
+        elif user is not None:
+            verified = user.verify_totp(code)
+        else:
+            verified = False
+
+        if not verified:
             record_audit_event(
                 domain="auth",
                 action="mfa_failed",
@@ -295,8 +337,10 @@ class MfaVerifyView(APIView):
         _complete_authenticated_session(request, user, mfa_verified=True)
         record_audit_event(
             domain="auth",
-            action="mfa_verified",
-            summary="Autenticación multifactor administrativa verificada.",
+            action="mfa_backup_code_consumed" if used_backup else "mfa_verified",
+            summary="Acceso MFA completado mediante código de respaldo de un solo uso."
+            if used_backup
+            else "Autenticación multifactor administrativa verificada.",
             actor=user,
             request=request,
         )
@@ -304,10 +348,47 @@ class MfaVerifyView(APIView):
             {
                 "authenticated": True,
                 "mfaSatisfied": True,
+                "usedBackupCode": used_backup,
                 "csrfToken": get_token(request),
                 "user": UserProfileSerializer(user).data,
             }
         )
+
+
+class MfaBackupCodesStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        remaining = request.user.mfa_backup_codes.filter(used_at__isnull=True).count()
+        return Response({"remaining_count": remaining})
+
+
+class MfaBackupCodesRegenerateView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente para regenerar códigos MFA de respaldo.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        user: User = request.user
+        user.ensure_mfa_secret()
+        codes = user.regenerate_mfa_backup_codes(count=8)
+        record_audit_event(
+            domain="security",
+            action="mfa_backup_codes_regenerated",
+            summary="Lote de 8 códigos MFA de respaldo de un solo uso regenerado (Argon2id).",
+            actor=user,
+            request=request,
+        )
+        return Response({"backup_codes": codes, "remaining_count": len(codes)})
 
 
 class ReauthenticateView(APIView):
@@ -333,40 +414,74 @@ class ReauthenticateView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        if user.requires_admin_mfa() and user.mfa_enabled and not user.verify_totp(mfa_code):
-            record_audit_event(
-                domain="security",
-                action="reauth_mfa_failed",
-                summary="Reautenticación fallida por código MFA incorrecto.",
-                actor=user,
-                request=request,
-                outcome="denied",
-            )
-            return Response(
-                {
-                    "error": {
-                        "code": "invalid_mfa_code",
-                        "message": "Debe introducir un código MFA válido para confirmar esta operación crítica.",
-                    }
-                },
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+        used_backup_code = False
+        if user.requires_admin_mfa() and user.mfa_enabled:
+            if not user.verify_totp(mfa_code):
+                if user.consume_mfa_backup_code(mfa_code):
+                    used_backup_code = True
+                else:
+                    record_audit_event(
+                        domain="security",
+                        action="reauth_mfa_failed",
+                        summary="Reautenticación fallida por código MFA o de respaldo incorrecto.",
+                        actor=user,
+                        request=request,
+                        outcome="denied",
+                    )
+                    return Response(
+                        {
+                            "error": {
+                                "code": "invalid_mfa_code",
+                                "message": "Debe introducir un código MFA o de respaldo válido para confirmar esta operación crítica.",
+                            }
+                        },
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
 
         from apps.platform_config.services import get_published_section
 
         sec_cfg = get_published_section("security_critical")
         window_min = int(sec_cfg.get("reauth_window_minutes", 10))
-        until = timezone.now() + timedelta(minutes=max(2, min(15, window_min)))
+        now = timezone.now()
+        until = now + timedelta(minutes=max(2, min(15, window_min)))
+
+        # OWASP ASVS V3.2: rotar clave de sesión al elevar/desbloquear privilegios administrativos
+        request.session.cycle_key()
         request.session["vm_sudo_until_ts"] = until.timestamp()
+        if not user.requires_admin_mfa() or user.mfa_enabled:
+            request.session["vm_mfa_verified"] = True
+        if not request.session.session_key:
+            request.session.save()
+
+        tracked_token = request.session.get("vm_tracked_session_id")
+        if tracked_token:
+            UserSession.objects.filter(session_token=tracked_token, user=user, is_revoked=False).update(
+                django_session_key=request.session.session_key or "",
+                mfa_verified=bool(request.session.get("vm_mfa_verified", False)),
+                last_seen_at=now,
+            )
 
         record_audit_event(
             domain="security",
-            action="reauth_verified",
-            summary="Ventana temporal de reautenticación administrativa abierta.",
+            action="reauth_verified_backup_code" if used_backup_code else "reauth_verified",
+            summary=(
+                "Ventana temporal de reautenticación administrativa abierta mediante código MFA de respaldo de un solo uso."
+                if used_backup_code
+                else "Ventana temporal de reautenticación administrativa abierta y sesión regenerada."
+            ),
             actor=user,
             request=request,
         )
-        return Response({"reauthenticated": True, "validUntil": until.isoformat()})
+        return Response(
+            {
+                "reauthenticated": True,
+                "usedBackupCode": used_backup_code,
+                "mfaSatisfied": is_session_mfa_satisfied(request),
+                "validUntil": until.isoformat(),
+                "reauthRemainingSeconds": reauth_remaining_seconds(request),
+                "csrfToken": get_token(request),
+            }
+        )
 
 
 class LogoutView(APIView):
@@ -436,6 +551,8 @@ class UserSessionRevokeView(APIView):
         if request.session.get("vm_tracked_session_id") == session_token:
             logout(request)
             return Response({"revoked": True, "loggedOutCurrent": True})
+        if session_obj.django_session_key:
+            Session.objects.filter(session_key=session_obj.django_session_key).delete()
         return Response({"revoked": True, "loggedOutCurrent": False})
 
 
@@ -444,11 +561,13 @@ class UserSessionRevokeOthersView(APIView):
 
     def post(self, request):
         current_token = request.session.get("vm_tracked_session_id", "")
-        revoked_count = (
-            UserSession.objects.filter(user=request.user, is_revoked=False)
-            .exclude(session_token=current_token)
-            .update(is_revoked=True)
+        other_qs = UserSession.objects.filter(user=request.user, is_revoked=False).exclude(
+            session_token=current_token
         )
+        peer_keys = [k for k in other_qs.values_list("django_session_key", flat=True) if k]
+        revoked_count = other_qs.update(is_revoked=True)
+        if peer_keys:
+            Session.objects.filter(session_key__in=peer_keys).delete()
         record_audit_event(
             domain="auth",
             action="other_sessions_revoked",
@@ -457,6 +576,117 @@ class UserSessionRevokeOthersView(APIView):
             request=request,
         )
         return Response({"revokedCount": revoked_count})
+
+
+class PasswordChangeView(APIView):
+    """Rotación autenticada de contraseña con renovación de sesión actual y revocación inmediata de otros puestos."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        user: User = request.user
+        data = request.data if isinstance(request.data, dict) else {}
+        current_password = str(data.get("current_password") or "")
+        new_password = str(data.get("new_password") or "")
+
+        if not current_password or not user.check_password(current_password):
+            record_audit_event(
+                domain="auth",
+                action="password_change_denied",
+                outcome="denied",
+                summary="Intento fallido de cambio de contraseña por contraseña actual incorrecta.",
+                actor=user,
+                request=request,
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_current_password",
+                        "message": "La contraseña actual indicada no es correcta.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(new_password) < 10:
+            return Response(
+                {
+                    "error": {
+                        "code": "weak_password",
+                        "message": "La nueva contraseña debe tener al menos 10 caracteres.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if user.check_password(new_password):
+            return Response(
+                {
+                    "error": {
+                        "code": "password_unchanged",
+                        "message": "La nueva contraseña debe ser distinta de la contraseña actual.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response(
+                {
+                    "error": {
+                        "code": "weak_password",
+                        "message": " ".join(exc.messages) or "La nueva contraseña no supera los requisitos de seguridad.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        current_token = str(request.session.get("vm_tracked_session_id") or "")
+        with transaction.atomic():
+            user.set_password(new_password)
+            user.save(update_fields=["password", "updated_at"])
+            update_session_auth_hash(request, user)
+            request.session.cycle_key()
+            new_django_key = request.session.session_key or ""
+
+            if current_token and new_django_key:
+                UserSession.objects.filter(user=user, session_token=current_token).update(
+                    django_session_key=new_django_key,
+                    last_seen_at=timezone.now(),
+                )
+
+            other_qs = UserSession.objects.filter(user=user, is_revoked=False)
+            if current_token:
+                other_qs = other_qs.exclude(session_token=current_token)
+            peer_django_keys = [
+                k for k in other_qs.values_list("django_session_key", flat=True) if k and k != new_django_key
+            ]
+            revoked_count = other_qs.update(is_revoked=True)
+            if peer_django_keys:
+                Session.objects.filter(session_key__in=peer_django_keys).delete()
+
+            record_audit_event(
+                domain="auth",
+                action="password_changed",
+                outcome="success",
+                summary=f"Contraseña actualizada por el titular ({revoked_count} sesiones adicionales revocadas).",
+                actor=user,
+                request=request,
+                target_type="User",
+                target_id=str(user.public_id),
+            )
+
+        return Response(
+            {
+                "updated": True,
+                "revoked_other_sessions": revoked_count,
+                "csrfToken": get_token(request),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class PasswordResetRequestView(APIView):
@@ -543,12 +773,12 @@ class AccountDeleteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if user.role_slug == "superadmin" and User.objects.filter(role_slug="superadmin", is_active=True).count() <= 1:
+        if user.role_slug == "admin" and User.objects.filter(role_slug="admin", is_active=True).count() <= 1:
             return Response(
                 {
                     "error": {
-                        "code": "last_superadmin",
-                        "message": "No puede eliminar la única cuenta de superadministración activa de la plataforma.",
+                        "code": "last_admin",
+                        "message": "No puede eliminar la única cuenta de administración activa de la plataforma.",
                     }
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -594,17 +824,89 @@ class AdminUserListView(APIView):
     permission_classes = [make_permission_class("users.view_directory")]
 
     def get(self, request):
+        from django.db import connection
+        from django.db.models import Count
+
+        from apps.catalog.models import VehicleListing
+
         search = str(request.query_params.get("q", "")).strip()
         role_filter = str(request.query_params.get("role", "")).strip()
-        qs = User.objects.exclude(account_status="deleted")
+        base_qs = User.objects.exclude(account_status="deleted")
+        now = timezone.now()
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s),
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s AND role_slug = %s),
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s AND account_status = %s),
+                    (SELECT COUNT(*) FROM accounts_user WHERE account_status != %s AND mfa_enabled = %s),
+                    (SELECT COUNT(*) FROM accounts_usersession WHERE is_revoked = %s AND expires_at > %s)
+                """,
+                [
+                    "deleted",
+                    "deleted",
+                    "admin",
+                    "deleted",
+                    "suspended",
+                    "deleted",
+                    True,
+                    False,
+                    now,
+                ],
+            )
+            row = cursor.fetchone()
+
+        total_accounts = int(row[0] or 0)
+        admin_count = int(row[1] or 0)
+        user_count = max(0, total_accounts - admin_count)
+        suspended_count = int(row[2] or 0)
+        mfa_enabled_count = int(row[3] or 0)
+        total_active_sessions = int(row[4] or 0)
+        mfa_adoption_pct = (
+            int(round((mfa_enabled_count * 100) / total_accounts)) if total_accounts > 0 else 0
+        )
+
+        qs = base_qs
         if search:
             qs = qs.filter(models_q_user_search(search))
         if role_filter:
             qs = qs.filter(role_slug=role_filter)
-        users = qs[:100]
+        users = list(qs.defer("mfa_secret", "password")[:100])
+        user_ids = [u.id for u in users]
+
+        sessions_by_user: dict[int, int] = {}
+        published_by_owner: dict[int, int] = {}
+        if user_ids:
+            sessions_by_user = dict(
+                UserSession.objects.filter(user_id__in=user_ids, is_revoked=False, expires_at__gt=now)
+                .values_list("user_id")
+                .annotate(cnt=Count("id"))
+            )
+            published_by_owner = dict(
+                VehicleListing.objects.filter(owner_id__in=user_ids, status="published")
+                .values_list("owner_id")
+                .annotate(cnt=Count("id"))
+            )
+
+        serialized = UserProfileSerializer(users, many=True).data
+        for raw_u, row_data in zip(users, serialized, strict=False):
+            row_data["active_sessions_count"] = int(sessions_by_user.get(raw_u.id, 0))
+            row_data["published_listings_count"] = int(published_by_owner.get(raw_u.id, 0))
+
         return Response(
             {
-                "results": UserProfileSerializer(users, many=True).data,
+                "summary": {
+                    "total_accounts": total_accounts,
+                    "admin_count": admin_count,
+                    "user_count": user_count,
+                    "suspended_count": suspended_count,
+                    "mfa_enabled_count": mfa_enabled_count,
+                    "mfa_adoption_pct": mfa_adoption_pct,
+                    "active_sessions_count": total_active_sessions,
+                },
+                "results": serialized,
                 "availablePermissions": [
                     {"code": code, **meta} for code, meta in ALL_PERMISSIONS.items()
                 ],
@@ -620,6 +922,7 @@ def models_q_user_search(term: str):
 
 class AdminUserDetailView(APIView):
     permission_classes = [make_permission_class("users.manage_accounts")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, public_id: str):
         actor: User = request.user
@@ -636,22 +939,12 @@ class AdminUserDetailView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        if target.hierarchy_level >= actor.hierarchy_level and actor.role_slug != "superadmin":
-            record_audit_event(
-                domain="security",
-                action="privilege_escalation_blocked",
-                summary="Intento bloqueado de modificar una cuenta de igual o mayor jerarquía.",
-                actor=actor,
-                request=request,
-                target_type="User",
-                target_id=str(target.public_id),
-                outcome="denied",
-            )
+        if actor.role_slug != "admin" and not actor.is_superuser:
             return Response(
                 {
                     "error": {
                         "code": "hierarchy_violation",
-                        "message": "No está autorizado para gestionar cuentas de jerarquía igual o superior.",
+                        "message": "Solo cuentas de administración tienen autorización para gestionar cuentas.",
                     }
                 },
                 status=status.HTTP_403_FORBIDDEN,
@@ -684,6 +977,16 @@ class AdminUserDetailView(APIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
             if not is_reauthenticated_recently(request):
+                record_audit_event(
+                    domain="security",
+                    action="privilege_change_reauth_denied",
+                    summary="Intento bloqueado de modificar roles o privilegios sin reautenticación reciente.",
+                    actor=actor,
+                    request=request,
+                    target_type="User",
+                    target_id=str(target.public_id),
+                    outcome="denied",
+                )
                 return Response(
                     {
                         "error": {
@@ -694,7 +997,14 @@ class AdminUserDetailView(APIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
+        prev_role_slug = target.role_slug
+        prev_custom_perms = list(target.custom_permissions or [])
+
         with transaction.atomic():
+            for profile_field in ("full_name", "phone", "city", "seller_type", "company_name"):
+                if profile_field in changes:
+                    setattr(target, profile_field, changes[profile_field])
+
             if "role_slug" in changes:
                 new_role_slug = changes["role_slug"]
                 role_obj = RoleDefinition.objects.filter(slug=new_role_slug).first()
@@ -703,29 +1013,22 @@ class AdminUserDetailView(APIView):
                         {"error": {"code": "unknown_role", "message": "El rol indicado no existe."}},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
-                if role_obj.hierarchy_level > actor.hierarchy_level or (
-                    new_role_slug == "superadmin" and actor.role_slug != "superadmin"
+                if (
+                    target.role_slug == "admin"
+                    and new_role_slug != "admin"
+                    and User.objects.filter(role_slug="admin", is_active=True).count() <= 1
                 ):
                     return Response(
                         {
                             "error": {
-                                "code": "privilege_escalation_blocked",
-                                "message": "No puede asignar un rol con privilegios superiores a los suyos.",
+                                "code": "last_admin",
+                                "message": "Debe mantenerse al menos una cuenta de administración activa.",
                             }
                         },
-                        status=status.HTTP_403_FORBIDDEN,
-                    )
-                if not actor_can_grant_permissions(actor, set(role_obj.clean_permissions())):
-                    return Response(
-                        {
-                            "error": {
-                                "code": "permission_subset_violation",
-                                "message": "El rol destino contiene permisos que su cuenta no puede delegar.",
-                            }
-                        },
-                        status=status.HTTP_403_FORBIDDEN,
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
                 target.role_slug = new_role_slug
+                target.is_staff = new_role_slug == "admin"
 
             if "custom_permissions" in changes:
                 req_perms = set(changes["custom_permissions"])
@@ -741,13 +1044,81 @@ class AdminUserDetailView(APIView):
                     )
                 target.custom_permissions = sorted(req_perms)
 
+            if "sanction_reason" in changes:
+                target.sanction_reason = str(changes["sanction_reason"] or "").strip()[:280]
+
             if "account_status" in changes:
+                if target.role_slug == "admin":
+                    if (
+                        changes["account_status"] != "active"
+                        and User.objects.filter(role_slug="admin", is_active=True).count() <= 1
+                    ):
+                        return Response(
+                            {
+                                "error": {
+                                    "code": "last_admin",
+                                    "message": "Debe mantenerse al menos una cuenta de administración activa.",
+                                }
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if not is_reauthenticated_recently(request):
+                        record_audit_event(
+                            domain="security",
+                            action="admin_status_change_reauth_denied",
+                            summary="Intento bloqueado de cambiar el estado de otro administrador sin reautenticación reciente.",
+                            actor=actor,
+                            request=request,
+                            target_type="User",
+                            target_id=str(target.public_id),
+                            outcome="denied",
+                        )
+                        return Response(
+                            {
+                                "error": {
+                                    "code": "reauth_required",
+                                    "message": "Confirme su identidad reciente antes de suspender o reactivar otra cuenta de administración.",
+                                }
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+
                 target.account_status = changes["account_status"]
                 target.is_active = changes["account_status"] == "active"
                 if not target.is_active:
+                    target.sanctioned_at = timezone.now()
+                    if not target.sanction_reason:
+                        target.sanction_reason = "Cuenta suspendida por administración."
                     UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
+                    from apps.catalog.models import VehicleListing
+                    from apps.catalog.views import invalidate_catalog_metadata_cache
+
+                    quarantined = VehicleListing.objects.filter(
+                        owner=target,
+                        status__in=["published", "pending_moderation"],
+                    ).update(status="paused")
+                    if quarantined:
+                        invalidate_catalog_metadata_cache()
+                else:
+                    target.sanctioned_at = None
+                    if "sanction_reason" not in changes:
+                        target.sanction_reason = ""
 
             target.save()
+            privilege_changed = (
+                prev_role_slug != target.role_slug
+                or prev_custom_perms != list(target.custom_permissions or [])
+            )
+            revoked_sessions_count = 0
+            if privilege_changed:
+                from django.contrib.sessions.models import Session
+
+                active_qs = UserSession.objects.filter(user=target, is_revoked=False)
+                dj_keys = [k for k in active_qs.values_list("django_session_key", flat=True) if k]
+                if dj_keys:
+                    Session.objects.filter(session_key__in=dj_keys).delete()
+                revoked_sessions_count = active_qs.update(is_revoked=True)
+
             record_audit_event(
                 domain="accounts",
                 action="admin_user_updated",
@@ -756,20 +1127,84 @@ class AdminUserDetailView(APIView):
                 request=request,
                 target_type="User",
                 target_id=str(target.public_id),
-                metadata={"changes": changes},
+                metadata={
+                    "changes": changes,
+                    "revoked_sessions_on_privilege_change": revoked_sessions_count,
+                },
             )
 
-        return Response({"user": UserProfileSerializer(target).data})
+        serialized = UserProfileSerializer(target).data
+        return Response({**serialized, "user": serialized})
+
+    def delete(self, request, public_id: str):
+        actor: User = request.user
+        target = get_object_or_404(User, public_id=public_id)
+
+        if target.pk == actor.pk:
+            return Response(
+                {
+                    "error": {
+                        "code": "self_deletion_blocked",
+                        "message": "No puede eliminar su propia cuenta administrativa en uso.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if target.role_slug == "admin":
+            if User.objects.filter(role_slug="admin", is_active=True).count() <= 1:
+                return Response(
+                    {
+                        "error": {
+                            "code": "last_admin",
+                            "message": "No puede eliminar la única cuenta de administración activa.",
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not is_reauthenticated_recently(request):
+                return Response(
+                    {
+                        "error": {
+                            "code": "reauth_required",
+                            "message": "Confirme su identidad reciente antes de dar de baja una cuenta de administración.",
+                        }
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        target_email = target.email
+        target_pub_id = str(target.public_id)
+        with transaction.atomic():
+            from apps.catalog.models import VehicleListing
+            from apps.catalog.views import invalidate_catalog_metadata_cache
+
+            VehicleListing.objects.filter(owner=target).exclude(status="sold").update(status="withdrawn")
+            invalidate_catalog_metadata_cache()
+            UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
+            target.delete()
+            record_audit_event(
+                domain="accounts",
+                action="admin_user_deleted",
+                summary=f"Cuenta '{target_email}' eliminada por administración.",
+                actor=actor,
+                request=request,
+                target_type="User",
+                target_id=target_pub_id,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AdminRoleListCreateView(APIView):
+    throttle_classes = [AdminActionThrottle]
+
     def get_permissions(self):
         if self.request.method == "GET":
             return [make_permission_class("users.view_directory")()]
-        return [make_permission_class("users.manage_roles", require_reauth=True)()]
+        return [make_permission_class("users.manage_roles")()]
 
     def get(self, request):
-        roles = RoleDefinition.objects.all()
+        roles = RoleDefinition.objects.filter(slug__in=["admin", "user"])
         return Response(
             {
                 "roles": RoleDefinitionSerializer(roles, many=True).data,
@@ -780,38 +1215,49 @@ class AdminRoleListCreateView(APIView):
         )
 
     def post(self, request):
-        serializer = RoleDefinitionSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        perms = set(serializer.validated_data.get("permissions", []))
-        if not actor_can_grant_permissions(request.user, perms):
-            return Response(
-                {"error": {"code": "permission_subset_violation", "message": "Permisos fuera de su alcance de delegación."}},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        role = serializer.save(is_system=False)
-        record_audit_event(
-            domain="accounts",
-            action="custom_role_created",
-            summary=f"Nuevo rol personalizado '{role.slug}' creado.",
-            actor=request.user,
-            request=request,
-            target_type="RoleDefinition",
-            target_id=role.slug,
+        return Response(
+            {
+                "error": {
+                    "code": "two_roles_enforced",
+                    "message": "La aplicación mantiene exclusivamente dos roles: 'admin' (Administrador) y 'user' (Usuario).",
+                }
+            },
+            status=status.HTTP_400_BAD_REQUEST,
         )
-        return Response({"role": RoleDefinitionSerializer(role).data}, status=status.HTTP_201_CREATED)
 
 
 class AdminRoleDetailView(APIView):
-    permission_classes = [make_permission_class("users.manage_roles", require_reauth=True)]
+    permission_classes = [make_permission_class("users.manage_roles")]
+    throttle_classes = [AdminActionThrottle]
 
     def patch(self, request, slug: str):
-        role = get_object_or_404(RoleDefinition, slug=slug)
-        if role.slug == "superadmin":
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="role_update_reauth_denied",
+                summary="Intento bloqueado de actualizar definición de rol sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                target_type="RoleDefinition",
+                target_id=slug,
+                outcome="denied",
+            )
             return Response(
                 {
                     "error": {
-                        "code": "immutable_superadmin_role",
-                        "message": "El rol del sistema 'superadmin' no puede restringirse ni alterarse.",
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de modificar permisos de rol.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        role = get_object_or_404(RoleDefinition, slug=slug)
+        if role.slug in ("admin", "superadmin"):
+            return Response(
+                {
+                    "error": {
+                        "code": "immutable_admin_role",
+                        "message": "El rol del sistema 'admin' posee acceso íntegro y no puede degradarse.",
                     }
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -835,3 +1281,595 @@ class AdminRoleDetailView(APIView):
             target_id=role.slug,
         )
         return Response({"role": RoleDefinitionSerializer(role).data})
+
+
+class GdprDataPortabilityExportView(APIView):
+    """Exportación estructurada de datos personales (Art. 15 y Art. 20 RGPD / LOPDGDD)."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def get(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de exportar el archivo completo de portabilidad RGPD.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        from apps.catalog.models import Favorite, SellerContactRequest, VehicleListing, ViewingAppointment
+        from apps.notifications.models import SavedSearchAlert
+
+        user: User = request.user
+        sessions_data = UserSessionSerializer(
+            UserSession.objects.filter(user=user).order_by("-created_at")[:50],
+            many=True,
+            context={"request": request},
+        ).data
+
+        own_listings = [
+            {
+                "public_id": str(item.public_id),
+                "slug": item.slug,
+                "title": item.title,
+                "status": item.status,
+                "price_eur": item.price_eur,
+                "province": item.province,
+                "city": item.city,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in VehicleListing.objects.filter(owner=user).order_by("-created_at")
+        ]
+
+        favorites = [
+            {
+                "listing_slug": fav.listing.slug,
+                "listing_title": fav.listing.title,
+                "saved_at": fav.created_at.isoformat(),
+            }
+            for fav in Favorite.objects.filter(user=user).select_related("listing").order_by("-created_at")
+        ]
+
+        sent_inquiries = [
+            {
+                "listing_slug": inq.listing.slug,
+                "topic": inq.topic,
+                "message": inq.message,
+                "reply_message": inq.reply_message,
+                "status": inq.status,
+                "created_at": inq.created_at.isoformat(),
+            }
+            for inq in SellerContactRequest.objects.filter(sender_user=user).select_related("listing")
+        ]
+
+        appointments = [
+            {
+                "public_id": str(ap.public_id),
+                "listing_slug": ap.listing.slug,
+                "appointment_kind": ap.appointment_kind,
+                "scheduled_for": ap.scheduled_for.isoformat(),
+                "status": ap.status,
+                "notes": ap.notes,
+                "seller_response": ap.seller_response,
+            }
+            for ap in ViewingAppointment.objects.filter(requester_user=user).select_related("listing")
+        ]
+
+        alerts = [
+            {
+                "public_id": str(al.public_id),
+                "name": al.name,
+                "category_slug": al.category_slug,
+                "brand_slug": al.brand_slug,
+                "province": al.province,
+                "max_price": al.max_price,
+                "frequency": al.frequency,
+                "created_at": al.created_at.isoformat(),
+            }
+            for al in SavedSearchAlert.objects.filter(user=user)
+        ]
+
+        record_audit_event(
+            domain="privacy",
+            action="gdpr_data_exported",
+            summary="Exportación de portabilidad de datos personales (RGPD Art. 15/20) completada.",
+            actor=user,
+            request=request,
+            target_type="User",
+            target_id=str(user.public_id),
+        )
+
+        return Response(
+            {
+                "exportedAt": timezone.now().isoformat(),
+                "regulation": "RGPD (UE) 2016/679 Art. 15 y Art. 20 / LOPDGDD",
+                "profile": UserProfileSerializer(user).data,
+                "sessions": sessions_data,
+                "listings": own_listings,
+                "favorites": favorites,
+                "inquiries_sent": sent_inquiries,
+                "appointments": appointments,
+                "saved_search_alerts": alerts,
+            }
+        )
+
+
+class AdminRevokeUserSessionsView(APIView):
+    """Permite al administrador invalidar de inmediato todas las sesiones activas de una cuenta."""
+
+    permission_classes = [make_permission_class("users.manage_accounts")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request, public_id: str):
+        actor: User = request.user
+        target = get_object_or_404(User, public_id=public_id)
+
+        if target.pk == actor.pk:
+            return Response(
+                {
+                    "error": {
+                        "code": "self_revocation_blocked",
+                        "message": "Utilice el apartado de sesiones propias para gestionar sus dispositivos activos.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if target.role_slug == "admin" and not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente para cerrar las sesiones de otro administrador.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        revoked_count = UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
+        record_audit_event(
+            domain="security",
+            action="admin_user_sessions_revoked",
+            summary=f"Sesiones activas cerradas administrativamente para '{target.email}' ({revoked_count}).",
+            actor=actor,
+            request=request,
+            target_type="User",
+            target_id=str(target.public_id),
+            metadata={"revoked_count": revoked_count},
+        )
+        return Response({"revoked": True, "revoked_count": revoked_count})
+
+
+class AdminLockSessionView(APIView):
+    """Bloqueo preventivo en 1 clic de la consola administrativa (revoca estado MFA y ventana reforzada)."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request):
+        user: User = request.user
+        request.session["vm_mfa_verified"] = False
+        request.session.pop("vm_sudo_until_ts", None)
+        request.session.modified = True
+
+        tracked_token = request.session.get("vm_tracked_session_id")
+        if tracked_token:
+            UserSession.objects.filter(session_token=tracked_token, user=user, is_revoked=False).update(
+                mfa_verified=False,
+                last_seen_at=timezone.now(),
+            )
+
+        record_audit_event(
+            domain="security",
+            action="admin_session_locked_manually",
+            summary="Consola administrativa bloqueada preventivamente por el operador.",
+            actor=user,
+            request=request,
+        )
+        return Response({"locked": True, "mfaSatisfied": False})
+
+
+class AdminSecurityPostureView(APIView):
+    """Resumen ejecutivo y estrictamente funcional del estado de seguridad del panel (cero secretos expuestos)."""
+
+    permission_classes = [make_permission_class("config.view_admin")]
+
+    def get(self, request):
+        from django.db import connection
+
+        from apps.audit.models import AuditLog
+        from apps.audit.serializers import DOMAIN_LABELS_ES
+        from apps.audit.services import get_audit_chain_checkpoint
+        from apps.platform_config.services import get_published_section
+
+        user: User = request.user
+        now = timezone.now()
+        sec_cfg = get_published_section("security_critical")
+        ops_cfg = get_published_section("operational")
+
+        cp = get_audit_chain_checkpoint()
+        cp_last_id = int(cp["last_id"]) if (cp and isinstance(cp.get("last_id"), int)) else 0
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM accounts_usersession WHERE is_revoked = %s AND expires_at > %s),
+                    (
+                        SELECT COUNT(*)
+                        FROM accounts_usersession s
+                        INNER JOIN accounts_user u ON s.user_id = u.id
+                        WHERE s.is_revoked = %s AND s.expires_at > %s AND u.role_slug = %s
+                    ),
+                    (SELECT COUNT(*) FROM accounts_mfabackupcode WHERE user_id = %s AND used_at IS NULL),
+                    (SELECT COUNT(*) FROM accounts_user WHERE role_slug = %s AND is_active = %s AND mfa_enabled = %s),
+                    (SELECT COUNT(*) FROM audit_auditlog),
+                    (SELECT MAX(id) FROM audit_auditlog),
+                    (SELECT entry_hash FROM audit_auditlog WHERE id = %s)
+                """,
+                [
+                    False,
+                    now,
+                    False,
+                    now,
+                    "admin",
+                    user.id,
+                    "admin",
+                    True,
+                    False,
+                    cp_last_id,
+                ],
+            )
+            stats_row = cursor.fetchone()
+
+        active_platform_sessions = int(stats_row[0] or 0)
+        active_admin_sessions = int(stats_row[1] or 0)
+        remaining_backup_codes = int(stats_row[2] or 0)
+        admins_without_mfa = int(stats_row[3] or 0)
+        preloaded_audit_stats = (
+            int(stats_row[4] or 0),
+            int(stats_row[5]) if stats_row[5] is not None else None,
+            str(stats_row[6]) if stats_row[6] is not None else None,
+        )
+
+        current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
+        peer_list = list(
+            UserSession.objects.select_related("user")
+            .defer(
+                "user__mfa_secret",
+                "user__phone",
+                "user__custom_permissions",
+                "user__password",
+                "user__sanction_reason",
+            )
+            .filter(user__role_slug="admin", is_revoked=False, expires_at__gt=now)
+            .order_by("-last_seen_at")[:25]
+        )
+        if user.role_slug == "admin" and len(peer_list) < 25:
+            own_list = [s for s in peer_list if s.user_id == user.id][:15]
+        else:
+            own_list = list(
+                UserSession.objects.filter(user=user, is_revoked=False, expires_at__gt=now).order_by(
+                    "-last_seen_at"
+                )[:15]
+            )
+        own_sessions = UserSessionSerializer(own_list, many=True, context={"request": request}).data
+
+        peer_admin_sessions = [
+            {
+                "session_token": sess.session_token,
+                "operator_name": sess.user.full_name or sess.user.email,
+                "operator_email": sess.user.email,
+                "user_agent": sess.user_agent or "",
+                "mfa_verified": bool(sess.mfa_verified),
+                "last_seen_at": sess.last_seen_at.isoformat(),
+                "expires_at": sess.expires_at.isoformat(),
+                "is_current": bool(
+                    (current_token and sess.session_token == current_token)
+                    or (request.session.session_key and sess.django_session_key == request.session.session_key)
+                ),
+            }
+            for sess in peer_list
+        ]
+
+        chain_check = verify_audit_chain_integrity(
+            incremental=True,
+            preloaded_stats=preloaded_audit_stats,
+        )
+        mfa_ok = is_session_mfa_satisfied(request)
+        chain_ok = bool(chain_check.get("valid", False))
+        security_score_pct = (
+            (30 if mfa_ok else 0)
+            + (25 if chain_ok else 0)
+            + (20 if admins_without_mfa == 0 else 5)
+            + (15 if remaining_backup_codes >= 3 else (8 if remaining_backup_codes >= 1 else 0))
+            + 10  # Vinculación de dispositivo y caducidad activa
+        )
+        denied_qs = AuditLog.objects.defer("metadata").filter(outcome="denied").order_by("-created_at")[:12]
+        recent_alerts = [
+            {
+                "id": item.id,
+                "summary": item.summary,
+                "domain_label": DOMAIN_LABELS_ES.get(item.domain, "Seguridad"),
+                "actor_label": item.actor_identifier or "Visitante no autenticado",
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in denied_qs
+        ]
+
+        return Response(
+            {
+                "protectionSummary": {
+                    "mfaSatisfied": mfa_ok,
+                    "mfaEnabled": bool(user.mfa_enabled),
+                    "reauthenticatedRecently": is_reauthenticated_recently(request),
+                    "reauthRemainingSeconds": reauth_remaining_seconds(request),
+                    "reauthWindowMinutes": int(sec_cfg.get("reauth_window_minutes", 10)),
+                    "adminIdleTimeoutMinutes": int(sec_cfg.get("admin_idle_timeout_minutes", 30)),
+                    "sessionTimeoutMinutes": int(sec_cfg.get("session_timeout_minutes", 480)),
+                    "remainingBackupCodes": remaining_backup_codes,
+                    "activeAdminSessions": active_admin_sessions,
+                    "activePlatformSessions": active_platform_sessions,
+                    "deviceBindingActive": True,
+                    "adminsWithoutMfa": admins_without_mfa,
+                    "readOnlyMarketplace": bool(ops_cfg.get("read_only_marketplace", False)),
+                    "securityScorePct": security_score_pct,
+                },
+                "auditHealth": {
+                    "valid": bool(chain_check.get("valid", False)),
+                    "checkedCount": int(chain_check.get("checked_count", 0)),
+                    "statusLabel": (
+                        "Registro íntegro y verificado"
+                        if chain_check.get("valid", False)
+                        else "Incidencia detectada en el registro de actividad"
+                    ),
+                },
+                "activeAdminSessions": own_sessions,
+                "activePeerAdminSessions": peer_admin_sessions,
+                "securityRecommendationsEs": (
+                    [
+                        *(
+                            [
+                                "Active la doble verificación obligatoria en todas las cuentas con perfil Administrador."
+                            ]
+                            if admins_without_mfa > 0
+                            else []
+                        ),
+                        *(
+                            [
+                                f"Regenere códigos de respaldo MFA (quedan {remaining_backup_codes} disponibles)."
+                            ]
+                            if remaining_backup_codes < 3
+                            else []
+                        ),
+                        *(
+                            ["Revise de inmediato la integridad del registro de actividad administrativa."]
+                            if not chain_ok
+                            else []
+                        ),
+                        *(
+                            [
+                                f"Se han registrado {len(recent_alerts)} intentos denegados recientes; verifique su origen."
+                            ]
+                            if len(recent_alerts) > 0
+                            else []
+                        ),
+                    ]
+                    or ["Todos los controles preventivos recomendados se encuentran activos."]
+                ),
+                "recentAlerts": recent_alerts,
+            }
+        )
+
+
+class AdminRevokePrivilegeSessionView(APIView):
+    """
+    Revoca de forma individual una sesión administrativa activa de otro puesto u operador,
+    exigiendo confirmación reforzada reciente (step-up MFA) y dejando rastro en la cadena SHA-256.
+    """
+
+    permission_classes = [make_permission_class("security.manage_critical")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request, session_token: str):
+        from django.contrib.sessions.models import Session
+
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="admin_session_revoke_reauth_denied",
+                summary="Intento bloqueado de revocar una sesión administrativa sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de desconectar un puesto administrativo.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        clean_token = str(session_token or "").strip()
+        target = (
+            UserSession.objects.select_related("user")
+            .filter(session_token=clean_token, is_revoked=False)
+            .first()
+        )
+        if not target:
+            return Response(
+                {
+                    "error": {
+                        "code": "session_not_found",
+                        "message": "La sesión indicada ya no se encuentra activa.",
+                    }
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
+        is_current = bool(
+            (current_token and target.session_token == current_token)
+            or (request.session.session_key and target.django_session_key == request.session.session_key)
+        )
+        if is_current:
+            return Response(
+                {
+                    "error": {
+                        "code": "cannot_revoke_current_here",
+                        "message": "Para cerrar su propio puesto actual utilice «Bloquear consola» o «Cerrar sesión».",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target.is_revoked = True
+        target.save(update_fields=["is_revoked"])
+        if target.django_session_key:
+            Session.objects.filter(session_key=target.django_session_key).delete()
+
+        record_audit_event(
+            domain="security",
+            action="admin_session_revoked",
+            summary=f"Sesión administrativa revocada individualmente para {target.user.email}.",
+            actor=request.user,
+            request=request,
+            outcome="success",
+            metadata={"revoked_operator_email": target.user.email},
+        )
+        return Response({"revoked": True})
+
+
+class AdminEmergencyRevokeSessionsView(APIView):
+    """
+    Respuesta rápida ante incidentes: invalida de inmediato sesiones activas de la plataforma
+    preservando únicamente la sesión actual verificada del operador que ejecuta el protocolo.
+    """
+
+    permission_classes = [make_permission_class("security.manage_critical")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="emergency_revoke_reauth_denied",
+                summary="Intento bloqueado de ejecutar cierre global de sesiones sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de desconectar las sesiones activas de la plataforma.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        scope = str(request.data.get("scope", "everyone_except_current")).strip()
+        if scope not in ("everyone_except_current", "other_admins", "all_users"):
+            return Response(
+                {
+                    "error": {
+                        "code": "invalid_scope",
+                        "message": "Alcance inválido para el cierre de sesiones de emergencia.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        current_token = str(request.session.get("vm_tracked_session_id", "")).strip()
+        qs = UserSession.objects.filter(is_revoked=False)
+        if current_token:
+            qs = qs.exclude(session_token=current_token)
+        else:
+            qs = qs.exclude(user=request.user)
+
+        if scope == "other_admins":
+            qs = qs.filter(user__role_slug="admin")
+        elif scope == "all_users":
+            qs = qs.exclude(user__role_slug="admin")
+
+        revoked_count = qs.update(is_revoked=True)
+        scope_labels = {
+            "everyone_except_current": "todas las demás sesiones de la plataforma",
+            "other_admins": "las demás sesiones administrativas",
+            "all_users": "las sesiones de usuarios particulares",
+        }
+        record_audit_event(
+            domain="security",
+            action="emergency_sessions_revoked",
+            summary=f"Protocolo de emergencia ejecutado: desconectadas {revoked_count} sesiones ({scope_labels[scope]}).",
+            actor=request.user,
+            request=request,
+            metadata={"scope": scope, "revoked_count": revoked_count},
+        )
+        return Response({"revoked": True, "revokedCount": revoked_count, "scope": scope})
+
+
+class AdminReadOnlyShieldToggleView(APIView):
+    """
+    Conmutador ejecutivo de respuesta rápida ante incidentes: activa o desactiva el modo solo lectura
+    de la tienda exigiendo reautenticación reciente y trazabilidad inmutable.
+    """
+
+    permission_classes = [make_permission_class("config.edit_operational")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="security",
+                action="read_only_shield_reauth_denied",
+                summary="Intento bloqueado de conmutar el escudo de modo solo lectura sin reautenticación reciente.",
+                actor=request.user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de activar o desactivar el modo solo lectura.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        from apps.platform_config.services import toggle_emergency_read_only_shield
+
+        enabled = bool(request.data.get("enabled", True))
+        state = toggle_emergency_read_only_shield(actor=request.user, enabled=enabled)
+        record_audit_event(
+            domain="security",
+            action="read_only_shield_toggled",
+            summary=(
+                "Escudo de modo solo lectura activado inmediatamente en toda la tienda."
+                if enabled
+                else "Escudo de modo solo lectura desactivado; operativa habitual restablecida."
+            ),
+            actor=request.user,
+            request=request,
+            target_type="PlatformConfigVersion",
+            target_id=str(state.published_version),
+            metadata={"read_only_marketplace": enabled, "published_version": state.published_version},
+        )
+        return Response(
+            {
+                "readOnlyMarketplace": enabled,
+                "publishedVersion": state.published_version,
+                "hasUnpublishedChanges": state.has_unpublished_changes,
+            }
+        )
+
+

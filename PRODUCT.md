@@ -2,11 +2,18 @@
 
 ## Propósito
 
-**VÉRTICE Motors** es una plataforma profesional de compra-venta de coches y motos orientada al mercado español y preparada para expansión internacional, entregada a un cliente empresarial para explotación comercial autónoma.
+**VÉRTICE Motors** es una plataforma profesional de compra-venta de coches y motocicletas orientada al mercado español y preparada para explotación comercial autónoma por el cliente empresarial.
 
-## Público objetivo y recorridos principales
+## Modelo de roles y recorridos principales
 
-1. **Compradores**: exploran coches y motos verificados, filtran por marca, modelo, ubicación, precio, año, kilometraje y atributos técnicos dinámicos, comparan hasta 3 vehículos en paralelo, guardan favoritos y contactan directamente con vendedores.
-2. **Vendedores (particulares y concesionarios)**: publican y gestionan su inventario mediante formularios guiados, carga segura de fotografías reales, control de estados (`borrador`, `en revisión`, `publicado`, `pausado`, `vendido`, `retirado`) y bandeja de consultas recibidas.
-3. **Moderadores**: revisan anuncios pendientes, validan calidad documental/fotográfica y aprueban o solicitan correcciones sin poseer privilegios de configuración global ni acceso a avisos legales internos reservados.
-4. **Administradores y Superadministradores del Cliente**: gobiernan íntegramente las 14 áreas de configuración persistente (identidad visual, inicio, contenido, catálogo dinámico, formularios, roles/permisos, módulos/feature flags, comunicaciones, SEO, regionalización, operativa, seguridad autorizada, auditoría e integraciones), con flujo de borrador, previsualización en vivo, publicación versionada y reversión.
+La plataforma mantiene exclusivamente **dos perfiles de cuenta**:
+
+1. **Usuario (`user`)**:
+   - Explora coches y motocicletas publicados, filtra de forma inteligente por categoría, marca, modelo, ubicación, precio, año, kilometraje y atributos técnicos dinámicos, y elimina filtros activos en un clic mediante chips interactivos.
+   - Compara hasta 3 vehículos en ventana modal sin abandonar su búsqueda, con cálculo en servidor del precio llave en mano por Comunidad Autónoma, cuota mensual orientativa y coste anual estimado.
+   - Guarda favoritos en su cuenta privada, envía consultas, reserva o cancela citas de visita/prueba/videollamada, y presenta solicitudes de publicación de coches o motocicletas sujetas a revisión y aprobación del administrador (sin visualizar jamás anuncios en estado borrador).
+   - Gestiona su privacidad RGPD (descarga íntegra en JSON, revocación de sesiones activas en otros dispositivos y baja con anonimización de cuenta).
+
+2. **Administrador (`admin`)**:
+   - Accede con verificación multifactor MFA obligatoria y dispone de la barra superior negra exclusiva con indicadores exclusivamente funcionales a la izquierda y acceso independiente a Administración (caja roja transparente con texto blanco) a la derecha.
+   - Gestiona íntegramente el inventario (incluidos anuncios en estado `borrador`), aprueba o devuelve solicitudes de publicación, atiende reportes de incidencias, administra y sanciona cuentas de usuario, y personaliza el 100 % de colores, formas, textos, catálogo dinámico y módulos desde `platform_config` con previsualización, publicación versionada y reversión.

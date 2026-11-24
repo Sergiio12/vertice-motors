@@ -1,113 +1,115 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { ArrowUp, Mail, Phone } from "lucide-react";
 import { usePlatform } from "../context/PlatformContext";
 
 export const Footer: React.FC = () => {
-  const { config } = usePlatform();
+  const { config, uiLabel } = usePlatform();
+
   const vis = config.sections.visual_identity;
-  const content = config.sections.content_pages;
-  const corp = content.corporate_info;
+  const contentPages = config.sections.content_pages;
+  const corp = contentPages.corporate_info;
+
+  const helpFooterLabel = uiLabel("footer_help_link", "Ayuda");
+  const backToTopLabel = uiLabel("footer_back_top", "Volver arriba");
+  const copyrightNote = uiLabel("footer_copyright", "Todos los derechos reservados.");
+
+  const seenLegalHrefs = new Set<string>();
+  const legalLinks = (contentPages.footer_links ?? [])
+    .filter((item) => (item.label ?? "").trim() && (item.href ?? "").trim())
+    .filter((item) => {
+      const hrefClean = item.href.trim();
+      if (seenLegalHrefs.has(hrefClean)) return false;
+      seenLegalHrefs.add(hrefClean);
+      return true;
+    });
+
+  if (helpFooterLabel && !seenLegalHrefs.has("/ayuda")) {
+    legalLinks.push({ label: helpFooterLabel, href: "/ayuda" });
+  }
+
+  const hasContactInfo = Boolean(
+    corp.contact_phone || corp.contact_email || corp.headquarters_address || corp.business_hours
+  );
+  const cleanPhoneHref = corp.contact_phone
+    ? `tel:${corp.contact_phone.replace(/[^\d+]/g, "")}`
+    : "";
+
+  const handleBackToTop = () => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: prefersReduced ? "auto" : "smooth" });
+  };
 
   return (
-    <footer
-      style={{
-        marginTop: "var(--vm-space-8)",
-        backgroundColor: "var(--vm-bg-surface)",
-        borderTop: "1px solid var(--vm-border-subtle)",
-        paddingBlock: "var(--vm-space-7)",
-      }}
-    >
-      <div
-        className="vm-container"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: "var(--vm-space-6)",
-        }}
-      >
-        <div>
-          <div
-            style={{
-              fontFamily: "var(--vm-font-display)",
-              fontSize: "1.125rem",
-              fontWeight: 700,
-              marginBottom: "8px",
-            }}
-          >
-            {vis.brand_name}
+    <footer className="vm-minimal-footer">
+      <div className="vm-container">
+        {/* Línea 1: Contacto directo minimalista */}
+        {hasContactInfo && (
+          <div className="vm-footer-contact-row">
+            {corp.contact_phone && (
+              <a href={cleanPhoneHref} className="vm-footer-contact-item vm-mono">
+                <Phone size={13} aria-hidden="true" />
+                <span>{corp.contact_phone}</span>
+              </a>
+            )}
+
+            {corp.contact_email && (
+              <a href={`mailto:${corp.contact_email}`} className="vm-footer-contact-item">
+                <Mail size={13} aria-hidden="true" />
+                <span>{corp.contact_email}</span>
+              </a>
+            )}
+
+            {corp.headquarters_address && (
+              <span className="vm-footer-contact-text">{corp.headquarters_address}</span>
+            )}
+
+            {corp.business_hours && (
+              <span className="vm-footer-contact-text">{corp.business_hours}</span>
+            )}
           </div>
-          <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-            {vis.brand_tagline}
-          </p>
-          <p style={{ color: "var(--vm-text-muted)", fontSize: "0.875rem", marginBottom: 0 }}>
-            {corp.headquarters_address}
-          </p>
-        </div>
+        )}
 
-        <div>
-          <h2 style={{ fontSize: "1rem", marginTop: 0, marginBottom: "12px" }}>Explorar</h2>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "10px" }}>
-            <li>
-              <Link to="/catalogo?category=coches" style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-                Coches verificados
-              </Link>
-            </li>
-            <li>
-              <Link to="/catalogo?category=motos" style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-                Motocicletas seleccionadas
-              </Link>
-            </li>
-            <li>
-              <Link to="/mi-cuenta" style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-                Área de clientes y vendedores
-              </Link>
-            </li>
-          </ul>
-        </div>
+        {/* Línea 2: Barra legal simétrica estilo Apple / Porsche / Stripe */}
+        <div className="vm-footer-legal-bar">
+          <div className="vm-footer-legal-left">
+            <span>
+              © {new Date().getFullYear()} {vis.brand_name}
+              {copyrightNote ? `. ${copyrightNote}` : ""}
+            </span>
+          </div>
 
-        <div>
-          <h2 style={{ fontSize: "1rem", marginTop: 0, marginBottom: "12px" }}>Información y marco legal</h2>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "10px" }}>
-            {content.footer_links.map((item) => (
-              <li key={item.href + item.label}>
-                <Link to={item.href} style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-                  {item.label}
+          {legalLinks.length > 0 && (
+            <nav aria-label="Información legal" className="vm-footer-legal-nav">
+              {legalLinks.map((link) => (
+                <Link key={link.href} to={link.href} className="vm-footer-legal-link">
+                  {link.label}
                 </Link>
-              </li>
-            ))}
-          </ul>
+              ))}
+            </nav>
+          )}
+
+          <div className="vm-footer-legal-right">
+            {backToTopLabel && (
+              <button
+                type="button"
+                onClick={handleBackToTop}
+                className="vm-footer-top-link"
+                aria-label={backToTopLabel}
+              >
+                <ArrowUp size={13} aria-hidden="true" />
+                <span>{backToTopLabel}</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div>
-          <h2 style={{ fontSize: "1rem", marginTop: 0, marginBottom: "12px" }}>Atención directa</h2>
-          <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", marginBottom: "6px" }}>
-            {corp.contact_phone}
-          </p>
-          <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem", marginBottom: "6px" }}>
-            {corp.contact_email}
-          </p>
-          <p style={{ color: "var(--vm-text-muted)", fontSize: "0.875rem", marginBottom: 0 }}>
-            {corp.business_hours}
-          </p>
-        </div>
-      </div>
-
-      <div
-        className="vm-container"
-        style={{
-          marginTop: "var(--vm-space-6)",
-          paddingTop: "var(--vm-space-4)",
-          borderTop: "1px solid var(--vm-border-subtle)",
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          gap: "12px",
-          fontSize: "0.8125rem",
-          color: "var(--vm-text-muted)",
-        }}
-      >
-        <span>© {new Date().getFullYear()} {vis.brand_name}. Todos los derechos reservados.</span>
-        <span>{corp.legal_entity_placeholder}</span>
+        {corp.legal_entity_placeholder && (
+          <p className="vm-footer-entity-note">{corp.legal_entity_placeholder}</p>
+        )}
       </div>
     </footer>
   );

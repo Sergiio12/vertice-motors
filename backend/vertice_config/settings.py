@@ -72,11 +72,16 @@ INSTALLED_APPS = [
     "apps.legal_internal",
     "apps.catalog",
     "apps.cms",
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [
+    # Compresión gzip en el propio proceso: la primera entrada ve la respuesta final de todas
+    # las capas internas, incluidos los ETag del perímetro, y no depende del proxy del cliente.
+    "vertice_config.compression.JsonResponseCompressionMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "vertice_config.api_security_middleware.ApiPerimeterAndCryptoMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -84,6 +89,12 @@ MIDDLEWARE = [
     "vertice_config.middleware.SecurityHeadersAndSessionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
+
+API_REQUIRE_ENCRYPTED_CHANNEL = os.environ.get("API_REQUIRE_ENCRYPTED_CHANNEL", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 if IS_PRODUCTION:
     MIDDLEWARE.append("django.middleware.clickjacking.XFrameOptionsMiddleware")
@@ -137,6 +148,10 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": Path(os.environ.get("SQLITE_PATH", str(BASE_DIR / "db.sqlite3"))),
+            "OPTIONS": {
+                "timeout": 20,
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+            },
         }
     }
 
@@ -177,7 +192,7 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = IS_PRODUCTION
 SESSION_COOKIE_AGE = int(os.environ.get("SESSION_COOKIE_AGE", str(60 * 60 * 8)))  # 8 horas por defecto
-SESSION_SAVE_EVERY_REQUEST = True
+SESSION_SAVE_EVERY_REQUEST = False
 
 CSRF_COOKIE_NAME = "vm_csrftoken"
 CSRF_COOKIE_HTTPONLY = False  # Necesario para lectura de token CSRF en cabeceras X-CSRFToken mismo origen
@@ -205,6 +220,32 @@ else:
 # CORS restrictivo
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "authorization",
+    "content-type",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-idempotency-key",
+    "x-vertice-channel",
+    "x-vertice-encrypted",
+    "x-vertice-accept-encrypted",
+    "x-vertice-accept-binary",
+    "x-vertice-accept-compressed",
+]
+CORS_EXPOSE_HEADERS = [
+    "ETag",
+    "X-Vertice-Sealed-Format",
+    "X-Vertice-Sealed-IV",
+    "X-Vertice-Sealed-Ts",
+    "X-Vertice-Sealed-Encoding",
+    "X-Vertice-Content-Encoding",
+    "X-Vertice-Encrypted",
+    "X-Vertice-Content-SHA256",
+    "X-Idempotent-Replay",
+]
 raw_cors_origins = os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "")
 if IS_PRODUCTION:
     CORS_ALLOWED_ORIGINS = [o.strip() for o in raw_cors_origins.split(",") if o.strip()]
@@ -263,11 +304,12 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.UserRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "180/minute",
-        "user": "360/minute",
+        "anon": "600/minute",
+        "user": "900/minute",
         "auth_sensitive": "20/minute",
         "contact_inquiry": "10/minute",
         "upload_media": "30/minute",
+        "admin_mutations": "120/minute",
     },
     "EXCEPTION_HANDLER": "vertice_config.exceptions.safe_exception_handler",
 }

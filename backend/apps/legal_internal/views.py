@@ -14,6 +14,7 @@ from apps.legal_internal.serializers import (
     DeveloperLiabilityNoticeSerializer,
     DeveloperLiabilityNoticeUpdateSerializer,
 )
+from vertice_config.throttles import AdminActionThrottle
 
 
 class AdminDeveloperLiabilityNoticeView(APIView):
@@ -27,6 +28,7 @@ class AdminDeveloperLiabilityNoticeView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [AdminActionThrottle]
 
     def _authorize_view(self, request) -> Response | None:
         user = request.user
@@ -115,6 +117,14 @@ class AdminDeveloperLiabilityNoticeView(APIView):
             )
 
         if not is_reauthenticated_recently(request):
+            record_audit_event(
+                domain="legal_internal",
+                action="internal_notice_reauth_denied",
+                summary="Intento bloqueado de actualizar el aviso interno sin reautenticación reciente.",
+                actor=user,
+                request=request,
+                outcome="denied",
+            )
             return Response(
                 {
                     "error": {

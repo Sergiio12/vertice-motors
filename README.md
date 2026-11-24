@@ -8,16 +8,27 @@
 
 | Capa | Tecnología verificada | Responsabilidad |
 | :--- | :--- | :--- |
-| **Frontend** | React 19 + TypeScript 5.8 + Vite 8 | Showroom público, catálogo filtrable, comparador, portal de compradores/vendedores y consola administrativa independiente basada en tokens CSS dinámicos y fuentes autoalojadas (`@fontsource`). |
-| **Backend API** | Python 3.11 + Django 5.2 + Django REST Framework 3.18 | Lógica de negocio, RBAC jerárquico, MFA TOTP obligatorio para administración, reautenticación de operaciones críticas, motor versionado de configuración (`borrador -> vista previa -> publicación -> reversión`), esquema extensible de catálogo y auditoría. |
-| **Persistencia** | PostgreSQL 16 (producción / CI) · SQLite 3 (entorno local sin demonio PostgreSQL) | Almacenamiento relacional transaccional + atributos dinámicos validados en JSON. |
-| **Infraestructura** | Docker Compose + Gunicorn + Nginx sin privilegios + GitHub Actions | Contenedores endurecidos sin ejecución `root`, red interna aislada para base de datos, cabeceras CSP/HSTS y pipeline CI/SecOps automatizado. |
+| **Frontend** | React 19 + TypeScript 5.8 + Vite 8 | Showroom público, catálogo con facetas en tiempo real y alertas guardadas, ficha con historial de precios, simulador financiero TIN/TAE, calculadora autonómica ITP+DGT, reserva de citas/pruebas y reportes antifraude, portal de cuenta con portabilidad RGPD y consola administrativa funcional independiente. |
+| **Backend API & Worker** | Python 3.11 + Django 5.2 + Django REST Framework 3.18 | Lógica de negocio, RBAC jerárquico, MFA TOTP + códigos de respaldo Argon2id, reautenticación step-up, portabilidad RGPD Art. 15/20, idempotencia transaccional HTTP (`X-Idempotency-Key`), cuarentena antifraude automática, motor versionado de configuración (`borrador -> diff -> vista previa -> publicación -> reversión`) con `ETag`/`304`, cola transaccional `OutboxEvent` (`process_outbox`), webhooks firmados HMAC-SHA256 con protección anti-SSRF y cadena criptográfica de auditoría SHA-256. |
+| **Persistencia** | PostgreSQL 16 (producción / CI) · SQLite 3 (entorno local sin demonio PostgreSQL) | Almacenamiento relacional transaccional con índices compuestos de lectura O(1), historial de precios y atributos dinámicos validados en JSON. |
+| **Infraestructura** | Docker Compose (`db`, `api`, `worker`, `web`) + Gunicorn + Nginx sin privilegios + GitHub Actions | Contenedores endurecidos sin ejecución `root`, worker asíncrono escalable horizontalmente, sonda `/api/v1/health/ready/`, red interna aislada para base de datos, cabeceras CSP/HSTS y pipeline CI/SecOps automatizado. |
 
 ---
 
 ## 2. Puesta en marcha rápida (Desarrollo local)
 
-### 2.1. Backend (Django + DRF)
+### 2.0. Arranque automatizado en Windows (PowerShell)
+Desde dos ventanas de PowerShell en la raíz del proyecto:
+```powershell
+# Consola 1 — Backend (crea/activa .venv, sincroniza pip, migraciones, seed y arranca API en 127.0.0.1:8000)
+.\arrancar-backend.ps1
+
+# Consola 2 — Frontend (sincroniza npm, limpia caché si cambió config y arranca Vite en localhost:5173)
+.\arrancar-frontend.ps1
+```
+Opciones útiles: `-Pull` (ejecuta `git pull --ff-only`), `-ResetLocalDb` (en backend, regenera limpia `db.sqlite3` si cambiaste claves de `.env`), `-Check` (ejecuta tests/tipado/auditoría antes de levantar), `-ForceInstall` (reinstala paquetes) y `-OpenBrowser` (en frontend).
+
+### 2.1. Backend manual (Django + DRF)
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -91,6 +102,7 @@ npx impeccable detect src
 ## 6. Índice de documentación entregable al cliente
 
 - [`AGENTS.md`](AGENTS.md) / [`CLAUDE.md`](CLAUDE.md) — Reglas operativas, enrutado de diseño (`Design routing`) e inspiración visual (`Inspiration`).
+- [`docs/manual-funcional-usuario.md`](docs/manual-funcional-usuario.md) — **Manual Funcional Completo de Usuario** en lenguaje llano y sin tecnicismos (complementado con la guía interactiva `/ayuda` dentro de la web).
 - [`PRODUCT.md`](PRODUCT.md) / [`DESIGN.md`](DESIGN.md) — Definición de producto y sistema de tokens de diseño verificados.
 - [`docs/auditoria-inicial.md`](docs/auditoria-inicial.md) — Auditoría inicial del repositorio, entorno y selección crítica de herramientas.
 - [`docs/arquitectura.md`](docs/arquitectura.md) — Arquitectura modular de dominio, extensibilidad del catálogo y motor de configurabilidad.

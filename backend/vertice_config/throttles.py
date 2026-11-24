@@ -12,3 +12,8 @@ class ContactInquiryThrottle(AnonRateThrottle):
 
 class MediaUploadThrottle(UserRateThrottle):
     scope = "upload_media"
+
+
+class AdminActionThrottle(UserRateThrottle):
+    scope = "admin_mutations"
+
