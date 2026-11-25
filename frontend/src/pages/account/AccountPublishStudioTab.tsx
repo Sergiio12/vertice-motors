@@ -995,9 +995,7 @@ export const AccountPublishStudioTab: React.FC<AccountPublishStudioTabProps> = (
                 style={{
                   position: "relative",
                   aspectRatio: "16 / 10",
-                  background: photoPreviewUrl
-                    ? "#050907"
-                    : "radial-gradient(circle at 30% 25%, rgba(16, 185, 129, 0.22), rgba(7, 13, 10, 0.96) 72%)",
+                  background: photoPreviewUrl ? "#050907" : "var(--vm-bg-surface)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",

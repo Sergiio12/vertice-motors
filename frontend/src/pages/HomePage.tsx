@@ -464,9 +464,6 @@ export const HomePage: React.FC = () => {
           aria-label="Portada principal"
           className="vm-hero-stage"
         >
-          <div aria-hidden="true" className="vm-hero-ambient-grid" />
-          <div aria-hidden="true" className="vm-hero-horizon-beam" />
-
           <div className="vm-container" style={{ position: "relative", zIndex: 1 }}>
             <div
               style={{

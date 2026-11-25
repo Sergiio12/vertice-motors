@@ -21,9 +21,6 @@ body {
   margin: 0;
   min-height: 100vh;
   background-color: var(--vm-bg-primary);
-  background-image:
-    radial-gradient(ellipse 90% 45% at 50% -10%, rgba(16, 61, 43, 0.28), transparent 70%),
-    linear-gradient(180deg, var(--vm-bg-primary) 0%, var(--vm-bg-surface) 55%, var(--vm-bg-primary) 100%);
   color: var(--vm-text-primary);
   overflow-x: hidden;
 }
@@ -140,7 +137,10 @@ img {
   background-color: var(--vm-brand-accent);
 }
 
-/* Botones de precisión Black Emerald Luxury (>=44px táctil) */
+/* Botones de precisión Black Emerald Luxury (>=44px táctil).
+   Movimiento tasteskill + Emil: hover 150 ms in / 120 ms out, press 90 ms,
+   paso de 1 px al hover y escala 0.985 al pulsar. Esquinas cuadradas (4 px):
+   el radio blando de 10 px era el defecto genérico. */
 .vm-btn {
   display: inline-flex;
   align-items: center;
@@ -152,15 +152,14 @@ img {
   font-size: 0.9125rem;
   font-weight: 600;
   letter-spacing: -0.005em;
-  border-radius: var(--vm-radius-md);
+  border-radius: 4px;
   border: 1px solid transparent;
   cursor: pointer;
   transition:
-    background-color 200ms var(--vm-ease-luxury),
-    border-color 200ms var(--vm-ease-luxury),
-    color 200ms var(--vm-ease-luxury),
-    transform 160ms var(--vm-ease-luxury),
-    box-shadow 200ms var(--vm-ease-luxury);
+    background-color 150ms var(--vm-ease-luxury),
+    border-color 150ms var(--vm-ease-luxury),
+    color 150ms var(--vm-ease-luxury),
+    transform 90ms var(--vm-ease-luxury);
 }
 
 .vm-btn svg {
@@ -168,16 +167,16 @@ img {
 }
 
 .vm-btn:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: scale(0.985);
 }
 
 .vm-btn svg {
-  transition: transform 180ms var(--vm-ease-out);
+  transition: transform 150ms var(--vm-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .vm-btn:hover:not(:disabled) svg:last-child:not(:first-child) {
-    transform: translateX(2.5px);
+    transform: translateX(3px);
   }
 }
 
@@ -190,29 +189,23 @@ img {
   background: var(--vm-brand-accent);
   color: var(--vm-text-on-accent);
   border-color: var(--vm-brand-accent);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 6px 20px rgba(0, 0, 0, 0.28);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .vm-btn-primary:hover:not(:disabled) {
     filter: brightness(1.06);
     transform: translateY(-1px);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.28),
-      0 12px 28px rgba(0, 0, 0, 0.42);
   }
 }
 
 .vm-btn-secondary {
-  background: linear-gradient(180deg, rgba(16, 61, 43, 0.36) 0%, rgba(9, 13, 10, 0.92) 100%);
+  background-color: var(--vm-bg-elevated);
   color: var(--vm-text-primary);
   border-color: var(--vm-border-strong);
 }
 
 .vm-btn-secondary:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(23, 97, 62, 0.44) 0%, rgba(16, 61, 43, 0.38) 100%);
+  background-color: var(--vm-brand-forest);
   border-color: var(--vm-border-emerald);
 }
 
@@ -264,7 +257,7 @@ img {
   padding: var(--vm-space-4);
   border-radius: var(--vm-radius-md);
   border: 1px solid var(--vm-border-strong);
-  background: linear-gradient(160deg, rgba(16, 61, 43, 0.22) 0%, #090D0A 100%);
+  background-color: var(--vm-bg-surface);
   font-size: 0.925rem;
   color: var(--vm-text-primary);
 }
@@ -329,30 +322,8 @@ img {
   position: relative;
   z-index: 2;
   background-color: rgba(7, 9, 8, 0.94);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.024) 0%, rgba(5, 7, 6, 0.97) 100%);
   backdrop-filter: blur(20px) saturate(140%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 14px 36px rgba(0, 0, 0, 0.52);
-}
-
-.vm-luxury-header::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.05) 20%,
-    var(--vm-border-emerald) 50%,
-    rgba(255, 255, 255, 0.05) 80%,
-    transparent 100%
-  );
 }
 
 .vm-luxury-header-inner {
@@ -384,12 +355,9 @@ img {
   width: 38px;
   height: 38px;
   flex-shrink: 0;
-  border-radius: 9px;
-  background: linear-gradient(155deg, rgba(16, 61, 43, 0.62) 0%, #070B09 100%);
+  border-radius: 4px;
+  background-color: var(--vm-brand-forest);
   border: 1px solid rgba(53, 200, 121, 0.42);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 6px 16px rgba(0, 0, 0, 0.44);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -399,8 +367,8 @@ img {
   letter-spacing: 0.05em;
   color: var(--vm-brand-accent);
   transition:
-    border-color 180ms var(--vm-ease-out),
-    transform 180ms var(--vm-ease-out);
+    border-color 150ms var(--vm-ease-out),
+    transform 150ms var(--vm-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -465,12 +433,9 @@ img {
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(255, 255, 255, 0.016) 100%);
+  border-radius: 4px;
+  background-color: var(--vm-bg-elevated);
   border: 1px solid rgba(255, 255, 255, 0.088);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 10px 24px rgba(0, 0, 0, 0.32);
 }
 
 .vm-nav-divider {
@@ -515,10 +480,12 @@ img {
 
 .vm-nav-link.is-active {
   color: #FFFFFF;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(16, 61, 43, 0.38) 100%);
-  border-color: rgba(53, 200, 121, 0.34);
+  background-color: transparent;
+  border-color: transparent;
 }
 
+/* Página actual: la palabra queda desnuda con una barra marcada (2 px),
+   sin pill que se desliza (tasteskill: nav words take the drawn underline). */
 .vm-nav-link.is-active::after {
   content: "";
   position: absolute;
@@ -565,10 +532,9 @@ img {
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(255, 255, 255, 0.016) 100%);
+  border-radius: 4px;
+  background-color: var(--vm-bg-elevated);
   border: 1px solid rgba(255, 255, 255, 0.088);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .vm-header-icon-btn {
@@ -626,10 +592,9 @@ img {
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(255, 255, 255, 0.016) 100%);
+  border-radius: 4px;
+  background-color: var(--vm-bg-elevated);
   border: 1px solid rgba(255, 255, 255, 0.088);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .vm-session-divider {
@@ -664,8 +629,8 @@ img {
 .vm-account-avatar {
   width: 26px;
   height: 26px;
-  border-radius: 6px;
-  background: linear-gradient(155deg, rgba(16, 61, 43, 0.72) 0%, #09110D 100%);
+  border-radius: 4px;
+  background-color: var(--vm-brand-forest);
   border: 1px solid rgba(53, 200, 121, 0.44);
   color: var(--vm-brand-accent);
   display: inline-flex;
@@ -770,9 +735,9 @@ img {
   min-width: 40px;
   min-height: 40px;
   padding: 0;
-  border-radius: 9px !important;
+  border-radius: 4px !important;
   border: 1px solid rgba(255, 255, 255, 0.11);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.018) 100%);
+  background-color: var(--vm-bg-elevated);
   color: var(--vm-text-primary);
   cursor: pointer;
   transition:
@@ -1224,38 +1189,21 @@ img {
 .vm-card {
   min-width: 0;
   max-width: 100%;
-  background: linear-gradient(
-    165deg,
-    rgba(25, 38, 30, 0.56) 0%,
-    var(--vm-bg-surface) 46%,
-    var(--vm-bg-primary) 100%
-  );
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-subtle);
   border-radius: var(--vm-radius-lg);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    var(--vm-shadow-card);
   padding: var(--vm-space-5);
   transition:
-    border-color 220ms var(--vm-ease-out),
-    box-shadow 220ms var(--vm-ease-out),
-    transform 220ms var(--vm-ease-out);
+    border-color 180ms var(--vm-ease-out),
+    transform 180ms var(--vm-ease-out);
 }
 
 .vm-panel {
   min-width: 0;
   max-width: 100%;
-  background: linear-gradient(
-    165deg,
-    rgba(16, 61, 43, 0.18) 0%,
-    var(--vm-bg-surface) 52%,
-    var(--vm-bg-primary) 100%
-  );
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-subtle);
   border-radius: var(--vm-radius-lg);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    var(--vm-shadow-card);
   padding: var(--vm-space-5);
 }
 
@@ -1275,15 +1223,13 @@ img {
 }
 
 .vm-section-obsidian {
-  background: linear-gradient(180deg, #050706 0%, #090D0A 100%);
+  background-color: var(--vm-bg-primary);
   border-top: 1px solid var(--vm-border-subtle);
   padding-block: var(--vm-space-8);
 }
 
 .vm-section-forest {
-  background:
-    radial-gradient(circle at 85% 15%, rgba(23, 97, 62, 0.18), transparent 52%),
-    linear-gradient(180deg, #071C15 0%, #090D0A 100%);
+  background-color: var(--vm-forest-deep);
   border-top: 1px solid var(--vm-border-subtle);
   padding-block: var(--vm-space-8);
 }
@@ -1296,7 +1242,7 @@ img {
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-  border-radius: 999px;
+  border-radius: 4px;
   background-color: rgba(16, 61, 43, 0.52);
   color: var(--vm-text-primary);
   border: 1px solid rgba(53, 200, 121, 0.24);
@@ -1343,14 +1289,12 @@ img {
 /* Tarjeta editorial de vehículo */
 .vm-card-commercial {
   transition:
-    border-color 220ms var(--vm-ease-luxury),
-    transform 220ms var(--vm-ease-luxury),
-    box-shadow 220ms var(--vm-ease-luxury);
+    border-color 180ms var(--vm-ease-luxury),
+    transform 180ms var(--vm-ease-luxury);
 }
 
 .vm-card-commercial:hover {
   border-color: rgba(53, 200, 121, 0.45) !important;
-  box-shadow: var(--vm-shadow-card);
   transform: translateY(-2px);
 }
 
@@ -1493,8 +1437,7 @@ img {
 
 /* --- Estación Ejecutiva de Administración (Tier 27 — Black Emerald Luxury) --- */
 .vm-admin-topbar {
-  background: radial-gradient(circle at 92% 0%, rgba(53, 200, 121, 0.12), transparent 52%),
-    var(--vm-bg-surface);
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-strong);
   border-radius: var(--vm-radius-lg);
   padding: var(--vm-space-4) var(--vm-space-5);
@@ -1504,7 +1447,6 @@ img {
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  box-shadow: var(--vm-shadow-card);
 }
 
 .vm-admin-topbar-actions {
@@ -1625,30 +1567,13 @@ img {
 .vm-admin-kpi-card {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(
-    160deg,
-    rgba(16, 61, 43, 0.22) 0%,
-    var(--vm-bg-surface) 58%,
-    var(--vm-bg-primary) 100%
-  );
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-subtle);
   border-radius: var(--vm-radius-lg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), var(--vm-shadow-card);
   padding: var(--vm-space-4);
   display: grid;
   gap: 6px;
   transition: border-color 200ms var(--vm-ease-out), transform 200ms var(--vm-ease-out);
-}
-
-.vm-admin-kpi-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 16px;
-  right: 16px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--vm-border-emerald), transparent);
-  pointer-events: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1763,7 +1688,7 @@ img {
 @keyframes vmDrawerSlideIn {
   from {
     opacity: 0;
-    transform: translate3d(24px, 0, 0);
+    transform: translate3d(6px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1784,12 +1709,10 @@ img {
 .vm-admin-lock-vault {
   max-width: 520px;
   margin: var(--vm-space-6) auto;
-  background: radial-gradient(circle at 50% 0%, rgba(53, 200, 121, 0.14), transparent 60%),
-    var(--vm-bg-surface);
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-strong);
   border-radius: var(--vm-radius-lg);
   padding: var(--vm-space-6);
-  box-shadow: var(--vm-shadow-elevated);
   display: grid;
   gap: var(--vm-space-4);
 }
@@ -1852,7 +1775,7 @@ img {
   padding: var(--vm-space-4);
   border-radius: var(--vm-radius-md);
   border: 1px solid var(--vm-border-strong);
-  background: linear-gradient(145deg, rgba(22, 35, 28, 0.72), rgba(10, 13, 11, 0.88));
+  background-color: var(--vm-bg-surface);
 }
 
 .vm-admin-contrast-grid {
@@ -2487,43 +2410,6 @@ html {
   }
 }
 
-@keyframes vmHorizonSweep {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: translate3d(-8%, 0, 0) scaleX(0.96);
-  }
-  50% {
-    opacity: 0.88;
-    transform: translate3d(8%, 0, 0) scaleX(1.04);
-  }
-}
-
-@keyframes vmAmbientFloat {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    transform: translate3d(0, -6px, 0);
-  }
-}
-
-@keyframes vmPulseRing {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.85;
-  }
-  70% {
-    transform: scale(1.85);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.85);
-    opacity: 0;
-  }
-}
-
 @keyframes vmSurfaceEnter {
   from {
     opacity: 0;
@@ -2546,21 +2432,19 @@ html {
   }
 }
 
-/* ScrollReveal progresivo fuera del hilo principal */
+/* Movimiento tasteskill: al entrar en la pantalla nada se desvanece ni se eleva.
+   Las clases se conservan para los test y el markup, pero no ocultan contenido:
+   el contenido se pinta desde el primer fotograma, siempre visible. */
 .vm-reveal {
-  opacity: 0;
-  transition:
-    opacity 520ms var(--vm-ease-out) var(--vm-reveal-delay, 0ms),
-    transform 520ms var(--vm-ease-out) var(--vm-reveal-delay, 0ms);
-  will-change: opacity, transform;
+  /* sin estado oculto: see-through para ScrollReveal */
 }
 
 .vm-reveal--up {
-  transform: translate3d(0, 18px, 0);
+  transform: none;
 }
 
 .vm-reveal--scale {
-  transform: translate3d(0, 12px, 0) scale(0.98);
+  transform: none;
 }
 
 .vm-reveal--fade {
@@ -2569,7 +2453,7 @@ html {
 
 .vm-reveal.is-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: none;
 }
 
 /* Entrada suave al cambiar pestañas, colecciones o calculadoras */
@@ -2583,10 +2467,7 @@ html {
   overflow: hidden;
   border-bottom: 1px solid var(--vm-border-subtle);
   padding: clamp(1.75rem, 5.5vw, 4.6rem) 0 clamp(2rem, 4.8vw, 3.9rem);
-  background:
-    radial-gradient(ellipse 75% 58% at 76% 18%, rgba(23, 97, 62, 0.24), transparent 72%),
-    radial-gradient(ellipse 60% 50% at 15% 0%, rgba(53, 200, 121, 0.09), transparent 66%),
-    linear-gradient(180deg, var(--vm-bg-primary) 0%, var(--vm-bg-surface) 100%);
+  background-color: var(--vm-bg-primary);
 }
 
 /* Fila de señales del héroe: reserva su altura final desde el primer pintado.
@@ -2607,34 +2488,8 @@ html {
   }
 }
 
-.vm-hero-ambient-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.55;
-  background:
-    radial-gradient(ellipse 52% 38% at 72% 48%, rgba(53, 200, 121, 0.12), transparent 72%),
-    linear-gradient(125deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%);
-}
-
-.vm-hero-horizon-beam {
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 0;
-  height: 2px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(53, 200, 121, 0.16) 22%,
-    var(--vm-brand-accent) 50%,
-    rgba(53, 200, 121, 0.16) 78%,
-    transparent 100%
-  );
-  animation: vmHorizonSweep 9s var(--vm-ease-in-out) infinite;
-}
-
+/* Señales de transición y entrada del héroe: nada se desplaza al hacer scroll,
+   solo la entrada única del héroe y sus líneas (tasteskill + Emil). */
 .vm-hero-stagger-1 {
   animation: vmHeroRevealUp 460ms var(--vm-ease-out) 0ms both;
 }
@@ -2664,20 +2519,16 @@ html {
   border-radius: var(--vm-radius-xl);
   overflow: hidden;
   border: 1px solid var(--vm-border-emerald);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    var(--vm-shadow-elevated);
-  background: linear-gradient(145deg, var(--vm-brand-forest) 0%, var(--vm-bg-surface) 60%, var(--vm-bg-primary) 100%);
   animation: vmHeroFrameEnter 640ms var(--vm-ease-out) 150ms both;
 }
 
 .vm-hero-frame-wrap img {
-  transition: transform 700ms var(--vm-ease-out);
+  transition: transform 600ms var(--vm-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .vm-hero-frame-wrap:hover img {
-    transform: scale(1.035);
+    transform: scale(1.03);
   }
 }
 
@@ -2718,7 +2569,6 @@ html {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  animation: vmAmbientFloat 6.5s ease-in-out infinite;
 }
 
 .vm-live-dot {
@@ -2737,22 +2587,13 @@ html {
   inset: -2px;
   border-radius: 999px;
   border: 1.5px solid var(--vm-brand-accent);
-  animation: vmPulseRing 2.4s var(--vm-ease-out) infinite;
 }
 
 /* Consola de búsqueda rápida flotante en Hero */
 .vm-command-search-dock {
   position: relative;
-  background: linear-gradient(
-    170deg,
-    rgba(22, 46, 34, 0.56) 0%,
-    rgba(9, 14, 11, 0.95) 50%,
-    rgba(5, 7, 6, 0.98) 100%
-  );
+  background-color: var(--vm-bg-elevated);
   border: 1px solid var(--vm-border-strong);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    var(--vm-shadow-elevated);
   animation: vmHeroRevealUp 580ms var(--vm-ease-out) 230ms both;
 }
 
@@ -2760,30 +2601,12 @@ html {
   border-color: var(--vm-border-emerald);
 }
 
-/* Superficie Spotlight interactiva con puntero fino */
+/* Superficie Spotlight: plano. El resplandor siguiendo al puntero era decoración
+   sin propósito (Emil: mouse-tracking decorativo; tasteskill: una dirección, sin
+   glow). Queda la superficie, sin reflejo. */
 .vm-spotlight-surface {
   position: relative;
   overflow: hidden;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .vm-spotlight-surface::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 260ms var(--vm-ease-out);
-    background: radial-gradient(
-      340px circle at var(--vm-spot-x, 50%) var(--vm-spot-y, 50%),
-      rgba(53, 200, 121, 0.10),
-      transparent 72%
-    );
-  }
-
-  .vm-spotlight-surface:hover::after {
-    opacity: 1;
-  }
 }
 
 /* Tarjeta de vehículo de escaparate con micro-zoom fotográfico y elevación GPU */
@@ -2810,7 +2633,7 @@ html {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 460ms var(--vm-ease-out);
+  transition: transform 600ms var(--vm-ease-out);
 }
 
 .vm-vehicle-card-media::after {
@@ -2827,12 +2650,11 @@ html {
 @media (hover: hover) and (pointer: fine) {
   .vm-vehicle-card:hover {
     border-color: var(--vm-border-emerald);
-    transform: translateY(-4px);
-    box-shadow: var(--vm-shadow-elevated);
+    transform: translateY(-2px);
   }
 
   .vm-vehicle-card:hover .vm-vehicle-card-media img {
-    transform: scale(1.045);
+    transform: scale(1.03);
   }
 }
 
@@ -2872,14 +2694,10 @@ html {
   gap: 18px;
   border-radius: var(--vm-radius-xl);
   border: 1px solid var(--vm-border-strong);
-  background:
-    radial-gradient(ellipse 80% 70% at 100% 0%, rgba(23, 97, 62, 0.26), transparent 65%),
-    linear-gradient(160deg, rgba(16, 61, 43, 0.24) 0%, var(--vm-bg-surface) 56%, var(--vm-bg-primary) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--vm-shadow-card);
+  background-color: var(--vm-bg-surface);
   transition:
     border-color 240ms var(--vm-ease-out),
-    transform 240ms var(--vm-ease-out),
-    box-shadow 240ms var(--vm-ease-out);
+    transform 240ms var(--vm-ease-out);
 }
 
 .vm-segment-portal-arrow {
@@ -2902,8 +2720,7 @@ html {
 @media (hover: hover) and (pointer: fine) {
   .vm-segment-portal:hover {
     border-color: var(--vm-brand-accent);
-    transform: translateY(-3px);
-    box-shadow: var(--vm-shadow-elevated);
+    transform: translateY(-2px);
   }
 
   .vm-segment-portal:hover .vm-segment-portal-arrow {
@@ -2927,12 +2744,7 @@ html {
   width: 100%;
   transform-origin: left center;
   border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    rgba(53, 200, 121, 0.38) 0%,
-    var(--vm-brand-accent) 52%,
-    rgba(229, 178, 74, 0.82) 100%
-  );
+  background-color: var(--vm-brand-accent);
   animation: vmGaugeGrow 520ms var(--vm-ease-out) both;
 }
 
@@ -2946,7 +2758,7 @@ html {
 .vm-quick-spec-pill {
   padding: 10px 12px;
   border-radius: var(--vm-radius-md);
-  background: linear-gradient(165deg, rgba(16, 61, 43, 0.20) 0%, var(--vm-bg-surface) 100%);
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-subtle);
   display: flex;
   flex-direction: column;
@@ -2957,7 +2769,7 @@ html {
 /* Acordeones FAQ elegantes */
 .vm-faq-details {
   border-radius: var(--vm-radius-md);
-  background: linear-gradient(165deg, rgba(25, 35, 29, 0.45) 0%, var(--vm-bg-surface) 100%);
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-subtle);
   padding: 14px 18px;
   transition: border-color 180ms var(--vm-ease-out), background-color 180ms var(--vm-ease-out);
@@ -2965,7 +2777,7 @@ html {
 
 .vm-faq-details[open] {
   border-color: var(--vm-border-emerald);
-  background: linear-gradient(165deg, rgba(16, 61, 43, 0.28) 0%, var(--vm-bg-surface) 100%);
+  background-color: rgba(16, 61, 43, 0.28);
 }
 
 .vm-faq-details summary {
@@ -2998,10 +2810,7 @@ html {
   padding: clamp(16px, 2.6vw, 24px);
   border-radius: var(--vm-radius-xl);
   border: 1px solid var(--vm-border-subtle);
-  background:
-    radial-gradient(ellipse 65% 80% at 95% 0%, rgba(23, 97, 62, 0.20), transparent 68%),
-    linear-gradient(165deg, rgba(16, 61, 43, 0.16) 0%, var(--vm-bg-surface) 60%, var(--vm-bg-primary) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), var(--vm-shadow-card);
+  background-color: var(--vm-bg-surface);
   margin-bottom: 20px;
 }
 
@@ -3079,7 +2888,7 @@ html {
 .vm-readiness-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--vm-brand-forest) 0%, var(--vm-brand-accent) 100%);
+  background-color: var(--vm-brand-accent);
   transform-origin: left center;
   transition: transform 280ms var(--vm-ease-out);
 }
@@ -3107,7 +2916,7 @@ html {
 .vm-hero-slide-progress-bar {
   width: 100%;
   height: 100%;
-  background: linear-gradient(90deg, var(--vm-brand-forest) 0%, var(--vm-brand-accent) 100%);
+  background-color: var(--vm-brand-accent);
   transform-origin: left center;
   animation: vmHeroSlideProgress 5400ms linear forwards;
 }
@@ -3125,12 +2934,7 @@ html {
   position: relative;
   padding: 18px 20px;
   border-radius: var(--vm-radius-md);
-  background: linear-gradient(
-    155deg,
-    rgba(16, 61, 43, 0.24) 0%,
-    var(--vm-bg-surface) 60%,
-    var(--vm-bg-primary) 100%
-  );
+  background-color: var(--vm-bg-surface);
   border: 1px solid var(--vm-border-subtle);
   display: grid;
   gap: 8px;
@@ -3140,7 +2944,7 @@ html {
 
 @media (hover: hover) and (pointer: fine) {
   .vm-journey-step-card:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2px);
     border-color: var(--vm-border-emerald);
   }
 }

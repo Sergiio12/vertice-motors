@@ -779,7 +779,7 @@ export const CompareComparisonSurface: React.FC<{
           style={{
             padding: "12px 16px",
             borderRadius: "var(--vm-radius-md)",
-            background: "linear-gradient(135deg, rgba(16, 61, 43, 0.45), rgba(9, 13, 10, 0.92))",
+            background: "var(--vm-bg-surface)",
             border: "1px solid var(--vm-border-emerald)",
             display: "flex",
             flexWrap: "wrap",

@@ -388,7 +388,7 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
         style={{
           display: "grid",
           gap: "10px",
-          background: "linear-gradient(135deg, var(--vm-bg-secondary) 0%, var(--vm-bg-elevated) 100%)",
+          background: "var(--vm-bg-surface)",
         }}
       >
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>

@@ -863,7 +863,7 @@ export const AdminConfigCenterTab: React.FC = () => {
           justifyContent: "space-between",
           alignItems: "center",
           gap: "var(--vm-space-4)",
-          background: "linear-gradient(135deg, var(--vm-bg-surface), var(--vm-brand-forest))",
+          background: "var(--vm-bg-surface)",
         }}
       >
         <div>

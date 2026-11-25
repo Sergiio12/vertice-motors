@@ -173,8 +173,7 @@ const VehicleCardInner: React.FC<Props> = ({ vehicle, onToggleFavorite, compact 
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                background:
-                  "radial-gradient(circle at 50% 35%, rgba(23, 97, 62, 0.25), transparent 70%), var(--vm-bg-primary)",
+                background: "var(--vm-bg-surface)",
                 color: "var(--vm-text-secondary)",
                 fontSize: "0.875rem",
                 fontWeight: 600,
