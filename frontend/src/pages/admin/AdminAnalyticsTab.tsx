@@ -595,7 +595,7 @@ export const AdminAnalyticsTab: React.FC = () => {
                         backgroundColor: "var(--vm-brand-accent)",
                         transform: `scaleX(${Math.max(0.06, Math.min(1, row.bar_width_pct / 100))})`,
                         transformOrigin: "left",
-                        transition: "transform 280ms var(--ease-out)",
+                        transition: "transform 280ms var(--vm-ease-out)",
                       }}
                     />
                   </div>

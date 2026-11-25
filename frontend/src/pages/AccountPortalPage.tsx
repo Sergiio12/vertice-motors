@@ -1518,7 +1518,7 @@ export const AccountPortalPage: React.FC = () => {
                             backgroundColor: "var(--vm-brand-accent)",
                             transform: `scaleX(${Math.max(0.08, Math.min(1, qualityReports[item.public_id].score_pct / 100))})`,
                             transformOrigin: "left",
-                            transition: "transform 280ms var(--ease-out)",
+                            transition: "transform 280ms var(--vm-ease-out)",
                           }}
                         />
                       </div>
