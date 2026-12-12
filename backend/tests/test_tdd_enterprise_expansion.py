@@ -1,7 +1,7 @@
 """
 Suite TDD (Red -> Green -> Refactor) para la expansión empresarial escalable de VÉRTICE Motors:
 1. Alertas de búsqueda guardadas, centro de notificaciones in-app y bajadas de precio.
-2. Transactional Outbox asíncrono, firma HMAC-SHA256 y protección anti-SSRF en webhooks.
+2. Transactional Outbox asíncrono con reintentos, dead-letter y recuperación de bloqueos.
 3. Códigos MFA de respaldo de un solo uso hasheados con Argon2id.
 4. Cadena criptográfica SHA-256 anti-manipulación en registros de auditoría.
 5. Motor de diferencias (diff) entre versiones de configuración, importación/exportación CSV anti-inyección y analítica ejecutiva.
@@ -267,27 +267,8 @@ def test_notifications_mark_read_and_two_way_inquiry_reply(users):
 
 
 @pytest.mark.django_db
-def test_transactional_outbox_worker_hmac_signing_and_ssrf_protection(seeded_db):
+def test_transactional_outbox_worker_delivers_email_notifications(seeded_db):
     from apps.notifications.models import OutboxEvent
-    from apps.notifications.webhooks import sign_webhook_payload, validate_safe_webhook_url
-
-    # Protección anti-SSRF estricta: rechaza HTTP plano, localhost, loopback, metadatos cloud e IPs privadas RFC1918
-    for unsafe_url in [
-        "http://hooks.operador-motor.es/vertice",
-        "https://localhost/webhook",
-        "https://127.0.0.1:8080/webhook",
-        "https://169.254.169.254/latest/meta-data/",
-        "https://10.12.0.5/internal",
-        "https://192.168.1.20/hook",
-        "https://172.20.0.10/hook",
-    ]:
-        with pytest.raises(ValueError):
-            validate_safe_webhook_url(unsafe_url)
-
-    assert validate_safe_webhook_url("https://erp.operador-motor.es/webhooks/vertice") is True
-
-    sig = sign_webhook_payload(secret="shared-test-key", timestamp="1730000000", raw_body=b'{"event":"test"}')
-    assert sig.startswith("sha256=") and len(sig) == 71
 
     ev = OutboxEvent.objects.create(
         event_type="email.notification",

@@ -2,7 +2,7 @@
 
 Garantiza en el backend que la administración de la plataforma sea 100 % funcional:
 1. El hub administrativo (/api/v1/admin/config/) oculta secciones y parámetros técnicos de infraestructura
-   (caché, almacenamiento en disco/CDN, webhooks, JSON-LD, robots internos, locales técnicos, seguridad de bajo nivel)
+   (caché, almacenamiento en disco/CDN, JSON-LD, robots internos, locales técnicos, seguridad de bajo nivel)
    y rechaza con HTTP 403 cualquier intento de mutarlos.
 2. El panel analítico (/api/v1/admin/analytics/overview/) expone únicamente indicadores comerciales y operativos
    (inventario, valor de cartera, consultas, tasa de respuesta, citas y comunidad), sin colas Outbox ni hashes SHA-256.

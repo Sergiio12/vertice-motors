@@ -136,7 +136,7 @@ export const ReauthModal: React.FC<ReauthModalProps> = ({ open, onClose, onVerif
         </div>
 
         <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-          {reason || "Esta operación privilegiada exige verificar nuevamente su contraseña y código MFA."}
+          {reason || "Esta operación privilegiada exige confirmar su contraseña y, si está activo, su código de verificación."}
         </p>
 
         {error && (
@@ -162,7 +162,7 @@ export const ReauthModal: React.FC<ReauthModalProps> = ({ open, onClose, onVerif
             />
           </div>
 
-          {user?.requires_mfa && user.mfa_enabled && (
+          {user?.mfa_enabled && (
             <div className="vm-field">
               <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
                 <label htmlFor="reauth-totp" className="vm-label" style={{ marginBottom: 0 }}>

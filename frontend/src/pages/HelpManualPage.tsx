@@ -143,7 +143,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
     steps: [
       "Tus búsquedas, filtros, mensajes, teléfonos y datos sensibles viajan protegidos mediante canal cifrado extremo a extremo y se guardan cifrados en base de datos.",
       "En «Mi cuenta → Perfil y seguridad» puedes ver desde qué ordenadores o móviles tienes sesión abierta y cerrarlos con un solo clic.",
-      "Desde esa misma pestaña puedes descargar una copia completa de tus datos (derecho RGPD), gestionar tus códigos MFA de respaldo o dar de baja tu cuenta cuando quieras.",
+      "Desde esa misma pestaña puedes activar o desactivar la verificación en dos pasos (Microsoft Authenticator o compatible), descargar una copia completa de tus datos (derecho RGPD), gestionar tus códigos de respaldo o dar de baja tu cuenta cuando quieras.",
       "Si detectas cualquier anuncio con datos erróneos, pulsa «Reportar incidencia en este anuncio» dentro de su ficha para que administración lo revise de inmediato.",
     ],
     ctaLabel: "Revisar seguridad de mi cuenta",
@@ -158,7 +158,7 @@ const MANUAL_TOPICS: ManualTopic[] = [
     summary:
       "El rol Administrador dispone de acceso completo a toda la plataforma, personalización del 100 % de colores, formas y textos, y una barra superior negra con resumen funcional a la izquierda y acceso a Administración a la derecha.",
     steps: [
-      "Al iniciar sesión como Administrador con doble factor MFA, aparece arriba una barra negra con indicadores exclusivamente funcionales desplazados a la izquierda y el botón «Administración» en el extremo derecho.",
+      "Al iniciar sesión como Administrador (con verificación en dos pasos si la cuenta o la política lo exige), aparece arriba una barra negra con indicadores exclusivamente funcionales desplazados a la izquierda y el botón «Administración» en el extremo derecho.",
       "Desde «Administración» o desde cualquier ficha de vehículo puedes editar cualquier elemento, moverlo a borrador, aprobar solicitudes o eliminarlo definitivamente.",
       "En la sección de cuentas puedes gestionar todos los usuarios, alternar el rol (Usuario / Administrador), sancionar o suspender cuentas con motivo registrado, reactivarlas o eliminarlas.",
       "En «Personalización» puedes configurar el 100 % de colores, formas visuales (bordes, botones, densidad) y modificar o vaciar/ocultar cualquier texto de la plataforma.",

@@ -122,8 +122,8 @@ class SecurityHeadersAndSessionMiddleware:
 
                     if (
                         not path.startswith("/api/v1/admin/security/lock-session/")
-                        and user.requires_admin_mfa()
-                        and bool(request.session.get("vm_mfa_verified", False))
+                        and user.role_slug == "admin"
+                        and user.mfa_enabled
                     ):
                         from apps.platform_config.services import get_published_section
 

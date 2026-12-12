@@ -227,7 +227,9 @@ def test_admin_revoke_user_sessions_and_deleting_second_admin_requires_reauth(us
     admin_reauth = login_api_client(admin, "SafePassword!2026#Adm", complete_mfa=True, reauth=True)
     del_with_reauth = admin_reauth.delete(f"/api/v1/admin/users/{second_admin.public_id}/")
     assert del_with_reauth.status_code == 204
-    assert not User.objects.filter(pk=second_admin.pk).exists()
+    second_admin.refresh_from_db()
+    assert second_admin.account_status == "deleted"
+    assert not second_admin.is_active
 
 
 @pytest.mark.django_db

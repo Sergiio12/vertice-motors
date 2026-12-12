@@ -5,7 +5,7 @@ El frontend jamás realiza operaciones financieras, tributarias ni de ranking co
 from __future__ import annotations
 
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -1779,6 +1779,7 @@ def compute_seller_listing_quality_score(listing: Any) -> dict[str, Any]:
         grade = "Anuncio con margen de mejora comercial"
 
     from django.db.models import Q
+
     from apps.catalog.models import SellerContactRequest
     from apps.notifications.models import SavedSearchAlert
 
@@ -2576,12 +2577,13 @@ def _ics_escape(raw_value: Any, max_len: int = 240) -> str:
 
 def build_appointment_ics_payload(appt: Any) -> dict[str, str]:
     """Genera un archivo RFC 5545 .ics seguro y listo para importar en calendario móvil o de escritorio."""
-    from datetime import datetime, timedelta, timezone as dt_tz
+    from datetime import timedelta
+
     from django.utils import timezone
 
-    start_utc = appt.scheduled_for.astimezone(dt_tz.utc)
+    start_utc = appt.scheduled_for.astimezone(UTC)
     end_utc = start_utc + timedelta(minutes=60)
-    stamp_utc = timezone.now().astimezone(dt_tz.utc)
+    stamp_utc = timezone.now().astimezone(UTC)
 
     kind_map = {
         "visita_presencial": "Visita presencial",
@@ -2757,7 +2759,7 @@ def build_vehicle_contract_draft(
             f"PRIMERA — Identificación del vehículo: {listing.title} · Marca: {listing.brand.name} · Modelo: {listing.model_name} · Año de matriculación: {listing.year} · Potencia: {listing.power_cv} CV · Combustible: {listing.fuel_type} · Transmisión: {listing.transmission} · Color: {listing.color or 'Declarado en ficha'} · Distintivo: {badge['label']} · Matrícula: [Indicar matrícula] · Bastidor (VIN): [Indicar 17 caracteres VIN].",
             f"SEGUNDA — Kilometraje y estado conocido: El vehículo cuenta en el momento de la entrega con {listing.mileage_km:,} km declarados en odómetro, habiendo podido la parte compradora examinar su estado exterior, interior y mecánico.".replace(",", "."),
             f"TERCERA — Precio y medio de pago: Las partes pactan un precio cierto de compraventa de {_fmt_eur_es(price)}, que se abona mediante transferencia bancaria trazable / medio acordado en unidad de acto con la entrega de llaves y documentación.",
-            f"CUARTA — Ausencia de cargas y gravámenes: La parte vendedora declara bajo su responsabilidad que el vehículo es de su legítima propiedad y se transmite libre de cargas, embargos, precintos, reservas de dominio e impuestos municipales (IVTM) vencidos pendientes.",
+            "CUARTA — Ausencia de cargas y gravámenes: La parte vendedora declara bajo su responsabilidad que el vehículo es de su legítima propiedad y se transmite libre de cargas, embargos, precintos, reservas de dominio e impuestos municipales (IVTM) vencidos pendientes.",
             f"QUINTA — Régimen legal aplicable: La operación se rige por {legal_regime}.",
             f"SEXTA — Cambio de titularidad en la DGT e impuestos ({transfer['region']}): Las partes formalizarán la notificación de venta y solicitud de cambio de titularidad ante la Dirección General de Tráfico (DGT) en el plazo máximo de 15 a 30 días, previa liquidación de {tax_label_es} ({_fmt_eur_es(transfer['itp_tax_eur'])}) y tasa oficial DGT ({_fmt_eur_es(transfer['dgt_fee_eur'])}; coste total orientativo llave en mano: {_fmt_eur_es(transfer['total_acquisition_eur'])}).",
             "SÉPTIMA — Documentación entregada en el acto: Permiso de circulación, tarjeta de inspección técnica (ITV), juegos de llaves disponibles ([1 / 2] juegos) y justificante del último recibo del impuesto municipal de circulación.",

@@ -20,7 +20,7 @@ RUN pip install --upgrade pip && pip install -r /app/requirements.txt
 
 COPY --chown=vertice:vertice . /app
 
-RUN mkdir -p /app/media /app/staticfiles && chown -R vertice:vertice /app/media /app/staticfiles
+RUN mkdir -p /app/media_uploads /app/staticfiles && chown -R vertice:vertice /app/media_uploads /app/staticfiles
 
 USER vertice
 

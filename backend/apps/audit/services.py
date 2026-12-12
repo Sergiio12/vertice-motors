@@ -8,7 +8,7 @@ from datetime import UTC
 from typing import Any
 
 from django.conf import settings
-from django.db import OperationalError, transaction
+from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
@@ -123,6 +123,11 @@ def record_audit_event(
     for attempt in range(4):
         try:
             with transaction.atomic():
+                # El bloqueo de la última fila no protege una tabla vacía y puede producir dos raíces.
+                # Un advisory lock por transacción serializa la cadena también en PostgreSQL.
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [20261209])
                 last_hash = (
                     AuditLog.objects.select_for_update()
                     .order_by("-id")

@@ -8,6 +8,9 @@ urlpatterns = [
     path("auth/register/", views.RegisterView.as_view(), name="auth-register"),
     path("auth/login/", views.LoginView.as_view(), name="auth-login"),
     path("auth/mfa/verify/", views.MfaVerifyView.as_view(), name="auth-mfa-verify"),
+    path("auth/mfa/setup/", views.MfaSetupView.as_view(), name="auth-mfa-setup"),
+    path("auth/mfa/enable/", views.MfaEnableViewView.as_view(), name="auth-mfa-enable"),
+    path("auth/mfa/disable/", views.MfaDisableView.as_view(), name="auth-mfa-disable"),
     path("auth/mfa/backup-codes/", views.MfaBackupCodesStatusView.as_view(), name="auth-mfa-backup-status"),
     path(
         "auth/mfa/backup-codes/regenerate/",

@@ -57,7 +57,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
         return str(obj.get_role_definition().get("name", obj.role_slug))
 
     def get_requires_mfa(self, obj: User) -> bool:
-        return obj.requires_admin_mfa()
+        return bool(obj.mfa_enabled or obj.requires_admin_mfa())
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):

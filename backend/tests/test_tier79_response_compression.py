@@ -16,8 +16,8 @@ from django.test import Client
 from vertice_config.compression import (
     GZIP_LEVEL,
     MIN_COMPRESS_BYTES,
-    accepts_gzip,
     JsonResponseCompressionMiddleware,
+    accepts_gzip,
 )
 
 PUBLIC_ENDPOINTS = (

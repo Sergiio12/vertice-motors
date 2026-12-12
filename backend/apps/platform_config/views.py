@@ -559,7 +559,8 @@ class AdminStatusRibbonView(APIView):
                     f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status = %s), "
                     f"(SELECT COUNT(*) FROM {appt_tbl} WHERE status = %s), "
                     f"(SELECT has_unpublished_changes FROM {cfg_tbl} WHERE singleton_key = %s LIMIT 1), "
-                    f"(SELECT COUNT(*) FROM {notif_tbl} WHERE recipient_id = %s AND NOT is_read)",
+                    f"(SELECT COUNT(*) FROM {notif_tbl} WHERE recipient_id = %s AND NOT is_read), "
+                    f"(SELECT COUNT(*) FROM {inq_tbl} WHERE status IN (%s, %s))",
                     [
                         "published",
                         "draft",
@@ -572,6 +573,8 @@ class AdminStatusRibbonView(APIView):
                         "pending",
                         "primary",
                         int(request.user.id),
+                        "new",
+                        "read",
                     ],
                 )
                 row = cur.fetchone()
@@ -597,6 +600,7 @@ class AdminStatusRibbonView(APIView):
                 "pending_valuations": int(row[5] or 0),
                 "open_reports": int(row[6] or 0),
                 "unread_inquiries": int(row[7] or 0),
+                "pending_inquiries": int(row[11] or 0),
                 "pending_appointments": int(row[8] or 0),
                 "has_unpublished_draft": bool(row[9]),
             }

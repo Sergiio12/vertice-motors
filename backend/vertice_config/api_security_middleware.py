@@ -27,6 +27,7 @@ from vertice_config.crypto import (
     verify_channel_request_mac,
 )
 
+
 def _normalize_etag(value: str) -> str:
     """Quita el prefijo de validador débil (``W/``) para poder comparar por contenido."""
     token = (value or "").strip()

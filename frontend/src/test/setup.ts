@@ -13,3 +13,9 @@ import { configure } from "@testing-library/react";
 configure({ asyncUtilTimeout: 8000 });
 
 HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+
+// La suite histórica valida la interfaz completa (modo legado). El modo simple se prueba
+// de forma explícita en tier82.simple_mode.test.tsx, que fuerza simple_mode=true en su mock.
+import { PUBLIC_CONFIG_DEFAULTS as TEST_PUBLIC_DEFAULTS } from "../utils/publicConfigCache";
+TEST_PUBLIC_DEFAULTS.sections.modules_features.simple_mode = false;

@@ -64,6 +64,7 @@ def test_tier51_admin_status_ribbon_returns_unread_and_pending_counts(users):
     assert fn_clean["pending_requests"] == 0
     assert fn_clean["open_reports"] == 0
     assert fn_clean["unread_inquiries"] == 0
+    assert fn_clean["pending_inquiries"] == 0
     assert fn_clean["pending_appointments"] == 0
     assert fn_clean["unread_notifications"] == 0
     assert fn_clean["unread_total"] == 0
@@ -113,6 +114,14 @@ def test_tier51_admin_status_ribbon_returns_unread_and_pending_counts(users):
         message="Consulta nueva sin leer.",
         status="new",
     )
+    SellerContactRequest.objects.create(
+        listing=v_pub,
+        sender_name="Comprador",
+        sender_email="comprador@ejemplo.es",
+        topic="estado",
+        message="Consulta leída pendiente de atender.",
+        status="read",
+    )
     ViewingAppointment.objects.create(
         listing=v_pub,
         requester_name="Comprador",
@@ -141,6 +150,7 @@ def test_tier51_admin_status_ribbon_returns_unread_and_pending_counts(users):
     assert fn_active["pending_requests"] == 1
     assert fn_active["open_reports"] == 1
     assert fn_active["unread_inquiries"] == 1
+    assert fn_active["pending_inquiries"] == 2
     assert fn_active["pending_appointments"] == 1
     assert fn_active["unread_notifications"] == 1
     assert fn_active["unread_total"] == 2

@@ -130,6 +130,10 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
   const [emergencyScope, setEmergencyScope] = useState<"everyone_except_current" | "other_admins" | "all_users">(
     "everyone_except_current"
   );
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadPosture = useCallback(async () => {
     setLoading(true);
@@ -150,6 +154,31 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
   useEffect(() => {
     void loadPosture();
   }, [loadPosture]);
+
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPasswordMessage(null);
+    setPasswordBusy(true);
+    try {
+      await apiRequest("/api/v1/auth/password/change/", {
+        method: "POST",
+        body: { current_password: currentPassword, new_password: newPassword },
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setPasswordMessage({
+        ok: true,
+        text: "Contraseña actualizada. El resto de sesiones se han cerrado.",
+      });
+    } catch (err) {
+      setPasswordMessage({
+        ok: false,
+        text: err instanceof ApiRequestError ? err.message : "No se pudo actualizar la contraseña.",
+      });
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
 
   const handleRegenerateBackupCodes = async () => {
     setStatusMessage(null);
@@ -382,6 +411,60 @@ export const AdminSecurityCenterTab: React.FC<AdminSecurityCenterTabProps> = ({
           {statusMessage.text}
         </div>
       )}
+
+      <section className="vm-panel" style={{ display: "grid", gap: "12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <KeyRound size={18} style={{ color: "var(--vm-brand-accent)" }} aria-hidden="true" />
+          <strong>Cambiar contraseña</strong>
+        </div>
+        <p style={{ margin: 0, color: "var(--vm-text-secondary)", fontSize: "0.86rem" }}>
+          Actualiza la contraseña de administración. Se mantendrá esta sesión y se cerrarán las demás.
+        </p>
+        <form onSubmit={handleChangePassword} style={{ display: "grid", gap: "10px", maxWidth: "520px" }}>
+          <div>
+            <label htmlFor="admin-pwd-current" className="vm-label">
+              Contraseña actual
+            </label>
+            <input
+              id="admin-pwd-current"
+              className="vm-input"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="admin-pwd-new" className="vm-label">
+              Nueva contraseña (mínimo 10 caracteres)
+            </label>
+            <input
+              id="admin-pwd-new"
+              className="vm-input"
+              type="password"
+              autoComplete="new-password"
+              minLength={10}
+              required
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+          </div>
+          {passwordMessage && (
+            <div
+              role={passwordMessage.ok ? "status" : "alert"}
+              className={`vm-alert ${passwordMessage.ok ? "vm-alert-success" : "vm-alert-error"}`}
+            >
+              {passwordMessage.text}
+            </div>
+          )}
+          <div>
+            <button type="submit" className="vm-btn vm-btn-primary" disabled={passwordBusy}>
+              {passwordBusy ? "Actualizando..." : "Actualizar contraseña"}
+            </button>
+          </div>
+        </form>
+      </section>
 
       <section
         className="vm-panel"

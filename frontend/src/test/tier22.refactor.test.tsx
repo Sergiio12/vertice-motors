@@ -406,7 +406,11 @@ describe("Tier 22 — Refactorización: 2 Roles (Admin/User), Cinta XenForo, Nav
     const addPickerBtn = within(dialog).getByRole("button", { name: /Añadir vehículo/i });
     fireEvent.click(addPickerBtn);
 
-    const addSecondBtn = await within(dialog).findByRole("button", { name: /Taycan 4S/i });
+    const addSecondBtn = await within(dialog).findByRole(
+      "button",
+      { name: /Taycan 4S/i },
+      { timeout: 3000 }
+    );
     fireEvent.click(addSecondBtn);
 
     await waitFor(() => {

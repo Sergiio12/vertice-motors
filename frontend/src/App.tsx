@@ -1,12 +1,14 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { PlatformProvider } from "./context/PlatformContext";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { PlatformProvider, usePlatform } from "./context/PlatformContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { SimpleHeader } from "./components/SimpleHeader";
+import { SimpleFooter } from "./components/SimpleFooter";
 import { CompareProvider, useCompare } from "./context/CompareContext";
+import { ToastProvider } from "./context/ToastContext";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import { CompareDock } from "./components/CompareDock";
-import { HomePage } from "./pages/HomePage";
 
 // Carga diferida de rutas y superficies pesadas para reducir al máximo el bundle inicial de portada
 const CompareModal = lazy(() =>
@@ -16,6 +18,9 @@ const CompareModal = lazy(() =>
 // no descargan su código (menos bytes en el arranque de la portada pública).
 const AdminStatusRibbon = lazy(() =>
   import("./components/AdminStatusRibbon").then((m) => ({ default: m.AdminStatusRibbon }))
+);
+const HomePage = lazy(() =>
+  import("./pages/HomePage").then((m) => ({ default: m.HomePage }))
 );
 const CatalogPage = lazy(() =>
   import("./pages/CatalogPage").then((m) => ({ default: m.CatalogPage }))
@@ -43,6 +48,21 @@ const HelpManualPage = lazy(() =>
 );
 const NotFoundPage = lazy(() =>
   import("./pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage }))
+);
+const SimpleHomePage = lazy(() =>
+  import("./pages/simple/SimpleHomePage").then((m) => ({ default: m.SimpleHomePage }))
+);
+const SimpleCatalogPage = lazy(() =>
+  import("./pages/simple/SimpleCatalogPage").then((m) => ({ default: m.SimpleCatalogPage }))
+);
+const SimpleVehicleDetailPage = lazy(() =>
+  import("./pages/simple/SimpleVehicleDetailPage").then((m) => ({ default: m.SimpleVehicleDetailPage }))
+);
+const SimpleAuthPage = lazy(() =>
+  import("./pages/simple/SimpleAuthPage").then((m) => ({ default: m.SimpleAuthPage }))
+);
+const SimpleAccountPage = lazy(() =>
+  import("./pages/simple/SimpleAccountPage").then((m) => ({ default: m.SimpleAccountPage }))
 );
 
 const RouteFallback: React.FC = () => (
@@ -81,9 +101,27 @@ const ProtectedRoute: React.FC<{ children: React.ReactElement; requireAdmin?: bo
 
 export const AppShell: React.FC = () => {
   const { compared, isModalOpen } = useCompare();
-  const { user, mfaSatisfied } = useAuth();
-  const hasCompareDock = compared.length > 0 && !isModalOpen;
+  const { user, loading, mfaSatisfied } = useAuth();
+  const { config } = usePlatform();
+  const location = useLocation();
+  const simpleMode = config.sections.modules_features?.simple_mode === true;
+  const requireLogin = simpleMode && config.sections.modules_features?.require_login === true;
+  const hasCompareDock = !simpleMode && compared.length > 0 && !isModalOpen;
   const showAdminRibbon = Boolean(user && user.role_slug === "admin" && mfaSatisfied);
+
+  if (requireLogin && loading) {
+    return <RouteFallback />;
+  }
+
+  const isPublicAuthRoute =
+    location.pathname === "/acceso" ||
+    location.pathname.startsWith("/p/") ||
+    location.pathname.startsWith("/pagina/");
+
+  if (requireLogin && !user && !isPublicAuthRoute) {
+    const next = encodeURIComponent(location.pathname + location.search);
+    return <Navigate to={"/acceso?next=" + next} replace />;
+  }
 
   return (
     <div
@@ -93,32 +131,41 @@ export const AppShell: React.FC = () => {
       <a href="#contenido-principal" className="vm-skip-link skip-link">
         Saltar al contenido principal
       </a>
-      {/* Cabecera superior unificada y permanente: mantiene el header negro de Administración y la barra principal siempre visibles al hacer scroll */}
-      <div className="vm-sticky-chrome">
+      <div className={!simpleMode || showAdminRibbon ? "vm-sticky-chrome" : undefined}>
         {showAdminRibbon && (
-          <Suspense fallback={null}>
-            <AdminStatusRibbon />
+          <Suspense
+            fallback={
+              <div className="vm-admin-ribbon-bar" style={{ minHeight: "38px" }} aria-hidden="true" />
+            }
+          >
+            <AdminStatusRibbon simpleMode={simpleMode} />
           </Suspense>
         )}
-        <Header />
+        {simpleMode ? <SimpleHeader /> : <Header />}
       </div>
-      <main id="contenido-principal" tabIndex={-1} style={{ flex: 1 }}>
+      <main id="contenido-principal" tabIndex={-1} className={simpleMode ? "vm-simple-page" : undefined} style={{ flex: 1 }}>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/catalogo" element={<CatalogPage />} />
-            <Route path="/vehiculo/:slug" element={<VehicleDetailPage />} />
-            <Route path="/comparar" element={<ComparePage />} />
-            <Route path="/acceso" element={<AuthPage />} />
-            <Route path="/ayuda" element={<HelpManualPage />} />
+            <Route path="/" element={simpleMode ? <SimpleHomePage /> : <HomePage />} />
+            <Route path="/catalogo" element={simpleMode ? <SimpleCatalogPage /> : <CatalogPage />} />
+            <Route path="/vehiculo/:slug" element={simpleMode ? <SimpleVehicleDetailPage /> : <VehicleDetailPage />} />
+            <Route path="/comparar" element={simpleMode ? <Navigate to="/catalogo" replace /> : <ComparePage />} />
+            <Route path="/acceso" element={simpleMode ? <SimpleAuthPage /> : <AuthPage />} />
+            <Route path="/ayuda" element={simpleMode ? <Navigate to="/catalogo" replace /> : <HelpManualPage />} />
             <Route path="/p/:slug" element={<PublicContentPage />} />
             <Route path="/pagina/:slug" element={<PublicContentPage />} />
             <Route
               path="/mi-cuenta"
               element={
-                <ProtectedRoute>
-                  <AccountPortalPage />
-                </ProtectedRoute>
+                simpleMode ? (
+                  <ProtectedRoute>
+                    <SimpleAccountPage />
+                  </ProtectedRoute>
+                ) : (
+                  <ProtectedRoute>
+                    <AccountPortalPage />
+                  </ProtectedRoute>
+                )
               }
             />
             <Route
@@ -133,13 +180,13 @@ export const AppShell: React.FC = () => {
           </Routes>
         </Suspense>
       </main>
-      <CompareDock />
-      {isModalOpen && (
+      {!simpleMode && <CompareDock />}
+      {!simpleMode && isModalOpen && (
         <Suspense fallback={null}>
           <CompareModal />
         </Suspense>
       )}
-      <Footer />
+      {simpleMode ? <SimpleFooter /> : <Footer />}
     </div>
   );
 };
@@ -149,9 +196,11 @@ export const App: React.FC = () => {
     <BrowserRouter>
       <PlatformProvider>
         <AuthProvider>
-          <CompareProvider>
-            <AppShell />
-          </CompareProvider>
+          <ToastProvider>
+            <CompareProvider>
+              <AppShell />
+            </CompareProvider>
+          </ToastProvider>
         </AuthProvider>
       </PlatformProvider>
     </BrowserRouter>

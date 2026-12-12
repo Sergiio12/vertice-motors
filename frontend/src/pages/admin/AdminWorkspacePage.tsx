@@ -15,6 +15,7 @@ import { ReauthCountdownBadge } from "../../components/ReauthCountdownBadge";
 import { ResponsiveImage } from "../../components/ResponsiveImage";
 import { useAuth } from "../../context/AuthContext";
 import { usePlatform } from "../../context/PlatformContext";
+import { useToast } from "../../context/ToastContext";
 import type {
   AdminModerationTriageSummary,
   UserProfile,
@@ -48,6 +49,12 @@ const AdminUsersDirectoryTab = React.lazy(() =>
 );
 const AdminValuationsTab = React.lazy(() =>
   import("./AdminValuationsTab").then((m) => ({ default: m.AdminValuationsTab }))
+);
+const AdminInquiriesTab = React.lazy(() =>
+  import("./AdminInquiriesTab").then((m) => ({ default: m.AdminInquiriesTab }))
+);
+const AdminVehiclesTab = React.lazy(() =>
+  import("./AdminVehiclesTab").then((m) => ({ default: m.AdminVehiclesTab }))
 );
 const ReauthModal = React.lazy(() =>
   import("../../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
@@ -145,7 +152,8 @@ export const AdminWorkspacePage: React.FC = () => {
     logout,
     hasPerm,
   } = useAuth();
-  const { formatPrice, formatMileage, metadata } = usePlatform();
+  const { config, formatPrice, formatMileage, metadata } = usePlatform();
+  const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -159,21 +167,38 @@ export const AdminWorkspacePage: React.FC = () => {
   const anyAdminAccess =
     canModerate || canConfig || canSchema || canCms || canUsers || canInternalNotice;
   const mfaLocked = Boolean(user && user.requires_mfa && !mfaSatisfied);
+  const simpleMode = config.sections.modules_features?.simple_mode === true;
+  const [newInquiriesCount, setNewInquiriesCount] = useState(0);
 
-  const defaultTab = canConfig
-    ? "config"
-    : canModerate
-      ? "moderation"
-      : canUsers
+  const defaultTab = simpleMode && canModerate
+    ? "inquiries"
+    : simpleMode && canUsers
+      ? "users"
+      : canConfig
+        ? "config"
+        : canModerate
+          ? "moderation"
+          : canUsers
+            ? "users"
+            : "internal_notice";
+
+  const requestedTab = searchParams.get("tab");
+  // En modo simple la consola queda reducida a Consultas y Cuentas; cualquier otra pestaña
+  // antigua en la URL se resuelve a la primera sección permitida para el usuario.
+  const activeTab = simpleMode
+    ? requestedTab === "inquiries" && canModerate
+      ? "inquiries"
+      : requestedTab === "users" && canUsers
         ? "users"
-        : "internal_notice";
+        : defaultTab
+    : requestedTab ?? defaultTab;
 
-  const activeTab = searchParams.get("tab") ?? defaultTab;
   const setTab = useCallback(
     (tab: string) => {
+      if (simpleMode && tab !== "inquiries" && tab !== "users") return;
       setSearchParams({ tab });
     },
-    [setSearchParams]
+    [setSearchParams, simpleMode]
   );
 
   useEffect(() => {
@@ -231,6 +256,13 @@ export const AdminWorkspacePage: React.FC = () => {
 
   // Seguridad, paleta rápida y desbloqueo MFA en pantalla
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Todo resultado de una acción administrativa se anuncia en el aviso global superior.
+  useEffect(() => {
+    if (feedback?.text) {
+      notify(feedback.text, feedback.ok ? "success" : "error");
+    }
+  }, [feedback, notify]);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [pendingOp, setPendingOp] = useState<(() => Promise<void>) | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -277,19 +309,20 @@ export const AdminWorkspacePage: React.FC = () => {
 
   useEffect(() => {
     if (!user || !anyAdminAccess || mfaLocked) return;
-    if (activeTab === "moderation") void loadModeration().catch(handleSubtabLoadError);
+    if (!simpleMode && activeTab === "moderation") void loadModeration().catch(handleSubtabLoadError);
   }, [
     user,
     anyAdminAccess,
     mfaLocked,
     activeTab,
+    simpleMode,
     loadModeration,
     handleSubtabLoadError,
   ]);
 
   // Atajo global Ctrl+K / Cmd+K para abrir la paleta rápida de administración
   useEffect(() => {
-    if (!user || !anyAdminAccess || mfaLocked) return;
+    if (simpleMode || !user || !anyAdminAccess || mfaLocked) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -300,7 +333,7 @@ export const AdminWorkspacePage: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [user, anyAdminAccess, mfaLocked]);
+  }, [user, anyAdminAccess, mfaLocked, simpleMode]);
 
   useEffect(() => {
     if (!inspectedListing) {
@@ -464,7 +497,7 @@ export const AdminWorkspacePage: React.FC = () => {
         id: "act-lock",
         group: "Seguridad",
         label: "Bloquear consola administrativa ahora",
-        hint: "Exige código MFA para volver a entrar",
+        hint: "Exige confirmación reforzada para volver a entrar",
         onSelect: () => {
           void handleLockConsole();
         },
@@ -1086,51 +1119,67 @@ export const AdminWorkspacePage: React.FC = () => {
       <header className="vm-admin-topbar">
         <div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
-            <h1 style={{ margin: 0, fontSize: "1.65rem" }}>Gestión Comercial de la Tienda</h1>
-            <span className="vm-badge vm-badge-accent">
-              <ShieldCheck size={13} aria-hidden="true" style={{ marginRight: "4px" }} />
-              Acceso MFA verificado
-            </span>
+            <h1 style={{ margin: 0, fontSize: "1.4rem" }}>
+              {simpleMode ? "Panel de administración" : "Gestión Comercial de la Tienda"}
+            </h1>
+            {user.mfa_enabled && mfaSatisfied && (
+              <span className="vm-badge vm-badge-accent">
+                <ShieldCheck size={13} aria-hidden="true" style={{ marginRight: "4px" }} />
+                Verificación en dos pasos activa
+              </span>
+            )}
           </div>
           <p style={{ color: "var(--vm-text-secondary)", marginBottom: 0, fontSize: "0.9rem" }}>
-            Operador activo:{" "}
-            <strong>{user.full_name.replace(/\s*\([^)]*\)\s*$/, "")}</strong> · Perfil:{" "}
-            <strong>{user.role_name}</strong>
+            {simpleMode ? "Sesión de " : "Operador activo: "}
+            <strong>{user.full_name.replace(/\s*\([^)]*\)\s*$/, "")}</strong>
+            {!simpleMode && (
+              <>
+                {" "}· Perfil: <strong>{user.role_name}</strong>
+              </>
+            )}
           </p>
         </div>
 
         <div className="vm-admin-topbar-actions">
-          <ReauthCountdownBadge
-            onRequestReauth={() => {
-              setPendingOp(null);
-              setReauthOpen(true);
-            }}
-          />
+          {simpleMode ? (
+            <Link to="/" className="vm-btn vm-btn-secondary vm-btn-sm">
+              Ver web
+            </Link>
+          ) : (
+            <>
+              <ReauthCountdownBadge
+                onRequestReauth={() => {
+                  setPendingOp(null);
+                  setReauthOpen(true);
+                }}
+              />
 
-          <button
-            type="button"
-            className="vm-btn vm-btn-secondary vm-btn-sm"
-            onClick={() => setPaletteOpen(true)}
-          >
-            <Search size={15} aria-hidden="true" />
-            <span>Ir a…</span>
-            <span className="vm-admin-kbd" aria-hidden="true">
-              Ctrl+K
-            </span>
-          </button>
+              <button
+                type="button"
+                className="vm-btn vm-btn-secondary vm-btn-sm"
+                onClick={() => setPaletteOpen(true)}
+              >
+                <Search size={15} aria-hidden="true" />
+                <span>Ir a…</span>
+                <span className="vm-admin-kbd" aria-hidden="true">
+                  Ctrl+K
+                </span>
+              </button>
 
-          <button
-            type="button"
-            className="vm-btn vm-btn-ghost vm-btn-sm"
-            onClick={() => void handleLockConsole()}
-          >
-            <Lock size={15} aria-hidden="true" />
-            <span>Bloquear consola</span>
-          </button>
+              <button
+                type="button"
+                className="vm-btn vm-btn-ghost vm-btn-sm"
+                onClick={() => void handleLockConsole()}
+              >
+                <Lock size={15} aria-hidden="true" />
+                <span>Bloquear consola</span>
+              </button>
+            </>
+          )}
         </div>
       </header>
 
-      {feedback && (
+      {!simpleMode && feedback && (
         <div
           role="alert"
           className={`vm-alert ${feedback.ok ? "vm-alert-success" : "vm-alert-error"}`}
@@ -1142,8 +1191,32 @@ export const AdminWorkspacePage: React.FC = () => {
 
       <div className="vm-admin-shell">
         <nav aria-label="Módulos de administración" className="vm-admin-sidebar">
-          {(canConfig || canModerate) && (
+          {simpleMode && (
             <div className="vm-admin-nav-group">
+              <span className="vm-admin-nav-group-label">Administración</span>
+              {canModerate && (
+                <button
+                  type="button"
+                  className={"vm-admin-nav-btn " + (activeTab === "inquiries" ? "vm-admin-nav-btn--active" : "")}
+                  onClick={() => setTab("inquiries")}
+                >
+                  <span>Consultas</span>
+                  {newInquiriesCount > 0 && <span className="vm-admin-nav-count">{newInquiriesCount}</span>}
+                </button>
+              )}
+              {canUsers && (
+                <button
+                  type="button"
+                  className={"vm-admin-nav-btn " + (activeTab === "users" ? "vm-admin-nav-btn--active" : "")}
+                  onClick={() => setTab("users")}
+                >
+                  <span>Cuentas</span>
+                </button>
+              )}
+            </div>
+          )}
+          {!simpleMode && (canConfig || canModerate) && (
+            <div className="vm-admin-nav-group" style={{ display: simpleMode ? "none" : undefined }}>
               <span className="vm-admin-nav-group-label">Operación comercial</span>
               {canConfig && (
                 <button
@@ -1196,7 +1269,7 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {(canConfig || canSchema || canCms) && (
-            <div className="vm-admin-nav-group">
+            <div className="vm-admin-nav-group" style={{ display: simpleMode ? "none" : undefined }}>
               <span className="vm-admin-nav-group-label">Tienda y contenidos</span>
               {canConfig && (
                 <button
@@ -1235,7 +1308,7 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {(canUsers || canConfig || canInternalNotice) && (
-            <div className="vm-admin-nav-group">
+            <div className="vm-admin-nav-group" style={{ display: simpleMode ? "none" : undefined }}>
               <span className="vm-admin-nav-group-label">Gobernanza y protección</span>
               {canUsers && (
                 <button
@@ -1275,6 +1348,11 @@ export const AdminWorkspacePage: React.FC = () => {
         </nav>
 
         <div key={activeTab} className="vm-surface-enter" style={{ minWidth: 0 }}>
+          {activeTab === "inquiries" && canModerate && (
+            <Suspense fallback={<AdminSubtabFallback />}>
+              <AdminInquiriesTab onCountChange={setNewInquiriesCount} />
+            </Suspense>
+          )}
           {activeTab === "config" && canConfig && (
             <Suspense fallback={<AdminSubtabFallback />}>
               <AdminConfigCenterTab />
@@ -1324,6 +1402,11 @@ export const AdminWorkspacePage: React.FC = () => {
           )}
 
           {activeTab === "moderation" && canModerate && (
+            simpleMode ? (
+              <Suspense fallback={<AdminSubtabFallback />}>
+                <AdminVehiclesTab />
+              </Suspense>
+            ) : (
             <section style={{ display: "grid", gap: "var(--vm-space-4)", minWidth: 0, maxWidth: "100%" }}>
               {modTriageSummary && (
                 <div
@@ -1833,6 +1916,7 @@ export const AdminWorkspacePage: React.FC = () => {
                 })
               )}
             </section>
+            )
           )}
 
           {activeTab === "schema" && canSchema && (

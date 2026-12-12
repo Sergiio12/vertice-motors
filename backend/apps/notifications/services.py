@@ -295,15 +295,20 @@ def process_pending_outbox_batch(*, batch_size: int = 50) -> dict[str, int]:
     retried = 0
     dead = 0
 
+    stale_before = now - timedelta(minutes=5)
     with transaction.atomic():
         batch_ids = list(
             OutboxEvent.objects.select_for_update(skip_locked=True)
-            .filter(status="pending", next_retry_at__lte=now)
+            .filter(
+                Q(status="pending", next_retry_at__lte=now)
+                | Q(status="processing", locked_at__lt=stale_before)
+                | Q(status="processing", locked_at__isnull=True)
+            )
             .order_by("next_retry_at", "id")
             .values_list("id", flat=True)[: max(1, min(500, batch_size))]
         )
         if batch_ids:
-            OutboxEvent.objects.filter(id__in=batch_ids).update(status="processing")
+            OutboxEvent.objects.filter(id__in=batch_ids).update(status="processing", locked_at=now)
 
     for ev_id in batch_ids:
         ev = OutboxEvent.objects.filter(pk=ev_id).first()
@@ -322,9 +327,10 @@ def process_pending_outbox_batch(*, batch_size: int = 50) -> dict[str, int]:
                 )
             ev.status = "delivered"
             ev.processed_at = timezone.now()
+            ev.locked_at = None
             ev.attempts += 1
             ev.last_error = ""
-            ev.save(update_fields=["status", "processed_at", "attempts", "last_error"])
+            ev.save(update_fields=["status", "processed_at", "locked_at", "attempts", "last_error"])
             delivered += 1
         except Exception as exc:  # noqa: BLE001
             ev.attempts += 1
@@ -337,6 +343,7 @@ def process_pending_outbox_batch(*, batch_size: int = 50) -> dict[str, int]:
                 backoff_seconds = min(3600, 30 * (2 ** ev.attempts))
                 ev.next_retry_at = timezone.now() + timedelta(seconds=backoff_seconds)
                 retried += 1
-            ev.save(update_fields=["status", "attempts", "last_error", "next_retry_at"])
+            ev.locked_at = None
+            ev.save(update_fields=["status", "locked_at", "attempts", "last_error", "next_retry_at"])
 
     return {"delivered": delivered, "retried": retried, "dead_letter": dead}

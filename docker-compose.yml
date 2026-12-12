@@ -16,6 +16,18 @@ services:
       timeout: 5s
       retries: 5
 
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
     build:
       context: ./backend
@@ -26,8 +38,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      cache:
+        condition: service_healthy
     volumes:
-      - media_uploads:/app/media
+      - media_uploads:/app/media_uploads
     networks:
       - backend_net
       - frontend_net
@@ -54,6 +68,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      cache:
+        condition: service_healthy
     networks:
       - backend_net
 
@@ -65,6 +81,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    volumes:
+      - media_uploads:/media-uploads:ro
     ports:
       - "${WEB_HTTP_PORT:-8080}:8080"
     networks:

@@ -12,12 +12,12 @@ export const ADMIN_SECTION_DESCRIPTIONS_ES: Record<string, string> = {
   forms_workflows: "Requisitos al registrarse, publicar un vehículo o contactar con un vendedor.",
   forms_flows: " Textos de ayuda y requisitos en formularios de contacto y publicación.",
   users_permissions: "Cupos de anuncios por vendedor y normas de convivencia del mercado.",
-  modules_features: "Activación o pausa de herramientas comerciales disponibles para compradores y vendedores.",
+  modules_features: "Interfaz simple, catálogo y herramientas comerciales disponibles para compradores y vendedores.",
   communications: "Remitente y redacción de los avisos automáticos enviados a clientes.",
   seo: "Título y descripción pública con los que la tienda aparece en buscadores y redes sociales.",
   regional: "Tipos orientativos de financiación, tasas de transferencia e impuesto ITP por comunidad.",
   operational: "Avisos informativos globales y límites de fotografías en los anuncios.",
-  security_critical: "Doble verificación obligatoria, bloqueo automático por inactividad y límites de seguridad.",
+  security_critical: "Doble verificación opcional o exigible, bloqueo automático por inactividad y límites de seguridad.",
   audit: "Conservación del historial de actividad verificable de la plataforma.",
   integrations: "Preferencias de privacidad y consentimiento para medición estadística de visitas.",
 };
@@ -66,6 +66,8 @@ export const ADMIN_FIELD_LABELS_ES: Record<string, string> = {
   hero_eyebrow: "Frase superior de bienvenida",
   hero_title: "Titular principal de portada",
   hero_subtitle: "Descripción principal de portada",
+  simple_hero_title: "Titular de la portada en modo simple",
+  simple_hero_subtitle: "Descripción de la portada en modo simple",
   hero_image_url: "Fotografía destacada de portada",
   hero_primary_cta_label: "Texto del botón principal de portada",
   hero_primary_cta_href: "Página de destino del botón principal",
@@ -149,6 +151,8 @@ export const ADMIN_FIELD_LABELS_ES: Record<string, string> = {
   require_email_verification_to_publish: "Exigir correo confirmado antes de publicar anuncios",
 
   // 7. Funciones de la tienda
+  simple_mode: "Modo simple: catálogo, ficha y consultas sin herramientas adicionales",
+  require_login: "Exigir inicio de sesión para acceder y realizar cualquier acción",
   catalog_public: "Catálogo abierto al público",
   advanced_search: "Filtros avanzados por marca, precio, año y distintivo ambiental",
   favorites: "Guardado de vehículos favoritos",

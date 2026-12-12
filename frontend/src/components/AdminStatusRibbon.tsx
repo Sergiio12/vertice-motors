@@ -16,6 +16,7 @@ interface FunctionalStatusData {
   sanctioned_users: number;
   open_reports: number;
   unread_inquiries?: number;
+  pending_inquiries?: number;
   pending_appointments?: number;
   unread_notifications?: number;
   unread_total?: number;
@@ -38,7 +39,7 @@ function prefetchAdminWorkspaceChunk(): void {
   });
 }
 
-export const AdminStatusRibbon: React.FC = () => {
+export const AdminStatusRibbon: React.FC<{ simpleMode?: boolean }> = ({ simpleMode = false }) => {
   const { user, mfaSatisfied } = useAuth();
   const location = useLocation();
   const [data, setData] = useState<FunctionalStatusData | null>(null);
@@ -85,13 +86,19 @@ export const AdminStatusRibbon: React.FC = () => {
   const pendingValuations = fn?.pending_valuations ?? 0;
   const openReports = fn?.open_reports ?? 0;
   const unreadInquiries = fn?.unread_inquiries ?? fn?.unread_total ?? 0;
+  const pendingInquiries = fn?.pending_inquiries ?? unreadInquiries;
+  const sanctionedUsers = fn?.sanctioned_users ?? 0;
   const pendingAppts = fn?.pending_appointments ?? 0;
 
   return (
     <div
       data-testid="xenforo-admin-status-ribbon"
       role="region"
-      aria-label="Colas pendientes de revisión y acceso de administración"
+      aria-label={
+        simpleMode
+          ? "Resumen y acceso al panel de administración"
+          : "Colas pendientes de revisión y acceso de administración"
+      }
       className="vm-admin-ribbon-bar vm-admin-ribbon-inner"
       style={{
         width: "100%",
@@ -106,10 +113,66 @@ export const AdminStatusRibbon: React.FC = () => {
       <div
         data-testid="xenforo-admin-functional-info"
         role="group"
-        aria-label="Elementos por revisar y sin leer"
+        aria-label={simpleMode ? "Resumen de elementos pendientes" : "Elementos por revisar y sin leer"}
         tabIndex={0}
         className="vm-admin-ribbon-metrics"
       >
+        {simpleMode ? (
+          <>
+            <Link
+              to="/panel-admin?tab=inquiries"
+              onPointerEnter={prefetchAdminWorkspaceChunk}
+              onFocus={prefetchAdminWorkspaceChunk}
+              className="vm-admin-ribbon-item vm-admin-ribbon-link"
+            >
+              <span className="vm-admin-ribbon-label">Solicitudes pendientes</span>{" "}
+              <span
+                data-testid="admin-sq-pending-requests"
+                data-unread={pendingAds > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${pendingAds > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {pendingAds}
+              </span>
+            </Link>
+
+            <span aria-hidden="true" className="vm-admin-ribbon-sep" />
+
+            <Link
+              to="/panel-admin?tab=inquiries"
+              onPointerEnter={prefetchAdminWorkspaceChunk}
+              onFocus={prefetchAdminWorkspaceChunk}
+              className="vm-admin-ribbon-item vm-admin-ribbon-link"
+            >
+              <span className="vm-admin-ribbon-label">Consultas pendientes</span>{" "}
+              <span
+                data-testid="admin-sq-pending-inquiries"
+                data-unread={pendingInquiries > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${pendingInquiries > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {pendingInquiries}
+              </span>
+            </Link>
+
+            <span aria-hidden="true" className="vm-admin-ribbon-sep" />
+
+            <Link
+              to="/panel-admin?tab=users"
+              onPointerEnter={prefetchAdminWorkspaceChunk}
+              onFocus={prefetchAdminWorkspaceChunk}
+              className="vm-admin-ribbon-item vm-admin-ribbon-link"
+            >
+              <span className="vm-admin-ribbon-label">Cuentas suspendidas</span>{" "}
+              <span
+                data-testid="admin-sq-sanctioned-users"
+                data-unread={sanctionedUsers > 0 ? "true" : "false"}
+                className={`vm-admin-sq-badge ${sanctionedUsers > 0 ? "is-unread" : "is-clear"}`}
+              >
+                {sanctionedUsers}
+              </span>
+            </Link>
+          </>
+        ) : (
+          <>
         <Link
           to="/panel-admin?tab=moderation&status=pending_moderation"
           onPointerEnter={prefetchAdminWorkspaceChunk}
@@ -206,6 +269,8 @@ export const AdminStatusRibbon: React.FC = () => {
             </span>
           </>
         )}
+          </>
+        )}
       </div>
 
       {/* Botón independiente fijo en el extremo derecho: caja roja transparente + texto blanco */}
@@ -236,7 +301,9 @@ export const AdminStatusRibbon: React.FC = () => {
         }}
       >
         <Shield size={14} aria-hidden="true" style={{ color: "#FFFFFF", flexShrink: 0 }} />
-        <span style={{ color: "#FFFFFF" }}>Administración</span>
+        <span style={{ color: "#FFFFFF" }}>
+          {simpleMode ? "Panel de administración" : "Administración"}
+        </span>
       </Link>
     </div>
   );

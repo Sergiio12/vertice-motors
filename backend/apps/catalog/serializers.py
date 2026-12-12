@@ -568,6 +568,7 @@ class VehicleListingDetailSerializer(VehicleListingListSerializer):
     price_evolution_summary = serializers.SerializerMethodField()
     seller = PublicSellerSummarySerializer(source="owner", read_only=True)
     is_owner = serializers.SerializerMethodField()
+    viewer_has_inquired = serializers.SerializerMethodField()
     moderation_notes = serializers.SerializerMethodField()
 
     class Meta(VehicleListingListSerializer.Meta):
@@ -579,6 +580,7 @@ class VehicleListingDetailSerializer(VehicleListingListSerializer):
             "price_evolution_summary",
             "seller",
             "is_owner",
+            "viewer_has_inquired",
             "moderation_notes",
             "created_at",
             "updated_at",
@@ -596,6 +598,12 @@ class VehicleListingDetailSerializer(VehicleListingListSerializer):
         req = self.context.get("request")
         return bool(req and req.user.is_authenticated and req.user.pk == obj.owner_id)
 
+    def get_viewer_has_inquired(self, obj: VehicleListing) -> bool:
+        if not self.context.get("include_viewer_inquiry"):
+            return False
+        req = self.context.get("request")
+        return bool(req and SellerContactRequest.user_has_inquired(listing=obj, user=req.user))
+
     def get_moderation_notes(self, obj: VehicleListing) -> str:
         # Las notas internas de moderación solo se muestran al propietario o a moderadores/admins
         req = self.context.get("request")
@@ -608,8 +616,10 @@ class VehicleListingDetailSerializer(VehicleListingListSerializer):
 class VehicleListingWriteSerializer(serializers.Serializer):
     PROTECTED_FIELDS = {"status", "is_featured", "owner", "moderation_notes", "public_id", "published_at"}
 
-    category_slug = serializers.SlugField()
-    brand_slug = serializers.SlugField()
+    category_slug = serializers.SlugField(required=False, allow_blank=True)
+    brand_slug = serializers.SlugField(required=False, allow_blank=True)
+    category_name = serializers.CharField(required=False, allow_blank=True, max_length=80)
+    brand_name = serializers.CharField(required=False, allow_blank=True, max_length=96)
     model_name = serializers.CharField(max_length=96)
     title = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     year = serializers.IntegerField(min_value=1950, max_value=2028)
@@ -641,25 +651,77 @@ class VehicleListingWriteSerializer(serializers.Serializer):
                 {"security": f"No está autorizado para asignar campos protegidos: {', '.join(sorted(forbidden_used))}."}
             )
 
-        category = VehicleCategory.objects.filter(slug=attrs["category_slug"], is_active=True).first()
-        if category is None:
-            raise serializers.ValidationError({"category_slug": "Categoría de vehículo no disponible."})
+        category_name = str(attrs.pop("category_name", "") or "").strip()
+        brand_name = str(attrs.pop("brand_name", "") or "").strip()
+        category_slug = str(attrs.pop("category_slug", "") or "").strip()
+        brand_slug = str(attrs.pop("brand_slug", "") or "").strip()
 
-        brand = Brand.objects.filter(slug=attrs["brand_slug"], is_active=True).first()
+        category = None
+        if category_name:
+            category = VehicleCategory.objects.filter(name__iexact=category_name).first()
+            if category is not None and not category.is_active:
+                if not is_mod:
+                    raise serializers.ValidationError({"category_name": "Categoría de vehículo no disponible."})
+                category.is_active = True
+                category.save(update_fields=["is_active"])
+            if category is None:
+                if not is_mod:
+                    raise serializers.ValidationError({"category_name": "Categoría de vehículo no disponible."})
+                base_slug = slugify(category_name)[:40] or "categoria"
+                candidate = base_slug
+                suffix = 2
+                while VehicleCategory.objects.filter(slug=candidate).exists():
+                    candidate = f"{base_slug}-{suffix}"[:48]
+                    suffix += 1
+                category = VehicleCategory.objects.create(
+                    slug=candidate,
+                    name=category_name[:80],
+                    singular_name=category_name[:80],
+                    description="",
+                    display_order=99,
+                    is_active=True,
+                )
+        elif category_slug:
+            category = VehicleCategory.objects.filter(slug=category_slug, is_active=True).first()
+        if category is None:
+            raise serializers.ValidationError({"category_name": "Indica una categoría de vehículo válida."})
+
+        brand = None
+        if brand_name:
+            brand = Brand.objects.filter(name__iexact=brand_name).first()
+            if brand is not None and not brand.is_active:
+                if not is_mod:
+                    raise serializers.ValidationError({"brand_name": "Marca no disponible en el catálogo."})
+                brand.is_active = True
+                brand.save(update_fields=["is_active"])
+            if brand is None:
+                if not is_mod:
+                    raise serializers.ValidationError({"brand_name": "Marca no disponible en el catálogo."})
+                base_slug = slugify(brand_name)[:56] or "marca"
+                candidate = base_slug
+                suffix = 2
+                while Brand.objects.filter(slug=candidate).exists():
+                    candidate = f"{base_slug}-{suffix}"[:64]
+                    suffix += 1
+                brand = Brand.objects.create(
+                    slug=candidate,
+                    name=brand_name[:96],
+                    country_origin="",
+                    is_active=True,
+                )
+        elif brand_slug:
+            brand = Brand.objects.filter(slug=brand_slug, is_active=True).first()
         if brand is None:
-            raise serializers.ValidationError({"brand_slug": "Marca no disponible en el catálogo."})
+            raise serializers.ValidationError({"brand_name": "Indica una marca válida."})
+        if category is not None and not brand.categories.filter(pk=category.pk).exists():
+            brand.categories.add(category)
 
         if not (attrs.get("title") or "").strip():
             attrs["title"] = f"{brand.name} {attrs['model_name'].strip()} ({attrs['year']})"[:160]
 
         cat_cfg = get_published_section("catalog_schema")
-        allowed_fuels = {f["value"] for f in cat_cfg.get("allowed_fuel_types", [])}
-        if allowed_fuels and attrs["fuel_type"] not in allowed_fuels:
-            raise serializers.ValidationError({"fuel_type": "Tipo de combustible no admitido por la configuración actual."})
-
-        allowed_trans = {t["value"] for t in cat_cfg.get("allowed_transmissions", [])}
-        if allowed_trans and attrs["transmission"] not in allowed_trans:
-            raise serializers.ValidationError({"transmission": "Transmisión no admitida."})
+        attrs["fuel_type"] = str(attrs["fuel_type"]).strip()[:32]
+        attrs["transmission"] = str(attrs["transmission"]).strip()[:32]
 
         forms_cfg = get_published_section("forms_workflows")
         min_desc = int(forms_cfg.get("listing_min_description_chars", 40))
@@ -707,7 +769,11 @@ class SellerContactRequestCreateSerializer(serializers.Serializer):
 class SellerContactRequestReadSerializer(serializers.ModelSerializer):
     listing_title = serializers.CharField(source="listing.title", read_only=True)
     listing_slug = serializers.CharField(source="listing.slug", read_only=True)
+    listing_public_id = serializers.SerializerMethodField()
+    listing_status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
+    admin_status_label = serializers.SerializerMethodField()
+    is_deleted = serializers.SerializerMethodField()
 
     class Meta:
         model = SellerContactRequest
@@ -715,6 +781,8 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
             "id",
             "listing_title",
             "listing_slug",
+            "listing_public_id",
+            "listing_status",
             "sender_name",
             "sender_email",
             "sender_phone",
@@ -724,8 +792,17 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
             "replied_at",
             "status",
             "status_label",
+            "admin_status_label",
             "created_at",
+            "deleted_at",
+            "is_deleted",
         ]
+
+    def get_listing_public_id(self, obj: SellerContactRequest) -> str:
+        return str(obj.listing.public_id)
+
+    def get_listing_status(self, obj: SellerContactRequest) -> str:
+        return obj.listing.status
 
     def get_status_label(self, obj: SellerContactRequest) -> str:
         if obj.status == "answered" or obj.reply_message:
@@ -733,6 +810,18 @@ class SellerContactRequestReadSerializer(serializers.ModelSerializer):
         if obj.status == "archived":
             return "Archivada"
         return "Enviada — pendiente de respuesta"
+
+    def get_is_deleted(self, obj: SellerContactRequest) -> bool:
+        return obj.deleted_at is not None
+
+    def get_admin_status_label(self, obj: SellerContactRequest) -> str:
+        if obj.status == "answered" or obj.reply_message:
+            return "Respondida"
+        if obj.status == "archived":
+            return "Archivada"
+        if obj.status == "read":
+            return "Leída"
+        return "Nueva"
 
 
 class ViewingAppointmentCreateSerializer(serializers.Serializer):

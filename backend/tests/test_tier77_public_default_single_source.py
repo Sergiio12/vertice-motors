@@ -13,8 +13,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 from apps.platform_config.defaults import SECTION_METADATA, get_default_config_copy
 from apps.platform_config.services import _assemble_public_sections
 

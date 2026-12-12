@@ -157,6 +157,8 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
     "homepage": {
         "hero_title": "Coches y motocicletas seleccionados con historial transparente",
         "hero_subtitle": "Especificaciones contrastadas, costes de transferencia claros y solicitud directa en toda España.",
+        "simple_hero_title": "Encuentra tu próximo vehículo.",
+        "simple_hero_subtitle": "Consulta el catálogo y solicita información del coche o la moto que te interese. Te contactamos directamente.",
         "hero_image_url": "/media/vehicles/porsche-911-gt.jpg",
         "hero_primary_cta_label": "Ver catálogo disponible",
         "hero_primary_cta_href": "/catalogo",
@@ -262,6 +264,8 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "auto_quarantine_reports_threshold": 3,
     },
     "modules_features": {
+        "simple_mode": True,
+        "require_login": True,
         "catalog_public": True,
         "advanced_search": True,
         "favorites": True,
@@ -347,7 +351,7 @@ DEFAULT_PLATFORM_CONFIG: dict[str, dict[str, Any]] = {
         "cache_ttl_seconds": 120,
     },
     "security_critical": {
-        "require_admin_mfa": True,
+        "require_admin_mfa": False,
         "session_timeout_minutes": 480,
         "admin_idle_timeout_minutes": 30,
         "reauth_window_minutes": 10,

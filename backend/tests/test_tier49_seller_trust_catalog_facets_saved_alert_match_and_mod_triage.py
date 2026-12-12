@@ -80,7 +80,7 @@ def test_tier49_seller_trust_catalog_facets_saved_alert_best_match_and_moderatio
     )
     ListingImage.objects.create(listing=v_ev, image_url="/media/vehicles/porsche-macan.jpg")
 
-    v_gas = VehicleListing.objects.create(
+    VehicleListing.objects.create(
         owner=seller,
         category=cat_cars,
         brand=brand_p,

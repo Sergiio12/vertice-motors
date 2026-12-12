@@ -166,4 +166,14 @@ urlpatterns = [
         views.AdminOperationInquiryUpdateView.as_view(),
         name="admin-operations-inquiry-detail",
     ),
+    path(
+        "admin/operations/inquiries/<int:pk>/delete/",
+        views.AdminOperationInquiryDeleteView.as_view(),
+        name="admin-operations-inquiry-delete",
+    ),
+    path(
+        "admin/operations/inquiries/<int:pk>/restore/",
+        views.AdminOperationInquiryRestoreView.as_view(),
+        name="admin-operations-inquiry-restore",
+    ),
 ]

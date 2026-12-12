@@ -6,13 +6,14 @@ Núcleo criptográfico de VÉRTICE Motors:
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
@@ -27,10 +28,15 @@ from django.db import models
 ENC_PREFIX = "enc:v1:"
 CHANNEL_TTL_SECONDS = 1800
 REPLAY_WINDOW_SECONDS = 120
+logger = logging.getLogger("vertice.crypto")
 
 
 def _master_key_material() -> bytes:
-    raw = os.environ.get("DJANGO_FIELD_ENCRYPTION_KEY", "").strip() or settings.SECRET_KEY
+    raw = (
+        os.environ.get("DJANGO_FIELD_ENCRYPTION_KEY", "").strip()
+        or getattr(settings, "FIELD_ENCRYPTION_KEY", "")
+        or settings.SECRET_KEY
+    )
     return raw.encode("utf-8")
 
 
@@ -171,8 +177,11 @@ class EncryptedTextField(models.TextField):
             return value
         try:
             return decrypt_field_value(str(value), context=self.crypto_context)
-        except Exception:  # noqa: BLE001
-            return ""
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("No se pudo descifrar el campo %s", self.name)
+            raise ValueError(
+                f"El campo cifrado '{self.name}' no se pudo descifrar. Revise la clave AEAD."
+            ) from exc
 
     def to_python(self, value: Any) -> Any:
         if value is None or value == "":
@@ -181,8 +190,11 @@ class EncryptedTextField(models.TextField):
         if sval.startswith(ENC_PREFIX):
             try:
                 return decrypt_field_value(sval, context=self.crypto_context)
-            except Exception:  # noqa: BLE001
-                return ""
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("No se pudo descifrar el campo %s", self.name)
+                raise ValueError(
+                    f"El campo cifrado '{self.name}' no se pudo descifrar. Revise la clave AEAD."
+                ) from exc
         return sval
 
 
@@ -225,8 +237,11 @@ class EncryptedJSONField(EncryptedTextField):
         if text.startswith(ENC_PREFIX):
             try:
                 text = decrypt_field_value(text, context=self.crypto_context)
-            except Exception:  # noqa: BLE001
-                return self._empty_default()
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("No se pudo descifrar el campo JSON %s", self.name)
+                raise ValueError(
+                    f"El campo cifrado '{self.name}' no se pudo descifrar. Revise la clave AEAD."
+                ) from exc
         try:
             return json.loads(text)
         except Exception:  # noqa: BLE001

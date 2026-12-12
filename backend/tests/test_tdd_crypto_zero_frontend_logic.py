@@ -131,6 +131,7 @@ def test_sensitive_fields_encrypted_at_rest_in_database_with_aes256_gcm(users):
 def test_ecdh_p256_aes256_gcm_encrypted_api_channel_roundtrip_and_anti_replay(users):
     listing = _make_listing(users["seller_b"])
     client = APIClient()
+    client.force_login(users["buyer"])
     channel_id, aes_key = _perform_ecdh_handshake(client)
     aesgcm = AESGCM(aes_key)
 

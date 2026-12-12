@@ -44,13 +44,8 @@ def validate_dynamic_attributes_for_category(
             cleaned[d.key] = int(num) if num.is_integer() else round(num, 2)
 
         elif d.field_type == "select":
-            sval = str(val).strip()
-            allowed_opts = [str(o) for o in (d.options or [])]
-            if allowed_opts and sval not in allowed_opts:
-                raise ValidationError(
-                    {f"dynamic_attributes.{d.key}": f"Valor '{sval}' no permitido para '{d.label}'."}
-                )
-            cleaned[d.key] = sval
+            # El administrador puede escribir cualquier valor: el select solo aporta sugerencias.
+            cleaned[d.key] = str(val).strip()[:160]
 
         elif d.field_type == "boolean":
             cleaned[d.key] = bool(val) if isinstance(val, bool) else str(val).lower() in ("true", "1", "si", "sí")

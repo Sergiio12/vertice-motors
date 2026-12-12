@@ -160,7 +160,9 @@
         "promo_banner": true,
         "value_pillars": true
       },
-      "show_quick_search": true
+      "show_quick_search": true,
+      "simple_hero_subtitle": "Consulta el catálogo y solicita información del coche o la moto que te interese. Te contactamos directamente.",
+      "simple_hero_title": "Encuentra tu próximo vehículo."
     },
     "modules_features": {
       "abuse_reporting": true,
@@ -173,8 +175,10 @@
       "notifications_center": true,
       "prior_moderation": true,
       "promotional_banners": true,
+      "require_login": true,
       "saved_search_alerts": true,
       "seller_contact": true,
+      "simple_mode": true,
       "transfer_cost_calculator": true,
       "user_listing_publication": true,
       "user_registration": true,

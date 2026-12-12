@@ -9,7 +9,7 @@
 | Capa | Tecnología verificada | Responsabilidad |
 | :--- | :--- | :--- |
 | **Frontend** | React 19 + TypeScript 5.8 + Vite 8 | Showroom público, catálogo con facetas en tiempo real y alertas guardadas, ficha con historial de precios, simulador financiero TIN/TAE, calculadora autonómica ITP+DGT, reserva de citas/pruebas y reportes antifraude, portal de cuenta con portabilidad RGPD y consola administrativa funcional independiente. |
-| **Backend API & Worker** | Python 3.11 + Django 5.2 + Django REST Framework 3.18 | Lógica de negocio, RBAC jerárquico, MFA TOTP + códigos de respaldo Argon2id, reautenticación step-up, portabilidad RGPD Art. 15/20, idempotencia transaccional HTTP (`X-Idempotency-Key`), cuarentena antifraude automática, motor versionado de configuración (`borrador -> diff -> vista previa -> publicación -> reversión`) con `ETag`/`304`, cola transaccional `OutboxEvent` (`process_outbox`), webhooks firmados HMAC-SHA256 con protección anti-SSRF y cadena criptográfica de auditoría SHA-256. |
+| **Backend API & Worker** | Python 3.11 + Django 5.2 + Django REST Framework 3.18 | Lógica de negocio, RBAC jerárquico, MFA TOTP + códigos de respaldo Argon2id, reautenticación step-up, portabilidad RGPD Art. 15/20, idempotencia transaccional HTTP (`X-Idempotency-Key`), cuarentena antifraude automática, motor versionado de configuración (`borrador -> diff -> vista previa -> publicación -> reversión`) con `ETag`/`304`, cola transaccional `OutboxEvent` (`process_outbox`) y cadena criptográfica de auditoría SHA-256. |
 | **Persistencia** | PostgreSQL 16 (producción / CI) · SQLite 3 (entorno local sin demonio PostgreSQL) | Almacenamiento relacional transaccional con índices compuestos de lectura O(1), historial de precios y atributos dinámicos validados en JSON. |
 | **Infraestructura** | Docker Compose (`db`, `api`, `worker`, `web`) + Gunicorn + Nginx sin privilegios + GitHub Actions | Contenedores endurecidos sin ejecución `root`, worker asíncrono escalable horizontalmente, sonda `/api/v1/health/ready/`, red interna aislada para base de datos, cabeceras CSP/HSTS y pipeline CI/SecOps automatizado. |
 
@@ -89,13 +89,13 @@ npx impeccable detect src
 
 ## 5. Cuentas de demostración (exclusivas para entorno local de desarrollo)
 
-| Rol | Correo | Contraseña | Secreto TOTP MFA |
+| Rol | Correo | Contraseña | Secreto TOTP (opcional) |
 | :--- | :--- | :--- | :--- |
-| **Superadministrador** | `superadmin.demo@verticemotors.local` | `VerticeDemo!2026#Sup` | `JBSWY3DPEHPK3PXP` |
+| **Administrador** | `superadmin.demo@verticemotors.local` | `VerticeDemo!2026#Sup` | `JBSWY3DPEHPK3PXP` |
 | **Administrador** | `admin.demo@verticemotors.local` | `VerticeDemo!2026#Adm` | `JBSWY3DPEHPK3PXQ` |
-| **Moderador** | `moderador.demo@verticemotors.local` | `VerticeDemo!2026#Mod` | *(Opcional)* |
-| **Vendedor** | `vendedor.demo@verticemotors.local` | `VerticeDemo!2026#Sel` | *(Opcional)* |
-| **Comprador** | `comprador.demo@verticemotors.local` | `VerticeDemo!2026#Buy` | *(Opcional)* |
+| **Usuario** | `moderador.demo@verticemotors.local` | `VerticeDemo!2026#Mod` | *(Opcional)* |
+| **Usuario** | `vendedor.demo@verticemotors.local` | `VerticeDemo!2026#Sel` | *(Opcional)* |
+| **Usuario** | `comprador.demo@verticemotors.local` | `VerticeDemo!2026#Buy` | *(Opcional)* |
 
 ---
 

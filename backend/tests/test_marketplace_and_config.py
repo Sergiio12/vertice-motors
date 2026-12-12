@@ -75,13 +75,14 @@ def test_insecure_and_invalid_configurations_rejected_preserving_consistency(use
     )
     assert dep_violation.status_code == 400
 
-    # 4. Intento de desactivar MFA administrativo o auditoría -> 400
+    # 4. El doble factor es opcional y configurable: desactivar su exigencia administrativa se guarda en borrador -> 200
     disable_mfa = sup_client.patch(
         "/api/v1/admin/config/sections/security_critical/",
         {"values": {"require_admin_mfa": False}},
         format="json",
     )
-    assert disable_mfa.status_code == 400
+    assert disable_mfa.status_code == 200
+    assert disable_mfa.json()["draftSection"]["require_admin_mfa"] is False
 
     # 5. Plantilla de correo con variable secreta no autorizada -> 400
     secret_tpl = sup_client.patch(

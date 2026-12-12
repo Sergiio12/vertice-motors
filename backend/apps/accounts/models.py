@@ -144,7 +144,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
 
-    # MFA TOTP (obligatorio para roles con requires_mfa=True) — cifrado en reposo AES-256-GCM
+    # Segundo factor TOTP opcional (exigible por política administrativa) — cifrado en reposo AES-256-GCM
     mfa_enabled = models.BooleanField(default=False)
     mfa_secret = EncryptedTextField(blank=True, default="", crypto_context="user_mfa_secret")
 
@@ -195,9 +195,12 @@ class User(AbstractBaseUser, PermissionsMixin):
         return int(self.get_role_definition()["hierarchy_level"])
 
     def requires_admin_mfa(self) -> bool:
-        if self.is_superuser or self.role_slug == "admin":
-            return True
-        return bool(self.get_role_definition().get("requires_mfa", False))
+        """MFA obligatorio solo si la política publicada lo exige para administración."""
+        if not (self.is_superuser or self.role_slug == "admin"):
+            return bool(self.get_role_definition().get("requires_mfa", False))
+        from apps.platform_config.services import get_published_section
+
+        return bool(get_published_section("security_critical").get("require_admin_mfa", False))
 
     def get_effective_permissions(self) -> set[str]:
         cached = self.__dict__.get("_effective_perms_cache")
@@ -225,6 +228,12 @@ class User(AbstractBaseUser, PermissionsMixin):
             self.mfa_secret = pyotp.random_base32()
             self.save(update_fields=["mfa_secret", "updated_at"])
         return self.mfa_secret
+
+    def mfa_provisioning_uri(self) -> str:
+        return pyotp.TOTP(self.mfa_secret).provisioning_uri(
+            name=self.email,
+            issuer_name="VERTICE Motors",
+        )
 
     def verify_totp(self, code: str) -> bool:
         if not self.mfa_secret or not code:

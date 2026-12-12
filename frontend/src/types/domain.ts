@@ -43,6 +43,8 @@ export interface PublicConfigPayload {
     homepage: {
       hero_title: string;
       hero_subtitle: string;
+      simple_hero_title?: string;
+      simple_hero_subtitle?: string;
       hero_image_url: string;
       hero_primary_cta_label: string;
       hero_primary_cta_href: string;
@@ -430,6 +432,7 @@ export interface VehicleListing {
   allowed_actions?: string[];
   is_favorited: boolean;
   is_owner?: boolean;
+  viewer_has_inquired?: boolean;
   moderation_notes?: string;
   seller?: {
     display_name: string;

@@ -4,9 +4,11 @@ from __future__ import annotations
 import csv
 import io
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Avg, BooleanField, Count, Max, Min, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
@@ -137,22 +139,21 @@ class PublicListingCollectionView(APIView):
             )
 
         is_auth = bool(request.user and request.user.is_authenticated)
-        list_cache_key: str | None = None
-        if not is_auth:
-            canonical_q = (
-                f"{request.get_host()}|"
-                + "&".join(
-                    f"{k}={','.join(sorted(str(v) for v in vals))}"
-                    for k, vals in sorted(request.query_params.lists())
-                )
+        canonical_q = (
+            f"{request.get_host()}|"
+            + "&".join(
+                f"{k}={','.join(sorted(str(v) for v in vals))}"
+                for k, vals in sorted(request.query_params.lists())
             )
-            q_digest = hashlib.sha256(canonical_q.encode("utf-8")).hexdigest()[:24]
-            epoch = get_catalog_cache_epoch()
-            cfg_ver = get_published_bundle().get("version", 1)
-            list_cache_key = f"vertice:catalog_list:anon:v1:e{epoch}:c{cfg_ver}:{q_digest}"
-            cached_list = cache.get(list_cache_key)
-            if cached_list is not None:
-                return Response(cached_list)
+        )
+        q_digest = hashlib.sha256(canonical_q.encode("utf-8")).hexdigest()[:24]
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        viewer = f"u{request.user.public_id}" if is_auth else "anon"
+        list_cache_key = f"vertice:catalog_list:{viewer}:v1:e{epoch}:c{cfg_ver}:{q_digest}"
+        cached_list = cache.get(list_cache_key)
+        if cached_list is not None:
+            return Response(cached_list)
 
         cat_cfg = get_published_section("catalog_schema")
         include_sold = str(request.query_params.get("include_sold", "")).lower() in ("1", "true")
@@ -165,13 +166,15 @@ class PublicListingCollectionView(APIView):
             .prefetch_related("images")
         )
 
-        category_slug = str(request.query_params.get("category", "")).strip()
-        if category_slug:
-            qs = qs.filter(category__slug=category_slug)
+        category_filter = str(request.query_params.get("category", "")).strip()
+        if category_filter:
+            qs = qs.filter(
+                Q(category__slug__iexact=category_filter) | Q(category__name__icontains=category_filter)
+            )
 
-        brand_slug = str(request.query_params.get("brand", "")).strip()
-        if brand_slug:
-            qs = qs.filter(brand__slug=brand_slug)
+        brand_filter = str(request.query_params.get("brand", "")).strip()
+        if brand_filter:
+            qs = qs.filter(Q(brand__slug__iexact=brand_filter) | Q(brand__name__icontains=brand_filter))
 
         model_filter = str(request.query_params.get("model", "")).strip()
         if model_filter:
@@ -193,25 +196,19 @@ class PublicListingCollectionView(APIView):
 
         fuel_type = str(request.query_params.get("fuel_type", "")).strip()
         if fuel_type:
-            qs = qs.filter(fuel_type=fuel_type)
+            qs = qs.filter(fuel_type__icontains=fuel_type)
 
         transmission = str(request.query_params.get("transmission", "")).strip()
         if transmission:
-            qs = qs.filter(transmission=transmission)
+            qs = qs.filter(transmission__icontains=transmission)
 
         body_style = str(request.query_params.get("body_style", "")).strip()
         if body_style:
-            from apps.catalog.calculators import _norm_token
-
-            target_body = _norm_token(body_style)
-            body_pks: list[int] = []
-            for cand_id, dyn_map in qs.values_list("id", "dynamic_attributes"):
-                if isinstance(dyn_map, dict):
-                    c_val = _norm_token(str(dyn_map.get("carroceria") or ""))
-                    m_val = _norm_token(str(dyn_map.get("tipo_moto") or ""))
-                    if c_val == target_body or (target_body and target_body in m_val):
-                        body_pks.append(cand_id)
-            qs = qs.filter(pk__in=body_pks)
+            # Carrocería se filtra en base de datos; el segmento de moto admite coincidencia parcial.
+            qs = qs.filter(
+                Q(dynamic_attributes__carroceria__iexact=body_style)
+                | Q(dynamic_attributes__tipo_moto__icontains=body_style)
+            )
 
         vehicle_condition = str(request.query_params.get("vehicle_condition", "")).strip()
         if vehicle_condition:
@@ -448,14 +445,13 @@ class PublicListingDetailView(APIView):
         from apps.platform_config.services import get_published_bundle
 
         is_auth = bool(request.user and request.user.is_authenticated)
-        detail_cache_key: str | None = None
-        if not is_auth:
-            epoch = get_catalog_cache_epoch()
-            cfg_ver = get_published_bundle().get("version", 1)
-            detail_cache_key = f"vertice:listing_detail:anon:v2:e{epoch}:c{cfg_ver}:{slug}"
-            cached_detail = cache.get(detail_cache_key)
-            if cached_detail is not None:
-                return Response(cached_detail)
+        epoch = get_catalog_cache_epoch()
+        cfg_ver = get_published_bundle().get("version", 1)
+        viewer = f"u{request.user.public_id}" if is_auth else "anon"
+        detail_cache_key = f"vertice:listing_detail:{viewer}:v3:e{epoch}:c{cfg_ver}:{slug}"
+        cached_detail = cache.get(detail_cache_key)
+        if cached_detail is not None:
+            return Response(cached_detail)
 
         deferred_detail_fields = [
             "owner__password",
@@ -494,7 +490,11 @@ class PublicListingDetailView(APIView):
         )
         ser = VehicleListingDetailSerializer(
             listing,
-            context={"request": request, "favorited_ids": fav_ids},
+            context={
+                "request": request,
+                "favorited_ids": fav_ids,
+                "include_viewer_inquiry": is_auth,
+            },
         )
         payload = dict(ser.data)
         # Los vehículos afines viajan dentro de la propia ficha: 1 sola petición para toda la página.
@@ -634,6 +634,32 @@ class SellerListingListCreateView(APIView):
         ser = VehicleListingWriteSerializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
         v = ser.validated_data
+
+        if not is_admin:
+            # Sin VIN en el modelo, la identidad práctica del vehículo es marca + modelo + año + categoría.
+            # Se permite reenviar solo si la solicitud anterior fue rechazada o retirada.
+            # shortcut: comprobación en vista; añadir restricción única si se exige concurrencia estricta.
+            duplicate = (
+                VehicleListing.objects.filter(
+                    owner=request.user,
+                    category=v["category_obj"],
+                    brand=v["brand_obj"],
+                    model_name__iexact=str(v["model_name"]).strip(),
+                    year=v["year"],
+                )
+                .exclude(status__in=("rejected", "withdrawn"))
+                .exists()
+            )
+            if duplicate:
+                return Response(
+                    {
+                        "error": {
+                            "code": "duplicate_publication_request",
+                            "message": "Ya has solicitado la publicación de este vehículo. El administrador la revisará y podrás ver su estado en tu cuenta.",
+                        }
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
 
         if is_admin:
             requested_status = str(request.data.get("status", "published")).strip()
@@ -1309,6 +1335,16 @@ class PublicContactSellerView(APIView):
 
     def post(self, request, slug: str):
         mods = get_published_section("modules_features")
+        if mods.get("require_login", True) and not (request.user and request.user.is_authenticated):
+            return Response(
+                {
+                    "error": {
+                        "code": "login_required",
+                        "message": "Inicia sesión para solicitar información de un vehículo.",
+                    }
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
         if not mods.get("seller_contact", True):
             return Response(
                 {
@@ -1320,12 +1356,41 @@ class PublicContactSellerView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        if request.user.is_authenticated and request.user.has_platform_perm("moderation.review_listings"):
+            return Response(
+                {
+                    "error": {
+                        "code": "admin_inquiry_not_allowed",
+                        "message": "Las cuentas de administración no pueden enviar consultas sobre vehículos.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         listing = get_object_or_404(VehicleListing, slug=slug, status="published")
 
         def _perform_contact() -> Response:
             ser = SellerContactRequestCreateSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
             d = ser.validated_data
+            if request.user.is_authenticated:
+                # La consulta pertenece a la cuenta: el correo de respuesta no puede suplantarse.
+                d["sender_email"] = request.user.email
+
+            # shortcut: comprobación en vista sin índice único para no romper consultas históricas;
+            # añadir restricción parcial si se exige unicidad estricta bajo concurrencia.
+            if request.user.is_authenticated and SellerContactRequest.user_has_inquired(
+                listing=listing, user=request.user
+            ):
+                return Response(
+                    {
+                        "error": {
+                            "code": "duplicate_inquiry",
+                            "message": "Ya has enviado una consulta sobre este vehículo. El vendedor te responderá en tu cuenta.",
+                        }
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
 
             inquiry = SellerContactRequest.objects.create(
                 listing=listing,
@@ -1677,7 +1742,16 @@ class AdminModerationQueueView(APIView):
         )
         if status_filter:
             qs = qs.filter(status=status_filter)
-        items_list = list(qs.order_by("-updated_at")[:100])
+
+        from django.core.paginator import Paginator
+
+        paginator = Paginator(qs.order_by("-updated_at"), 50)
+        try:
+            requested_page = int(request.query_params.get("page", "1"))
+        except (TypeError, ValueError):
+            requested_page = 1
+        page = paginator.get_page(max(1, requested_page))
+        items_list = list(page.object_list)
         serialized = VehicleListingDetailSerializer(
             items_list,
             many=True,
@@ -1813,6 +1887,11 @@ class AdminModerationQueueView(APIView):
                     "price_anomaly_count": anomaly_cnt,
                     "featured_count": featured_cnt,
                 },
+                "page": page.number,
+                "pages": paginator.num_pages,
+                "count": paginator.count,
+                "next": page.has_next(),
+                "previous": page.has_previous(),
                 "counts": {
                     st_key: int(status_totals.get(st_key, 0))
                     for st_key in ("draft", "pending_moderation", "published", "paused", "sold", "rejected")
@@ -2781,7 +2860,14 @@ class AdminAnalyticsOverviewView(APIView):
         }
 
 
-def build_admin_communications_payload(*, inquiry_limit: int = 20, appointment_limit: int = 20) -> dict:
+def build_admin_communications_payload(
+    *,
+    inquiry_limit: int = 20,
+    appointment_limit: int = 20,
+    include_summary: bool = False,
+    inquiry_page: int = 1,
+    inquiry_scope: str = "active",
+) -> dict:
     """Consultas comerciales y citas concertadas listas para supervisión ejecutiva.
 
     Reutilizable por ``GET /admin/operations/communications/`` y por el resumen ejecutivo
@@ -2789,12 +2875,6 @@ def build_admin_communications_payload(*, inquiry_limit: int = 20, appointment_l
     """
     from apps.catalog.models import SellerContactRequest, ViewingAppointment
 
-    inquiry_status_labels = {
-        "new": "Pendiente de respuesta",
-        "read": "Leída",
-        "answered": "Respondida",
-        "archived": "Archivada",
-    }
     appointment_kind_labels = {
         "visita_presencial": "Visita presencial",
         "prueba_dinamica": "Prueba dinámica",
@@ -2807,36 +2887,41 @@ def build_admin_communications_payload(*, inquiry_limit: int = 20, appointment_l
         "completed": "Realizada",
     }
 
-    inquiries = [
-        {
-            "id": item.id,
-            "listing_title": item.listing.title,
-            "listing_slug": item.listing.slug,
-            "sender_name": item.sender_name,
-            "topic": item.topic,
-            "status": item.status,
-            "status_label": (
-                "Respondida"
-                if item.replied_at is not None
-                else inquiry_status_labels.get(item.status, "Pendiente de respuesta")
-            ),
-            "created_at": item.created_at.isoformat(),
-        }
-        for item in SellerContactRequest.objects.select_related("listing")
-        .only(
-            "id",
-            "sender_name",
-            "topic",
-            "status",
-            "replied_at",
-            "created_at",
-            "listing_id",
-            "listing__id",
-            "listing__title",
-            "listing__slug",
-        )
-        .order_by("-created_at")[:inquiry_limit]
-    ]
+    from django.core.paginator import Paginator
+
+    if inquiry_scope == "deleted":
+        inquiry_base = SellerContactRequest.all_objects.filter(deleted_at__isnull=False)
+    elif inquiry_scope == "all":
+        inquiry_base = SellerContactRequest.all_objects.all()
+    else:
+        inquiry_base = SellerContactRequest.objects.all()
+
+    inquiry_qs = inquiry_base.select_related("listing").order_by("-created_at")
+    if inquiry_limit <= 0:
+        inquiry_paginator = None
+        inquiry_page_obj = None
+        inquiry_rows = []
+        inquiry_page_number = 1
+        inquiry_pages = 0
+        inquiry_count = inquiry_qs.count()
+        inquiry_next = False
+        inquiry_previous = False
+    else:
+        inquiry_paginator = Paginator(inquiry_qs, min(200, inquiry_limit))
+        inquiry_page_obj = inquiry_paginator.get_page(max(1, int(inquiry_page or 1)))
+        inquiry_rows = list(inquiry_page_obj.object_list)
+        inquiry_page_number = inquiry_page_obj.number
+        inquiry_pages = inquiry_paginator.num_pages
+        inquiry_count = inquiry_paginator.count
+        inquiry_next = inquiry_page_obj.has_next()
+        inquiry_previous = inquiry_page_obj.has_previous()
+    inquiries = SellerContactRequestReadSerializer(inquiry_rows, many=True).data
+    inquiry_agg = inquiry_base.aggregate(
+        total=Count("id"),
+        new=Count("id", filter=Q(status="new")),
+        pending=Count("id", filter=Q(status__in=("new", "read"))),
+        answered=Count("id", filter=Q(status="answered")),
+    )
 
     appointments = [
         {
@@ -2867,16 +2952,55 @@ def build_admin_communications_payload(*, inquiry_limit: int = 20, appointment_l
         .order_by("-created_at")[:appointment_limit]
     ]
 
-    return {"inquiries": inquiries, "appointments": appointments}
+    payload: dict = {"inquiries": inquiries, "appointments": appointments}
+    if include_summary:
+        payload.update(
+            {
+                "inquiry_page": inquiry_page_number,
+                "inquiry_pages": inquiry_pages,
+                "inquiry_count": inquiry_count,
+                "inquiry_next": inquiry_next,
+                "inquiry_previous": inquiry_previous,
+                "inquiry_scope": inquiry_scope,
+            }
+        )
+        payload["summary"] = {
+            "total_count": int(inquiry_agg["total"] or 0),
+            "new_count": int(inquiry_agg["new"] or 0),
+            "pending_count": int(inquiry_agg["pending"] or 0),
+            "answered_count": int(inquiry_agg["answered"] or 0),
+        }
+    return payload
 
 
 class AdminOperationsCommunicationsView(APIView):
-    """Supervisión ejecutiva de consultas comerciales y citas concertadas en la tienda."""
+    """Bandeja administrativa de consultas comerciales y citas concertadas."""
 
     permission_classes = [make_permission_class("moderation.review_listings")]
 
     def get(self, request):
-        return Response(build_admin_communications_payload())
+        try:
+            limit = int(request.query_params.get("limit", 100))
+        except (TypeError, ValueError):
+            limit = 100
+        limit = max(1, min(200, limit))
+        include_summary = str(request.query_params.get("include_summary", "")).lower() in ("1", "true")
+        try:
+            inquiry_page = int(request.query_params.get("page", "1"))
+        except (TypeError, ValueError):
+            inquiry_page = 1
+        inquiry_scope = str(request.query_params.get("inquiry_scope", "active")).strip()
+        if inquiry_scope not in ("active", "deleted", "all"):
+            inquiry_scope = "active"
+        return Response(
+            build_admin_communications_payload(
+                inquiry_limit=limit,
+                appointment_limit=limit,
+                include_summary=include_summary,
+                inquiry_page=inquiry_page,
+                inquiry_scope=inquiry_scope,
+            )
+        )
 
 
 class AdminOperationAppointmentBulkConfirmView(APIView):
@@ -3063,6 +3187,56 @@ class AdminOperationInquiryUpdateView(APIView):
                 "status_label": status_labels[new_status],
             }
         )
+
+
+class AdminOperationInquiryDeleteView(APIView):
+    """Borrado lógico de una consulta: deja de mostrarse pero puede restaurarse."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request, pk: int):
+        inquiry = get_object_or_404(SellerContactRequest.all_objects.select_related("listing"), pk=pk)
+        if inquiry.deleted_at is None:
+            inquiry.deleted_at = timezone.now()
+            inquiry.deleted_by = request.user
+            inquiry.save(update_fields=["deleted_at", "deleted_by"])
+            record_audit_event(
+                domain="moderation",
+                action="admin_inquiry_soft_deleted",
+                summary=f"Consulta comercial #{inquiry.pk} enviada a la papelera.",
+                actor=request.user,
+                request=request,
+                target_type="SellerContactRequest",
+                target_id=str(inquiry.pk),
+            )
+        return Response(
+            {"id": inquiry.pk, "deleted": True, "deleted_at": inquiry.deleted_at.isoformat()}
+        )
+
+
+class AdminOperationInquiryRestoreView(APIView):
+    """Restaura una consulta enviada a la papelera lógica."""
+
+    permission_classes = [make_permission_class("moderation.review_listings")]
+    throttle_classes = [AdminActionThrottle]
+
+    def post(self, request, pk: int):
+        inquiry = get_object_or_404(SellerContactRequest.all_objects.select_related("listing"), pk=pk)
+        if inquiry.deleted_at is not None:
+            inquiry.deleted_at = None
+            inquiry.deleted_by = None
+            inquiry.save(update_fields=["deleted_at", "deleted_by"])
+            record_audit_event(
+                domain="moderation",
+                action="admin_inquiry_restored",
+                summary=f"Consulta comercial #{inquiry.pk} restaurada desde la papelera.",
+                actor=request.user,
+                request=request,
+                target_type="SellerContactRequest",
+                target_id=str(inquiry.pk),
+            )
+        return Response({"id": inquiry.pk, "deleted": False, "deleted_at": None})
 
 
 class AdminOperationInquiryBulkAnswerView(APIView):
@@ -3259,26 +3433,48 @@ class MyInquiryListView(APIView):
     """Bandeja personal del comprador con las consultas que envió y las respuestas descifradas de cada vendedor."""
 
     permission_classes = [IsAuthenticated]
+    default_page_size = 100
+    max_page_size = 100
 
     def get(self, request):
         owner_filter = Q(sender_user=request.user)
         if request.user.email_verified and request.user.email:
             owner_filter |= Q(sender_user__isnull=True, sender_email__iexact=request.user.email)
-        items = list(
+        inquiries = (
             SellerContactRequest.objects.filter(owner_filter)
             .select_related("listing")
             .defer("listing__description", "listing__moderation_notes")
-            .order_by("-created_at")[:100]
+            .order_by("-created_at")
         )
-        answered_count = sum(
-            1 for item in items if item.replied_at is not None or item.status == "answered"
-        )
+        try:
+            page_size = int(request.query_params.get("page_size", self.default_page_size))
+        except (TypeError, ValueError):
+            page_size = self.default_page_size
+        page_size = max(1, min(self.max_page_size, page_size))
+        try:
+            requested_page = int(request.query_params.get("page", 1))
+        except (TypeError, ValueError):
+            requested_page = 1
+        paginator = Paginator(inquiries, page_size)
+        page = paginator.get_page(max(1, requested_page))
+        total_count = paginator.count
+        answered_count = inquiries.filter(Q(replied_at__isnull=False) | Q(status="answered")).count()
         summary = {
-            "total_count": len(items),
+            "total_count": total_count,
             "answered_count": answered_count,
-            "awaiting_reply_count": max(0, len(items) - answered_count),
+            "awaiting_reply_count": max(0, total_count - answered_count),
         }
-        return Response({"summary": summary, "results": SellerContactRequestReadSerializer(items, many=True).data})
+        return Response(
+            {
+                "summary": summary,
+                "results": SellerContactRequestReadSerializer(list(page.object_list), many=True).data,
+                "page": page.number,
+                "pages": paginator.num_pages,
+                "count": total_count,
+                "next": page.has_next(),
+                "previous": page.has_previous(),
+            }
+        )
 
 
 class SellerAppointmentListView(APIView):
@@ -4346,6 +4542,7 @@ class PublicValuationRequestCreateView(APIView):
     def post(self, request):
         from django.core.exceptions import ValidationError
         from django.core.validators import validate_email
+
         from apps.catalog.calculators import estimate_seller_vehicle_valuation
 
         ops = get_published_section("operational")

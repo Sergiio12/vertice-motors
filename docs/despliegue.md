@@ -20,32 +20,31 @@
    ```
    Rellenar en `.env`:
    - `DJANGO_SECRET_KEY`
+   - `DJANGO_FIELD_ENCRYPTION_KEY` (distinta de la anterior y conservada entre despliegues).
    - `POSTGRES_PASSWORD`
    - `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` con el dominio corporativo definitivo.
-   - Credenciales SMTP (`EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`).
+   - Credenciales SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`).
+   - `REDIS_URL=redis://cache:6379/1` para compartir caché entre procesos API.
 3. **Construir y levantar servicios**:
    ```bash
    docker compose up -d --build
    docker compose ps
    ```
-   El contenedor `api` ejecuta automáticamente `migrate --noinput`, `seed_vertice` (sin `--with-demo-data`, por lo que crea únicamente la taxonomía limpia, configuración v1 y el aviso interno inicial, **sin cuentas de demostración**) y queda monitorizado mediante la sonda `/api/v1/health/ready/`. El servicio `worker` ejecuta en paralelo `python manage.py process_outbox --loop --sleep 3` y puede escalarse horizontalmente (`docker compose up -d --scale worker=3`) gracias al bloqueo transaccional `select_for_update(skip_locked=True)`.
-4. **Crear la cuenta titular inicial del cliente (`superadmin`)**:
+   El volumen `media_uploads` se monta en `api` y en `web`: las fotos subidas por usuarios se sirven directamente desde Nginx y sobreviven a reinicios. El contenedor `api` ejecuta automáticamente `migrate --noinput`, `seed_vertice` (sin `--with-demo-data`, por lo que crea únicamente la taxonomía limpia, configuración v1 y el aviso interno inicial, **sin cuentas de demostración**) y queda monitorizado mediante la sonda `/api/v1/health/ready/`. El seed no sobrescribe categorías ni atributos; los dos roles de sistema se sincronizan con el catálogo de código. El servicio `worker` ejecuta en paralelo `python manage.py process_outbox --loop --sleep 3` y puede escalarse horizontalmente (`docker compose up -d --scale worker=3`) gracias al bloqueo transaccional `select_for_update(skip_locked=True)` y a la recuperación de bloqueos caducados. La caché compartida `cache` (Redis) es obligatoria si se escala `api`; sin ella se usa LocMem y el despliegue debe mantener un solo proceso API.
+4. **Crear la cuenta titular inicial del cliente (`admin`)**:
    ```bash
    docker compose exec api python manage.py shell -c "
-   from apps.accounts.models import Role, User
-   import pyotp
-   secret = pyotp.random_base32()
-   role = Role.objects.get(slug='superadmin')
+   from apps.accounts.models import User
    u = User.objects.create_user(
        email='direccion@cliente.es',
        password='CAMBIAR_CONTRASENA_ROBUSTA_AQUI',
        full_name='Dirección Plataforma',
-       role=role,
+       role_slug='admin',
+       is_staff=True,
+       is_superuser=True,
        email_verified=True,
-       mfa_enabled=True,
-       mfa_secret=secret,
    )
-   print('Cuenta creada. Registrar secreto TOTP en autenticador:', secret)
+   print('Cuenta administrativa creada. Active la verificación en dos pasos desde Mi cuenta si lo desea.')
    "
    ```
 
@@ -63,7 +62,7 @@ Política de caché que aplica ya `frontend/nginx.conf`:
 | :--- | :--- | :--- |
 | `/assets/` | `public, max-age=31536000, immutable` | Ficheros con hash en el nombre: cambian de nombre al cambiar de contenido. |
 | `/media/` | `public, max-age=604800` | Fotografías del escaparate servidas por la web (cabecera del héroe y miniaturas). |
-| `/media/uploads/` | sin caché de proxy (va al backend) | Fotografías de anuncios: pueden retirarse en cualquier momento. |
+| `/media/uploads/` | sin caché de proxy (volumen compartido) | Fotografías de anuncios: pueden retirarse en cualquier momento. |
 | `/index.html` | `no-cache, must-revalidate` | Es quien apunta a los ficheros con hash vigentes. |
 
 ### 2.2 Compresión de respuestas y validadores HTTP

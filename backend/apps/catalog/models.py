@@ -5,6 +5,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 from django.utils.text import slugify
 
 from vertice_config.crypto import EncryptedTextField
@@ -182,6 +183,11 @@ class Favorite(models.Model):
         ordering = ["-created_at"]
 
 
+class ActiveInquiryManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class SellerContactRequest(models.Model):
     STATUS_CHOICES = [
         ("new", "Nueva"),
@@ -189,6 +195,9 @@ class SellerContactRequest(models.Model):
         ("answered", "Respondida"),
         ("archived", "Archivada"),
     ]
+
+    objects = ActiveInquiryManager()
+    all_objects = models.Manager()
 
     listing = models.ForeignKey(VehicleListing, on_delete=models.CASCADE, related_name="inquiries")
     sender_user = models.ForeignKey(
@@ -207,6 +216,14 @@ class SellerContactRequest(models.Model):
     replied_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="deleted_inquiries",
+    )
 
     class Meta:
         ordering = ["-created_at"]
@@ -214,6 +231,16 @@ class SellerContactRequest(models.Model):
             models.Index(fields=["listing", "status"]),
             models.Index(fields=["status", "-created_at"]),
         ]
+
+    @classmethod
+    def user_has_inquired(cls, *, listing, user) -> bool:
+        """Una consulta por persona y vehículo; incluye consultas antiguas hechas sin cuenta."""
+        if not user or not getattr(user, "is_authenticated", False):
+            return False
+        sender_filter = Q(sender_user=user)
+        if getattr(user, "email", ""):
+            sender_filter |= Q(sender_user__isnull=True, sender_email__iexact=user.email)
+        return cls.objects.filter(sender_filter, listing=listing).exists()
 
 
 class ListingPriceHistory(models.Model):
@@ -377,7 +404,6 @@ class ValuationReviewRequest(models.Model):
 
 from django.db.models.signals import post_delete, post_save  # noqa: E402
 from django.dispatch import receiver  # noqa: E402
-
 
 CATALOG_EPOCH_CACHE_KEY = "vertice:catalog_epoch:v1"
 

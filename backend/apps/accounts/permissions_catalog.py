@@ -145,7 +145,7 @@ DEFAULT_ROLE_DEFINITIONS: list[dict] = [
         ),
         "hierarchy_level": 100,
         "is_system": True,
-        "requires_mfa": True,
+        "requires_mfa": False,
         "permissions": list(ALL_PERMISSIONS.keys()),
     },
 ]

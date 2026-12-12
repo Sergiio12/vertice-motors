@@ -9,7 +9,7 @@ Este documento detalla la separación técnica, funcional y de control de acceso
 | Dimensión | Páginas legales públicas del operador | Aviso interno de uso y responsabilidad |
 | :--- | :--- | :--- |
 | **Aplicación Django** | `apps.cms` (`PublicPage`) | `apps.legal_internal` (`InternalLegalNotice` + `InternalLegalNoticeVersion`) |
-| **Audiencia destinataria** | Visitantes, compradores y vendedores del portal | **Exclusivamente** cuentas administrativas con permiso explícito `legal_internal.view_developer_liability_notice` y MFA verificado |
+| **Audiencia destinataria** | Visitantes y cuentas de usuario del portal | **Exclusivamente** cuentas administrativas con permiso explícito `legal_internal.view_developer_liability_notice` y, si tienen el segundo factor activo, MFA verificado |
 | **Rutas API** | `GET /api/v1/cms/pages/<slug>/` | `GET / PUT /api/v1/admin/internal-legal-notice/` |
 | **Presencia en Frontend** | Enlaces visibles en pie de página (`/p/sobre-nosotros`, `/p/aviso-legal-operador`, `/p/privacidad`) | Pestaña administrativa `/panel-admin?tab=internal_notice` oculta si el usuario carece del permiso; **cero texto incrustado en el código fuente o bundle JS** |
 | **Indexación SEO** | Incluida controladamente en `/sitemap.xml` según configuración SEO | **Excluida radicalmente** de `/api/v1/config/public/`, `/sitemap.xml`, `/robots.txt` (`Disallow: /panel-admin`), metadatos HTML y correos |
@@ -19,7 +19,7 @@ Este documento detalla la separación técnica, funcional y de control de acceso
 ## 2. Controles de seguridad sobre el Aviso Interno
 
 1. **Verificación obligatoria en servidor en cada solicitud**:
-   - `InternalLegalNoticeAdminView.get` comprueba sesión activa, verificación MFA TOTP en curso y presencia explícita del permiso `legal_internal.view_developer_liability_notice`.
+   - `InternalLegalNoticeAdminView.get` comprueba sesión activa, el permiso explícito `legal_internal.view_developer_liability_notice` y, cuando la cuenta tiene el segundo factor activo, la verificación TOTP en curso.
    - Los intentos de lectura sin dicho permiso (incluidos visitantes anónimos, compradores, vendedores, moderadores y administradores ordinarios sin habilitación expresa) reciben `HTTP 403 Forbidden` y quedan registrados en `AuditEvent` (`domain="legal_internal"`, `outcome="denied"`).
 2. **Edición versionada e inmutable con reautenticación**:
    - Cualquier actualización (`PUT`) exige el permiso `legal_internal.edit_developer_liability_notice`, motivo de cambio (`change_reason`) y reautenticación reciente (`step-up`).

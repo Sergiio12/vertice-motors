@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+db.sqlite3
+db.sqlite3-journal
+media_uploads/
+media/
+staticfiles/
+tests/
+.env
+.env.*
+*.pem
+*.key

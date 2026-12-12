@@ -6,6 +6,7 @@ import pytest
 from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.catalog.models import (
@@ -16,7 +17,6 @@ from apps.catalog.models import (
     VehicleCategory,
     VehicleListing,
 )
-from rest_framework.test import APIClient
 from tests.conftest import login_api_client
 
 

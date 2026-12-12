@@ -6,4 +6,5 @@ Pillow==13.0.0
 argon2-cffi==25.1.0
 cryptography==50.0.2
 pyotp==2.9.0
+redis==8.2.0
 gunicorn==25.3.0 ; sys_platform != 'win32'

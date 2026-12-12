@@ -301,10 +301,13 @@ def test_admin_full_crud_sanctions_and_xenforo_status_ribbon(seeded_db):
     )
     assert blocked_login.status_code == 403
 
-    # Eliminación definitiva de cuenta de usuario por el administrador
+    # Eliminación lógica y anonimización de cuenta de usuario por el administrador
     del_user_resp = admin_client.delete(f"/api/v1/admin/users/{regular_user.public_id}/")
     assert del_user_resp.status_code == 204
-    assert not User.objects.filter(pk=regular_user.pk).exists()
+    regular_user.refresh_from_db()
+    assert regular_user.account_status == "deleted"
+    assert not regular_user.is_active
+    assert regular_user.email.startswith("deleted-")
 
 
 @pytest.mark.django_db

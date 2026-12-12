@@ -227,6 +227,16 @@ def test_report_draft_isolation_price_evolution_home_drops_and_communications_su
     assert b_inq_summary["answered_count"] == 1
     assert b_inq_summary["awaiting_reply_count"] == 1
 
+    # La bandeja del comprador pagina en servidor sin perder los totales del resumen.
+    r_buyer_page = buyer_client.get("/api/v1/inquiries/mine/?page=2&page_size=1")
+    assert r_buyer_page.status_code == 200
+    page_payload = r_buyer_page.json()
+    assert page_payload["count"] == 2
+    assert page_payload["pages"] == 2
+    assert page_payload["page"] == 2
+    assert len(page_payload["results"]) == 1
+    assert page_payload["summary"]["total_count"] == 2
+
     r_buyer_appt = buyer_client.get("/api/v1/appointments/mine/")
     assert r_buyer_appt.status_code == 200
     b_appt_summary = r_buyer_appt.json().get("summary")

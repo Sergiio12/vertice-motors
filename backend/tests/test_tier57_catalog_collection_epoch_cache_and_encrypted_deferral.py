@@ -256,7 +256,7 @@ def test_tier57_inquiries_appointments_and_admin_directory_posture_sql_and_defer
     user_list_sqls = [
         q["sql"]
         for q in ctx_users.captured_queries
-        if "accounts_user" in q["sql"] and "LIMIT 100" in q["sql"]
+        if 'FROM "accounts_user"' in q["sql"] and "ORDER BY" in q["sql"]
     ]
     assert user_list_sqls
     assert '"mfa_secret"' not in user_list_sqls[0]

@@ -2,11 +2,13 @@
 
 ## 1. Autenticación, Contraseñas y MFA
 
-- **Hashing de contraseñas**: `Argon2PasswordHasher` (`argon2-cffi`) configurado como algoritmo principal en `PASSWORD_HASHERS`, acompañado de validadores de longitud mínima (12 caracteres), similitud de atributos, contraseñas comunes y exclusividad numérica.
-- **Autenticación multifactor (MFA TOTP + Códigos de respaldo Argon2id)**:
-  - Las cuentas con rol `admin` o `superadmin` (y cualquier rol personalizado marcado con `requires_mfa=True`) deben completar la verificación de segundo factor (`POST /api/v1/auth/mfa/verify/`).
-  - Se soportan **códigos MFA de emergencia de un solo uso** (`POST /api/v1/auth/mfa/backup-codes/regenerate/`, sujetos a reautenticación reciente), almacenados únicamente mediante hash `Argon2id` e invalidados atómicamente tras su primer uso.
-  - Incluso con sesión autenticada en primera fase, `RequiresPermission` bloquea cualquier acceso a permisos no básicos (`!perm.startswith("marketplace.")`) mientras `session["mfa_verified"]` no sea `True`.
+- **Hashing de contraseñas**: `Argon2PasswordHasher` (`argon2-cffi`) configurado como algoritmo principal en `PASSWORD_HASHERS`, acompañado de validadores de longitud mínima (10 caracteres), similitud de atributos, contraseñas comunes y exclusividad numérica.
+- **Autenticación en dos pasos opcional (TOTP + códigos de respaldo Argon2id)**:
+  - Cada titular puede activar o desactivar el segundo factor desde **Mi cuenta → Perfil y seguridad** (`POST /api/v1/auth/mfa/setup/`, `enable/`, `disable/`). Es compatible con **Microsoft Authenticator**, Google Authenticator y cualquier aplicación TOTP (`otpauth://`). No se envían códigos por correo electrónico.
+  - La política `security_critical.require_admin_mfa` (desactivada por defecto) permite exigir el segundo factor a las cuentas administrativas. Si está activa, un administrador sin TOTP no puede iniciar sesión y no puede desactivar su propio segundo factor.
+  - Se soportan **códigos de emergencia de un solo uso** (`POST /api/v1/auth/mfa/backup-codes/regenerate/`, sujetos a reautenticación reciente), almacenados únicamente mediante hash `Argon2id` e invalidados atómicamente tras su primer uso.
+  - Si la cuenta tiene el segundo factor activo, `RequirePlatformPermission` bloquea los permisos protegidos mientras `session["vm_mfa_verified"]` no sea `True`.
+  - **Herramienta de soporte TOTP (CLI)**: `python manage.py generate_totp --email cuenta@dominio.com --confirm` genera el código actual de una cuenta para soporte interno. Exige `--confirm`, queda registrada en la auditoría y está **bloqueada en producción** salvo `--allow-production` explícito. Nunca imprime el secreto. Para un secreto Base32 ya conocido: `python manage.py generate_totp --secret <BASE32>`.
 - **Reautenticación reforzada (Step-up Authentication)**:
   - Las acciones sensibles (publicar o revertir configuración global, editar parámetros de seguridad autorizada o integraciones, asignar roles, suspender cuentas, actualizar el aviso interno o eliminar la propia cuenta) exigen haber confirmado contraseña y código MFA dentro de la ventana temporal configurada (`step_up_reauth_minutes`, por defecto 10 minutos; piso mínimo inquebrantable de 2 minutos).
 
@@ -17,6 +19,18 @@
   - `vertice_session`: `HttpOnly=True`, `SameSite=Lax`, `Secure=True` en producción HTTPS.
   - `vertice_csrf`: sincronizada con cabecera `X-CSRFToken` en toda operación mutadora (`POST`, `PUT`, `PATCH`, `DELETE`).
 - **Inventario y revocación inmediata**: cada inicio de sesión registra un `UserSession` con `session_token` público, resumen de agente de usuario e IP truncada/auditada. El usuario puede revocar sesiones individuales o cerrar el resto de dispositivos (`POST /api/v1/auth/sessions/revoke-others/`), surtiendo efecto inmediato en la siguiente petición gracias a `ActiveSessionEnforcementMiddleware`.
+
+### 2.1 Puerta global de autenticación de la API
+
+- `ApiAccessPolicyMiddleware` se ejecuta después de la autenticación y de las cabeceras de seguridad: cualquier ruta `/api/` fuera de la lista pública (acceso, registro, MFA, recuperación, configuración publicada, salud, canal cifrado y páginas legales) exige sesión autenticada cuando `modules_features.require_login` está activo (valor por defecto).
+- Sin sesión devuelve `401 authentication_required`; con la cuenta suspendida o desactivada, `401 account_inactive`. La denegación incluye `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` y `X-Robots-Tag: noindex`.
+- El catálogo, las fichas, el comparador, las calculadoras y todas las acciones dejan de ser legibles o ejecutables por anónimos, aunque se conozca la URL directa.
+- `API_REQUIRE_JSON_CONTENT_TYPE` (activo por defecto) rechaza con `415 unsupported_media_type` cualquier `POST`, `PUT` o `PATCH` que no sea `application/json` o `multipart/form-data` en las rutas de subida autorizadas (imágenes de anuncio e importación CSV).
+- Los limitadores `AuthSensitiveThrottle` y `ContactInquiryThrottle` aplican la misma cuota a anónimos (IP) y autenticados (cuenta), de modo que iniciar sesión no desactiva el límite.
+- En producción se exige una `DJANGO_FIELD_ENCRYPTION_KEY` distinta de `SECRET_KEY`; un fallo de descifrado no devuelve campos vacíos: eleva un error controlado.
+- La cadena de auditoría serializa las escrituras concurrentes con un advisory lock de PostgreSQL. La limpieza periódica elimina idempotencia, tokens de recuperación y sesiones caducadas; el registro de auditoría se conserva por su cadena SHA-256.
+- En producción con más de un proceso API se exige `REDIS_URL`; LocMemCache solo es válido con un único proceso. Las claves de canal cifrado, los nonces anti-replay y los contadores de tasa deben ser compartidos.
+- La prueba de regresión `backend/tests/test_tier86_api_auth_gate.py` verifica la denegación anónima, el acceso autenticado y el rechazo de tipos de contenido no permitidos.
 
 ## 3. Cabeceras HTTP y Transporte
 
@@ -39,12 +53,11 @@ Toda imagen subida a `/api/v1/seller/listings/<public_id>/images/` atraviesa `ap
 ## 5. Salvaguardas sobre la Configurabilidad Administrativa
 
 El panel administrativo ofrece control amplio sin permitir autoboicot de seguridad:
-- **Inmutabilidad de controles críticos**: ningún administrador puede desactivar desde la interfaz la autenticación obligatoria, el requisito MFA administrativo, las comprobaciones CSRF ni el registro de auditoría.
+- **Controles críticos**: la exigencia de doble factor para administración es configurable, pero el bloqueo por inactividad administrativa, las comprobaciones CSRF y el registro de auditoría no pueden desactivarse desde la interfaz.
 - **Secretos fuera de la base de datos y de la UI**: claves criptográficas, cadenas de conexión PostgreSQL y contraseñas SMTP residen exclusivamente en variables de entorno del servidor; la sección 14 (*Integraciones externas*) solo admite conmutadores funcionales e identificadores públicos no secretos.
 - **Auditoría inmutable con cadena criptográfica SHA-256**: `record_audit_event()` enmascara recursivamente cualquier clave sensible (`[REDACTED]`) y enlaza cada evento con el resumen SHA-256 del evento anterior (`previous_hash -> integrity_hash`). El endpoint `/api/v1/admin/audit-logs/verify-integrity/` permite comprobar criptográficamente que ninguna fila histórica ha sido alterada o suprimida directamente en base de datos.
-- **Protección contra inyección CSV y SSRF en integraciones**:
+- **Protección contra inyección CSV en integraciones**:
   - La importación/exportación CSV de inventario profesional neutraliza prefijos ejecutables de hojas de cálculo (`=`, `+`, `-`, `@`, tabulador y retorno de carro) y respeta estrictamente el cupo de anuncios activos del vendedor.
-  - El despachador asíncrono de webhooks (`apps/notifications/webhooks.py`) exige `https://`, resuelve DNS previamente para bloquear rangos loopback, privados, link-local y metadatos cloud (`169.254.169.254`), deshabilita redirecciones HTTP y firma cada carga útil con `X-Vertice-Signature` (`HMAC-SHA256`).
 - **Portabilidad RGPD (Art. 15 y 20) e Idempotencia Transaccional**:
   - La descarga completa de datos personales (`GET /api/v1/auth/gdpr/export/`) exige sesión autenticada y **reautenticación reciente (step-up)**, queda registrada en la cadena de auditoría SHA-256 y excluye cualquier secreto criptográfico o nota administrativa interna.
   - Los endpoints mutadores sensibles aceptan la cabecera `X-Idempotency-Key`, garantizando ejecución exacta una sola vez ante reintentos de red y rechazando con `HTTP 409 Conflict` cualquier intento de reutilizar una clave con un cuerpo distinto.

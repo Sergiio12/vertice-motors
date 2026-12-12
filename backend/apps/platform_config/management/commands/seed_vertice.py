@@ -45,8 +45,8 @@ class Command(BaseCommand):
         if with_demo and settings.IS_PRODUCTION:
             raise CommandError("No se permite cargar cuentas o datos sintéticos de demostración en producción.")
 
-        # 1. Roles base del sistema (exclusivamente dos roles: admin y user)
-        RoleDefinition.objects.exclude(slug__in=["admin", "user"]).delete()
+        # 1. Roles base del sistema (exclusivamente dos roles: admin y user).
+        # Los permisos de los dos roles de sistema siguen el catálogo de código; no hay roles libres.
         for rdef in DEFAULT_ROLE_DEFINITIONS:
             RoleDefinition.objects.update_or_create(
                 slug=rdef["slug"],
@@ -182,7 +182,8 @@ class Command(BaseCommand):
         DeveloperLiabilityNotice.get_or_bootstrap()
 
         # 3. Categorías base y atributos técnicos dinámicos
-        cat_cars, _ = VehicleCategory.objects.update_or_create(
+        # get_or_create no pisa nombres, descripciones ni estado editados por administración.
+        cat_cars, _ = VehicleCategory.objects.get_or_create(
             slug="coches",
             defaults={
                 "name": "Coches",
@@ -192,7 +193,7 @@ class Command(BaseCommand):
                 "is_active": True,
             },
         )
-        cat_motos, _ = VehicleCategory.objects.update_or_create(
+        cat_motos, _ = VehicleCategory.objects.get_or_create(
             slug="motos",
             defaults={
                 "name": "Motos",
@@ -210,7 +211,7 @@ class Command(BaseCommand):
             ("puertas", "Puertas", "number", "puertas", [], False, False, 2, 5, 4),
         ]
         for key, label, ftype, unit, opts, req, filt, minv, maxv, order in car_attrs:
-            DynamicAttributeDefinition.objects.update_or_create(
+            DynamicAttributeDefinition.objects.get_or_create(
                 category=cat_cars,
                 key=key,
                 defaults={
@@ -234,7 +235,7 @@ class Command(BaseCommand):
             ("peso_kg", "Peso en orden de marcha", "number", "kg", [], False, False, 80, 450, 4),
         ]
         for key, label, ftype, unit, opts, req, filt, minv, maxv, order in moto_attrs:
-            DynamicAttributeDefinition.objects.update_or_create(
+            DynamicAttributeDefinition.objects.get_or_create(
                 category=cat_motos,
                 key=key,
                 defaults={

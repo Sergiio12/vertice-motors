@@ -1,8 +1,9 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, Copy, Download, Lock, LogOut, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Lock, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { apiRequest, ApiRequestError, setCsrfToken } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 
 const ReauthModal = React.lazy(() =>
   import("../../components/ReauthModal").then((m) => ({ default: m.ReauthModal }))
@@ -30,6 +31,7 @@ function formatDateTimeEs(iso: string): string {
 
 export const AccountProfileSecurityTab: React.FC = () => {
   const { user, refreshSession, logout } = useAuth();
+  const { notify } = useToast();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.full_name ?? "");
@@ -49,6 +51,11 @@ export const AccountProfileSecurityTab: React.FC = () => {
   const [backupCodesRemaining, setBackupCodesRemaining] = useState<number | null>(null);
   const [generatedBackupCodes, setGeneratedBackupCodes] = useState<string[]>([]);
   const [backupCopied, setBackupCopied] = useState(false);
+  const [mfaSetup, setMfaSetup] = useState<{ manualEntryKey: string; provisioningUri: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaMsg, setMfaMsg] = useState("");
+  const [mfaMsgError, setMfaMsgError] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -57,6 +64,21 @@ export const AccountProfileSecurityTab: React.FC = () => {
       setUserCity(user.city || "");
     }
   }, [user]);
+
+  // Cada resultado de una acción de cuenta se anuncia en el aviso global superior.
+  useEffect(() => {
+    if (!profileMsg) return;
+    const isError = /^No se pudo|^No se pudieron/.test(profileMsg);
+    notify(profileMsg, isError ? "error" : "success");
+  }, [profileMsg, notify]);
+
+  useEffect(() => {
+    if (pwdFeedback?.text) notify(pwdFeedback.text, pwdFeedback.ok ? "success" : "error");
+  }, [pwdFeedback, notify]);
+
+  useEffect(() => {
+    if (mfaMsg) notify(mfaMsg, mfaMsgError ? "error" : "success");
+  }, [mfaMsg, mfaMsgError, notify]);
 
   const loadSecurity = useCallback(async () => {
     try {
@@ -165,6 +187,95 @@ export const AccountProfileSecurityTab: React.FC = () => {
           ? err.message
           : "No se pudieron regenerar los códigos de respaldo."
       );
+    }
+  };
+
+  const executeMfaSetup = async () => {
+    const res = await apiRequest<{ manualEntryKey: string; provisioningUri: string }>(
+      "/api/v1/auth/mfa/setup/",
+      { method: "POST" }
+    );
+    setMfaSetup({ manualEntryKey: res.manualEntryKey, provisioningUri: res.provisioningUri });
+    setMfaMsg("");
+    setMfaMsgError(false);
+  };
+
+  const handleMfaSetup = async () => {
+    setMfaMsg("");
+    setMfaMsgError(false);
+    try {
+      await executeMfaSetup();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingSensitiveOp(() => executeMfaSetup);
+        setReauthOpen(true);
+        return;
+      }
+      setMfaMsg(err instanceof ApiRequestError ? err.message : "No se pudo iniciar la configuración.");
+      setMfaMsgError(true);
+    }
+  };
+
+  const executeMfaEnable = async () => {
+    const res = await apiRequest<{ backup_codes?: string[] }>("/api/v1/auth/mfa/enable/", {
+      method: "POST",
+      body: { code: mfaCode.trim() },
+    });
+    if (Array.isArray(res.backup_codes)) {
+      setGeneratedBackupCodes(res.backup_codes);
+      setBackupCodesRemaining(res.backup_codes.length);
+    }
+    setMfaSetup(null);
+    setMfaCode("");
+    setMfaMsg("Verificación en dos pasos activada. Guarda los códigos de respaldo.");
+    setMfaMsgError(false);
+    await refreshSession();
+    await loadSecurity();
+  };
+
+  const handleMfaEnable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    setMfaMsg("");
+    setMfaMsgError(false);
+    try {
+      await executeMfaEnable();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingSensitiveOp(() => executeMfaEnable);
+        setReauthOpen(true);
+      } else {
+        setMfaMsg(err instanceof ApiRequestError ? err.message : "No se pudo activar la verificación en dos pasos.");
+        setMfaMsgError(true);
+      }
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const executeMfaDisable = async () => {
+    await apiRequest("/api/v1/auth/mfa/disable/", { method: "POST", body: {} });
+    setGeneratedBackupCodes([]);
+    setBackupCodesRemaining(null);
+    setMfaMsg("Verificación en dos pasos desactivada.");
+    setMfaMsgError(false);
+    await refreshSession();
+    await loadSecurity();
+  };
+
+  const handleMfaDisable = async () => {
+    setMfaMsg("");
+    setMfaMsgError(false);
+    try {
+      await executeMfaDisable();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "reauth_required") {
+        setPendingSensitiveOp(() => executeMfaDisable);
+        setReauthOpen(true);
+        return;
+      }
+      setMfaMsg(err instanceof ApiRequestError ? err.message : "No se pudo desactivar.");
+      setMfaMsgError(true);
     }
   };
 
@@ -457,6 +568,95 @@ export const AccountProfileSecurityTab: React.FC = () => {
               className={`vm-alert ${pwdFeedback.ok ? "vm-alert-success" : "vm-alert-error"}`}
             >
               {pwdFeedback.text}
+            </div>
+          )}
+        </section>
+
+        <section className="vm-card" style={{ padding: "24px", display: "grid", gap: "14px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <ShieldCheck size={18} aria-hidden="true" style={{ color: "var(--vm-brand-accent)" }} />
+              <h2 style={{ margin: 0, fontSize: "1.18rem" }}>Verificación en dos pasos</h2>
+            </div>
+            <span className="vm-badge">{user.mfa_enabled ? "Activada" : "Desactivada"}</span>
+          </div>
+
+          <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--vm-text-secondary)" }}>
+            Opcional. Usa Microsoft Authenticator, Google Authenticator u otra aplicación TOTP compatible.
+            No se envían códigos por correo electrónico.
+          </p>
+
+          {mfaMsg && (
+            <div
+              role={mfaMsgError ? "alert" : "status"}
+              className={`vm-alert ${mfaMsgError ? "vm-alert-error" : "vm-alert-success"}`}
+            >
+              {mfaMsg}
+            </div>
+          )}
+
+          {!user.mfa_enabled && !mfaSetup && (
+            <div>
+              <button type="button" className="vm-btn vm-btn-secondary" onClick={() => void handleMfaSetup()}>
+                <ShieldCheck size={15} aria-hidden="true" />
+                <span>Configurar verificación en dos pasos</span>
+              </button>
+            </div>
+          )}
+
+          {mfaSetup && (
+            <form onSubmit={handleMfaEnable} style={{ display: "grid", gap: "10px" }}>
+              <p style={{ margin: 0, fontSize: "0.84rem" }}>
+                En la aplicación, elige «Agregar cuenta» → «Otra cuenta» y escribe esta clave:
+              </p>
+              <code className="vm-mono" style={{ fontSize: "0.9rem", wordBreak: "break-all" }}>
+                {mfaSetup.manualEntryKey}
+              </code>
+              <a href={mfaSetup.provisioningUri} style={{ fontSize: "0.82rem" }}>
+                Abrir enlace de configuración en el dispositivo
+              </a>
+              <div>
+                <label htmlFor="mfa-enable-code" style={{ display: "block", fontSize: "0.78rem", marginBottom: "4px" }}>
+                  Código de 6 dígitos
+                </label>
+                <input
+                  id="mfa-enable-code"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  className="vm-input vm-mono"
+                  placeholder="000000"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                />
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button type="submit" className="vm-btn vm-btn-primary" disabled={mfaBusy}>
+                  {mfaBusy ? "Activando..." : "Activar verificación"}
+                </button>
+                <button
+                  type="button"
+                  className="vm-btn vm-btn-ghost"
+                  onClick={() => {
+                    setMfaSetup(null);
+                    setMfaCode("");
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+
+          {user.mfa_enabled && !mfaSetup && (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <span style={{ fontSize: "0.84rem", color: "var(--vm-text-secondary)" }}>
+                Los códigos de respaldo de un solo uso se gestionan en «Sesiones activas».
+              </span>
+              <button type="button" className="vm-btn vm-btn-ghost" onClick={() => void handleMfaDisable()}>
+                Desactivar
+              </button>
             </div>
           )}
         </section>

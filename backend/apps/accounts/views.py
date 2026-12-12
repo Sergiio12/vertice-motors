@@ -1,15 +1,16 @@
-"""Vistas de autenticación, MFA administrativo, gestión de sesiones, recuperación y gobierno de roles."""
+"""Vistas de autenticación, segundo factor opcional, gestión de sesiones, recuperación y gobierno de roles."""
 from __future__ import annotations
 
 import hashlib
 import secrets
 from datetime import timedelta
 
-import pyotp
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
 from django.db import transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -185,6 +186,9 @@ class LoginView(APIView):
         user = authenticate(request, username=email, password=password)
         if user is None:
             candidate = User.objects.filter(email=email).first()
+            if candidate is None:
+                # Iguala el coste de hash con el camino de un correo existente para no filtrar cuentas por tiempo.
+                User().set_password(password)
             if (
                 candidate is not None
                 and candidate.check_password(password)
@@ -241,8 +245,8 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # Cuentas administrativas: exigen MFA TOTP antes de establecer sesión autenticada
-        if user.requires_admin_mfa():
+        # Segundo factor: se exige si la cuenta lo tiene activo o si la política lo impone a administración
+        if user.mfa_enabled or user.requires_admin_mfa():
             secret = user.ensure_mfa_secret()
             request.session["vm_pending_mfa_uid"] = str(user.public_id)
             request.session["vm_pending_mfa_ts"] = timezone.now().timestamp()
@@ -253,11 +257,7 @@ class LoginView(APIView):
                 "mfaSetupRequired": not user.mfa_enabled,
             }
             if not user.mfa_enabled:
-                totp = pyotp.TOTP(secret)
-                payload["provisioningUri"] = totp.provisioning_uri(
-                    name=user.email,
-                    issuer_name="VERTICE Motors",
-                )
+                payload["provisioningUri"] = user.mfa_provisioning_uri()
                 payload["manualEntryKey"] = secret
             return Response(payload, status=status.HTTP_200_OK)
 
@@ -317,7 +317,7 @@ class MfaVerifyView(APIView):
             record_audit_event(
                 domain="auth",
                 action="mfa_failed",
-                summary="Código MFA administrativo inválido.",
+                summary="Código de verificación en dos pasos inválido.",
                 actor=user,
                 request=request,
                 outcome="denied",
@@ -355,6 +355,162 @@ class MfaVerifyView(APIView):
         )
 
 
+class MfaSetupView(APIView):
+    """Inicia la inscripción TOTP (Microsoft Authenticator y compatibles) sin activar el segundo factor."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente para configurar la verificación en dos pasos.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        user: User = request.user
+        if user.mfa_enabled:
+            return Response(
+                {"error": {"code": "mfa_already_enabled", "message": "La verificación en dos pasos ya está activada."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        secret = user.ensure_mfa_secret()
+        return Response(
+            {
+                "manualEntryKey": secret,
+                "provisioningUri": user.mfa_provisioning_uri(),
+                "issuer": "VERTICE Motors",
+                "account": user.email,
+            }
+        )
+
+
+class MfaEnableViewView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente para activar la verificación en dos pasos.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        user: User = request.user
+        if user.mfa_enabled:
+            return Response(
+                {"error": {"code": "mfa_already_enabled", "message": "La verificación en dos pasos ya está activada."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not user.mfa_secret:
+            return Response(
+                {
+                    "error": {
+                        "code": "mfa_setup_required",
+                        "message": "Inicie primero la configuración de la aplicación autenticadora.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not user.verify_totp(str(request.data.get("code", ""))):
+            record_audit_event(
+                domain="security",
+                action="mfa_enable_failed",
+                summary="Código inválido al intentar activar la verificación en dos pasos.",
+                actor=user,
+                request=request,
+                outcome="denied",
+            )
+            return Response(
+                {"error": {"code": "invalid_mfa_code", "message": "El código de 6 dígitos no es válido."}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        user.mfa_enabled = True
+        user.save(update_fields=["mfa_enabled", "updated_at"])
+        codes = user.regenerate_mfa_backup_codes(count=8)
+        request.session["vm_mfa_verified"] = True
+        tracked_token = request.session.get("vm_tracked_session_id")
+        if tracked_token:
+            UserSession.objects.filter(session_token=tracked_token, user=user, is_revoked=False).update(
+                mfa_verified=True,
+                last_seen_at=timezone.now(),
+            )
+        record_audit_event(
+            domain="security",
+            action="mfa_enabled",
+            summary="Verificación en dos pasos TOTP activada por el titular de la cuenta.",
+            actor=user,
+            request=request,
+        )
+        return Response(
+            {
+                "enabled": True,
+                "mfaSatisfied": True,
+                "backup_codes": codes,
+                "remaining_count": len(codes),
+            }
+        )
+
+
+class MfaDisableView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
+
+    def post(self, request):
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente para desactivar la verificación en dos pasos.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        user: User = request.user
+        if not user.mfa_enabled:
+            return Response({"enabled": False, "mfaSatisfied": True})
+        if user.requires_admin_mfa():
+            return Response(
+                {
+                    "error": {
+                        "code": "mfa_required_by_policy",
+                        "message": "La política de seguridad exige mantener la verificación en dos pasos en cuentas administrativas.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        with transaction.atomic():
+            user.mfa_enabled = False
+            user.mfa_secret = ""
+            user.save(update_fields=["mfa_enabled", "mfa_secret", "updated_at"])
+            user.mfa_backup_codes.all().delete()
+        request.session["vm_mfa_verified"] = False
+        tracked_token = request.session.get("vm_tracked_session_id")
+        if tracked_token:
+            UserSession.objects.filter(session_token=tracked_token, user=user, is_revoked=False).update(
+                mfa_verified=False,
+                last_seen_at=timezone.now(),
+            )
+        record_audit_event(
+            domain="security",
+            action="mfa_disabled",
+            summary="Verificación en dos pasos desactivada por el titular de la cuenta.",
+            actor=user,
+            request=request,
+        )
+        return Response({"enabled": False, "mfaSatisfied": True})
+
+
 class MfaBackupCodesStatusView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -379,7 +535,16 @@ class MfaBackupCodesRegenerateView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         user: User = request.user
-        user.ensure_mfa_secret()
+        if not user.mfa_enabled:
+            return Response(
+                {
+                    "error": {
+                        "code": "mfa_not_enabled",
+                        "message": "Active la verificación en dos pasos antes de generar códigos de respaldo.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         codes = user.regenerate_mfa_backup_codes(count=8)
         record_audit_event(
             domain="security",
@@ -415,7 +580,7 @@ class ReauthenticateView(APIView):
             )
 
         used_backup_code = False
-        if user.requires_admin_mfa() and user.mfa_enabled:
+        if user.mfa_enabled:
             if not user.verify_totp(mfa_code):
                 if user.consume_mfa_backup_code(mfa_code):
                     used_backup_code = True
@@ -448,8 +613,7 @@ class ReauthenticateView(APIView):
         # OWASP ASVS V3.2: rotar clave de sesión al elevar/desbloquear privilegios administrativos
         request.session.cycle_key()
         request.session["vm_sudo_until_ts"] = until.timestamp()
-        if not user.requires_admin_mfa() or user.mfa_enabled:
-            request.session["vm_mfa_verified"] = True
+        request.session["vm_mfa_verified"] = True
         if not request.session.session_key:
             request.session.save()
 
@@ -697,6 +861,7 @@ class PasswordResetRequestView(APIView):
         email = str(request.data.get("email", "")).strip().lower()
         user = User.objects.filter(email=email, is_active=True, account_status="active").first()
         if user is not None:
+            PasswordResetToken.objects.filter(user=user, used_at__isnull=True).update(used_at=timezone.now())
             raw_token = secrets.token_urlsafe(32)
             token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
             PasswordResetToken.objects.create(
@@ -704,10 +869,22 @@ class PasswordResetRequestView(APIView):
                 token_hash=token_hash,
                 expires_at=timezone.now() + timedelta(minutes=30),
             )
+            send_mail(
+                subject="Recuperación de acceso — VÉRTICE Motors",
+                message=(
+                    "Has solicitado recuperar el acceso a tu cuenta.\n\n"
+                    f"Código de recuperación: {raw_token}\n\n"
+                    "Caduca en 30 minutos y solo puede usarse una vez. "
+                    "Si no lo solicitaste, ignora este mensaje."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
             record_audit_event(
                 domain="auth",
                 action="password_reset_requested",
-                summary="Solicitud de recuperación de contraseña generada.",
+                summary="Solicitud de recuperación de contraseña generada y enviada.",
                 actor=user,
                 request=request,
             )
@@ -763,6 +940,7 @@ class PasswordResetConfirmView(APIView):
 
 class AccountDeleteView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [AuthSensitiveThrottle]
 
     def post(self, request):
         password = str(request.data.get("password", ""))
@@ -785,25 +963,9 @@ class AccountDeleteView(APIView):
             )
 
         with transaction.atomic():
-            from apps.catalog.models import VehicleListing
+            from apps.accounts.privacy import anonymize_user_account
 
-            VehicleListing.objects.filter(owner=user).exclude(status="sold").update(status="withdrawn")
-            UserSession.objects.filter(user=user).update(is_revoked=True)
-
-            anon_suffix = str(user.public_id)[:8]
-            user.email = f"deleted-{anon_suffix}@anon.verticemotors.invalid"
-            user.full_name = "Cuenta eliminada"
-            user.phone = ""
-            user.city = ""
-            user.company_name = ""
-            user.mfa_secret = ""
-            user.mfa_enabled = False
-            user.custom_permissions = []
-            user.account_status = "deleted"
-            user.is_active = False
-            user.set_unusable_password()
-            user.save()
-
+            anonymize_user_account(user)
             record_audit_event(
                 domain="accounts",
                 action="account_deleted",
@@ -868,12 +1030,21 @@ class AdminUserListView(APIView):
             int(round((mfa_enabled_count * 100) / total_accounts)) if total_accounts > 0 else 0
         )
 
-        qs = base_qs
+        qs = base_qs.order_by("full_name", "id")
         if search:
             qs = qs.filter(models_q_user_search(search))
         if role_filter:
             qs = qs.filter(role_slug=role_filter)
-        users = list(qs.defer("mfa_secret", "password")[:100])
+
+        from django.core.paginator import Paginator
+
+        paginator = Paginator(qs.defer("mfa_secret", "password"), 100)
+        try:
+            requested_page = int(request.query_params.get("page", "1"))
+        except (TypeError, ValueError):
+            requested_page = 1
+        page = paginator.get_page(max(1, requested_page))
+        users = list(page.object_list)
         user_ids = [u.id for u in users]
 
         sessions_by_user: dict[int, int] = {}
@@ -907,6 +1078,12 @@ class AdminUserListView(APIView):
                     "active_sessions_count": total_active_sessions,
                 },
                 "results": serialized,
+                "page": page.number,
+                "pages": paginator.num_pages,
+                "page_size": paginator.per_page,
+                "count": paginator.count,
+                "next": page.has_next(),
+                "previous": page.has_previous(),
                 "availablePermissions": [
                     {"code": code, **meta} for code, meta in ALL_PERMISSIONS.items()
                 ],
@@ -1151,42 +1328,40 @@ class AdminUserDetailView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        if target.role_slug == "admin":
-            if User.objects.filter(role_slug="admin", is_active=True).count() <= 1:
-                return Response(
-                    {
-                        "error": {
-                            "code": "last_admin",
-                            "message": "No puede eliminar la única cuenta de administración activa.",
-                        }
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if not is_reauthenticated_recently(request):
-                return Response(
-                    {
-                        "error": {
-                            "code": "reauth_required",
-                            "message": "Confirme su identidad reciente antes de dar de baja una cuenta de administración.",
-                        }
-                    },
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        if not is_reauthenticated_recently(request):
+            return Response(
+                {
+                    "error": {
+                        "code": "reauth_required",
+                        "message": "Confirme su identidad reciente antes de dar de baja una cuenta.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if target.role_slug == "admin" and User.objects.filter(role_slug="admin", is_active=True).count() <= 1:
+            return Response(
+                {
+                    "error": {
+                        "code": "last_admin",
+                        "message": "No puede eliminar la única cuenta de administración activa.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         target_email = target.email
         target_pub_id = str(target.public_id)
         with transaction.atomic():
-            from apps.catalog.models import VehicleListing
+            from apps.accounts.privacy import anonymize_user_account
             from apps.catalog.views import invalidate_catalog_metadata_cache
 
-            VehicleListing.objects.filter(owner=target).exclude(status="sold").update(status="withdrawn")
+            anonymize_user_account(target)
             invalidate_catalog_metadata_cache()
-            UserSession.objects.filter(user=target, is_revoked=False).update(is_revoked=True)
-            target.delete()
             record_audit_event(
                 domain="accounts",
                 action="admin_user_deleted",
-                summary=f"Cuenta '{target_email}' eliminada por administración.",
+                summary=f"Cuenta '{target_email}' anonimizada por administración.",
                 actor=actor,
                 request=request,
                 target_type="User",
@@ -1343,7 +1518,7 @@ class GdprDataPortabilityExportView(APIView):
                 "status": inq.status,
                 "created_at": inq.created_at.isoformat(),
             }
-            for inq in SellerContactRequest.objects.filter(sender_user=user).select_related("listing")
+            for inq in SellerContactRequest.all_objects.filter(sender_user=user).select_related("listing")
         ]
 
         appointments = [

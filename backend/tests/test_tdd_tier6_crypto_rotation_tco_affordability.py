@@ -9,6 +9,7 @@ from __future__ import annotations
 from io import StringIO
 
 import pytest
+from django.conf import settings
 from django.core.management import call_command
 from django.db import connection
 from django.utils import timezone
@@ -27,7 +28,11 @@ def test_confidential_internal_notice_and_notifications_encrypted_at_rest_and_ro
     key_v1 = "vertice-tier6-key-v1-alpha-99887766554433221100-secure"
     key_v2 = "vertice-tier6-key-v2-omega-11223344556677889900-rotated"
     monkeypatch.setenv("DJANGO_FIELD_ENCRYPTION_KEY", key_v1)
-    monkeypatch.setenv("DJANGO_FIELD_ENCRYPTION_PREVIOUS_KEYS", "")
+    # Los roles creados por las migraciones usan la clave vigente antes del test.
+    monkeypatch.setenv(
+        "DJANGO_FIELD_ENCRYPTION_PREVIOUS_KEYS",
+        settings.FIELD_ENCRYPTION_KEY or settings.SECRET_KEY,
+    )
 
     call_command("seed_vertice")
 
@@ -229,7 +234,9 @@ def test_server_annual_ownership_cost_and_trade_in_upgrade_quote():
         city="Madrid",
     )
     gas_car = (
-        VehicleListing.objects.filter(status="published", category__slug="coches")
+        VehicleListing.objects.filter(
+            status="published", category__slug="coches", fuel_type__iexact="gasolina"
+        )
         .exclude(pk=ev_car.pk)
         .first()
     )

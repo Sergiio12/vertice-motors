@@ -118,6 +118,7 @@ class OutboxEvent(models.Model):
     recipient = EncryptedTextField(crypto_context="outbox_recipient")
     payload = EncryptedJSONField(default=dict, crypto_context="outbox_payload")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True)
+    locked_at = models.DateTimeField(null=True, blank=True, db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     max_attempts = models.PositiveSmallIntegerField(default=5)
     next_retry_at = models.DateTimeField(default=timezone.now, db_index=True)

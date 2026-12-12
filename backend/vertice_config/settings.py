@@ -41,10 +41,26 @@ SECRET_KEY = os.environ.get(
     "" if IS_PRODUCTION else "dev-only-local-key-vertice-motors-change-in-production-9f8e7d6c5b4a",
 )
 
+FIELD_ENCRYPTION_KEY = os.environ.get("DJANGO_FIELD_ENCRYPTION_KEY", "").strip()
+
 if IS_PRODUCTION:
-    if not SECRET_KEY or len(SECRET_KEY) < 32 or SECRET_KEY.startswith("dev-only-"):
+    if (
+        not SECRET_KEY
+        or len(SECRET_KEY) < 32
+        or SECRET_KEY.startswith("dev-only-")
+        or SECRET_KEY.startswith("CHANGE_ME")
+    ):
         raise ImproperlyConfigured(
             "DJANGO_SECRET_KEY segura (>= 32 caracteres aleatorios) es obligatoria en producción."
+        )
+    if (
+        not FIELD_ENCRYPTION_KEY
+        or len(FIELD_ENCRYPTION_KEY) < 32
+        or FIELD_ENCRYPTION_KEY == SECRET_KEY
+        or FIELD_ENCRYPTION_KEY.startswith("CHANGE_ME")
+    ):
+        raise ImproperlyConfigured(
+            "DJANGO_FIELD_ENCRYPTION_KEY distinta de SECRET_KEY (>= 32 caracteres aleatorios) es obligatoria en producción."
         )
 
 raw_hosts = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
@@ -87,6 +103,9 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "vertice_config.middleware.SecurityHeadersAndSessionMiddleware",
+    # Debe ir después de AuthenticationMiddleware y de SecurityHeadersAndSessionMiddleware:
+    # así request.user ya está resuelto y la denegación lleva cabeceras de seguridad.
+    "vertice_config.api_access_policy.ApiAccessPolicyMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
 
@@ -94,6 +113,13 @@ API_REQUIRE_ENCRYPTED_CHANNEL = os.environ.get("API_REQUIRE_ENCRYPTED_CHANNEL", 
     "1",
     "true",
     "yes",
+)
+
+# None = decide según modules_features.require_login. Los tests lo desactivan por defecto
+# y las pruebas de la puerta de API lo activan explícitamente.
+API_REQUIRE_AUTH_FOR_ALL: bool | None = None
+API_REQUIRE_JSON_CONTENT_TYPE = (
+    os.environ.get("API_REQUIRE_JSON_CONTENT_TYPE", "true").strip().lower() in ("1", "true", "yes")
 )
 
 if IS_PRODUCTION:
@@ -266,20 +292,41 @@ if IS_PRODUCTION:
     X_FRAME_OPTIONS = "DENY"
     SECURE_CONTENT_TYPE_NOSNIFF = True
 
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "vertice-motors-cache",
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": "vertice",
+        }
     }
-}
+else:
+    # Un solo proceso API (Dockerfile usa --workers 1). Para más procesos, configure REDIS_URL.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "vertice-motors-cache",
+        }
+    }
 
 # Correo transaccional separado de las plantillas editables (sin exponer credenciales en BD/API)
 EMAIL_BACKEND = os.environ.get(
-    "DJANGO_EMAIL_BACKEND",
-    "django.core.mail.backends.smtp.EmailBackend"
-    if IS_PRODUCTION
-    else "django.core.mail.backends.locmem.EmailBackend",
+    "EMAIL_BACKEND",
+    os.environ.get(
+        "DJANGO_EMAIL_BACKEND",
+        "django.core.mail.backends.smtp.EmailBackend"
+        if IS_PRODUCTION
+        else "django.core.mail.backends.locmem.EmailBackend",
+    ),
 )
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "25") or 25)
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "false").lower() in ("1", "true", "yes")
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() in ("1", "true", "yes")
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10") or 10)
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-responder@verticemotors.es")
 
 REST_FRAMEWORK = {
@@ -295,7 +342,6 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": [
         "rest_framework.parsers.JSONParser",
         "rest_framework.parsers.MultiPartParser",
-        "rest_framework.parsers.FormParser",
     ],
     "DEFAULT_PAGINATION_CLASS": "vertice_config.pagination.SafePageNumberPagination",
     "PAGE_SIZE": 12,

@@ -1,4 +1,5 @@
 """Fixtures de pruebas con datos sintéticos controlados."""
+
 from __future__ import annotations
 
 import io
@@ -107,3 +108,11 @@ def make_valid_png_bytes(width: int = 400, height: int = 300) -> bytes:
     img = Image.new("RGB", (width, height), color=(22, 35, 28))
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+
+@pytest.fixture(autouse=True)
+def api_policy_defaults_for_tests(settings):
+    # La suite histórica llama a endpoints públicos sin sesión y con formularios DRF.
+    # Las pruebas específicas de la puerta de API activan estos flags explícitamente.
+    settings.API_REQUIRE_AUTH_FOR_ALL = False
+    settings.API_REQUIRE_JSON_CONTENT_TYPE = False

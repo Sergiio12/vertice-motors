@@ -41,6 +41,7 @@ export const AuthPage: React.FC = () => {
   const [mfaCode, setMfaCode] = useState("");
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [mfaManualKey, setMfaManualKey] = useState("");
+  const [mfaSetupRequired, setMfaSetupRequired] = useState(false);
 
   // Registro
   const [fullName, setFullName] = useState("");
@@ -55,7 +56,7 @@ export const AuthPage: React.FC = () => {
       mode === "register"
         ? "Crear cuenta"
         : mode === "mfa"
-          ? "Verificación MFA"
+          ? "Verificación en dos pasos"
           : mode === "recover" || mode === "reset_confirm"
             ? "Recuperar contraseña"
             : "Acceso";
@@ -82,6 +83,7 @@ export const AuthPage: React.FC = () => {
 
       if (res.mfaRequired) {
         setMfaManualKey(res.manualEntryKey ?? "");
+        setMfaSetupRequired(Boolean(res.mfaSetupRequired));
         setMode("mfa");
         return;
       }
@@ -100,15 +102,18 @@ export const AuthPage: React.FC = () => {
     setError("");
     setSubmitting(true);
     try {
-      const res = await apiRequest<{ csrfToken?: string }>("/api/v1/auth/mfa/verify/", {
-        method: "POST",
-        body: useBackupCode ? { backup_code: mfaCode } : { code: mfaCode },
-      });
+      const res = await apiRequest<{ csrfToken?: string; user?: { role_slug?: string } }>(
+        "/api/v1/auth/mfa/verify/",
+        {
+          method: "POST",
+          body: useBackupCode ? { backup_code: mfaCode } : { code: mfaCode },
+        }
+      );
       if (res.csrfToken) setCsrfToken(res.csrfToken);
       await refreshSession();
-      navigate(nextPath !== "/mi-cuenta" ? nextPath : "/panel-admin");
+      navigate(nextPath !== "/mi-cuenta" || res.user?.role_slug !== "admin" ? nextPath : "/panel-admin");
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Código MFA inválido.");
+      setError(err instanceof ApiRequestError ? err.message : "Código de verificación inválido.");
     } finally {
       setSubmitting(false);
     }
@@ -308,14 +313,16 @@ export const AuthPage: React.FC = () => {
 
           {mode === "mfa" && (
             <form onSubmit={handleVerifyMfa} className="vm-surface-enter" style={{ display: "grid", gap: "16px" }}>
-              <h1 style={{ fontSize: "1.5rem", marginBottom: "4px" }}>Verificación MFA administrativa</h1>
+              <h1 style={{ fontSize: "1.5rem", marginBottom: "4px" }}>Verificación en dos pasos</h1>
               <p style={{ color: "var(--vm-text-secondary)", fontSize: "0.9375rem" }}>
-                Las cuentas administrativas exigen un segundo factor temporal TOTP de 6 dígitos.
+                {mfaSetupRequired
+                  ? "Registre esta clave en Microsoft Authenticator u otra aplicación TOTP y confirme el código de 6 dígitos."
+                  : "Introduzca el código temporal de 6 dígitos de su aplicación autenticadora."}
               </p>
 
               {mfaManualKey && (
                 <div className="vm-alert">
-                  <strong>Configuración inicial TOTP:</strong> registre esta clave en su aplicación autenticadora:{" "}
+                  <strong>Clave de configuración TOTP:</strong>{" "}
                   <code className="vm-mono">{mfaManualKey}</code>
                 </div>
               )}
@@ -338,7 +345,7 @@ export const AuthPage: React.FC = () => {
               </div>
 
               <button type="submit" disabled={submitting} className="vm-btn vm-btn-primary">
-                {submitting ? "Verificando MFA..." : "Confirmar código MFA"}
+                {submitting ? "Verificando..." : "Confirmar código"}
               </button>
 
               <button

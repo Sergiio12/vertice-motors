@@ -1,4 +1,4 @@
-"""Permisos DRF verificables en servidor, MFA administrativo y ventana de reautenticación."""
+"""Permisos DRF verificables en servidor, segundo factor opcional y ventana de reautenticación."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -11,10 +11,10 @@ def is_session_mfa_satisfied(request) -> bool:
     user = getattr(request, "user", None)
     if not user or not user.is_authenticated:
         return False
-    if not user.requires_admin_mfa():
-        return True
-    if not user.mfa_enabled:
+    if user.requires_admin_mfa() and not user.mfa_enabled:
         return False
+    if not user.mfa_enabled:
+        return True
     return bool(request.session.get("vm_mfa_verified", False))
 
 
@@ -48,7 +48,7 @@ def reauth_valid_until_iso(request) -> str | None:
 
 
 class RequirePlatformPermission(BasePermission):
-    """Comprueba permiso explícito del catálogo y exige sesión MFA verificada si el rol lo requiere."""
+    """Comprueba permiso explícito del catálogo y exige segundo factor verificado si la cuenta lo tiene activo."""
 
     required_permission: str = ""
     require_reauth: bool = False
@@ -79,15 +79,15 @@ class RequirePlatformPermission(BasePermission):
                 )
             return False
 
-        if user.requires_admin_mfa() and not is_session_mfa_satisfied(request):
-            self.message = "Esta cuenta administrativa requiere verificación MFA activa."
+        if not is_session_mfa_satisfied(request):
+            self.message = "Esta cuenta requiere verificación en dos pasos activa."
             if req_path.startswith("/api/v1/admin/"):
                 from apps.audit.services import record_audit_event
 
                 record_audit_event(
                     domain="security",
                     action="admin_mfa_unverified_denied",
-                    summary=f"Solicitud administrativa bloqueada en '{req_path}' por sesión sin MFA activo.",
+                    summary=f"Solicitud administrativa bloqueada en '{req_path}' por sesión sin segundo factor verificado.",
                     actor=user,
                     request=request,
                     outcome="denied",

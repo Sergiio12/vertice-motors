@@ -260,9 +260,9 @@ def _validate_operational(ops: dict[str, Any]) -> None:
 
 
 def _validate_security_critical(sec: dict[str, Any]) -> None:
-    if sec.get("require_admin_mfa") is not True:
+    if not isinstance(sec.get("require_admin_mfa", False), bool):
         raise ValidationError(
-            {"security_critical.require_admin_mfa": "La exigencia de MFA administrativo no puede desactivarse."}
+            {"security_critical.require_admin_mfa": "La exigencia de doble factor debe ser verdadero o falso."}
         )
     pw_len = int(sec.get("password_min_length", 10))
     if not (10 <= pw_len <= 64):

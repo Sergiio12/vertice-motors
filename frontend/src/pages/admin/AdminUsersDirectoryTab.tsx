@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { ApiRequestError, apiRequest } from "../../api/client";
+import { Pagination } from "../../components/Pagination";
 import type { AdminUsersGovernanceSummary, UserProfile } from "../../types/domain";
 
 interface RoleItem {
@@ -40,6 +41,14 @@ export const AdminUsersDirectoryTab: React.FC<AdminUsersDirectoryTabProps> = ({
   const [usersGovernanceSummary, setUsersGovernanceSummary] =
     useState<AdminUsersGovernanceSummary | null>(null);
   const [userRoleFilter, setUserRoleFilter] = useState<string>("");
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState<{
+    page: number;
+    pages: number;
+    next: boolean;
+    previous: boolean;
+    count: number;
+  } | null>(null);
   const [sanctionNotes, setSanctionNotes] = useState<Record<string, string>>({});
   const [confirmUserDeleteId, setConfirmUserDeleteId] = useState<string | null>(null);
   const [rolesList, setRolesList] = useState<RoleItem[]>([]);
@@ -47,15 +56,28 @@ export const AdminUsersDirectoryTab: React.FC<AdminUsersDirectoryTabProps> = ({
   const loadUsersAndRoles = useCallback(async () => {
     try {
       const [uRes, rRes] = await Promise.all([
-        apiRequest<{ results: UserProfile[]; summary?: AdminUsersGovernanceSummary }>(
-          "/api/v1/admin/users/"
-        ),
+        apiRequest<{
+          results: UserProfile[];
+          summary?: AdminUsersGovernanceSummary;
+          page?: number;
+          pages?: number;
+          next?: boolean;
+          previous?: boolean;
+          count?: number;
+        }>("/api/v1/admin/users/?page=" + page),
         apiRequest<{ roles: RoleItem[] }>("/api/v1/admin/roles/"),
       ]);
       const list = uRes?.results ?? [];
       setUsersList(list);
       onUsersLoaded(list);
       setUsersGovernanceSummary(uRes?.summary ?? null);
+      setPageInfo({
+        page: Number(uRes?.page ?? page),
+        pages: Number(uRes?.pages ?? 1),
+        next: Boolean(uRes?.next),
+        previous: Boolean(uRes?.previous),
+        count: Number(uRes?.count ?? list.length),
+      });
       setRolesList(rRes?.roles ?? []);
     } catch (err) {
       onFeedback({
@@ -66,7 +88,7 @@ export const AdminUsersDirectoryTab: React.FC<AdminUsersDirectoryTabProps> = ({
             : "No se pudieron cargar las cuentas de usuarios.",
       });
     }
-  }, [onFeedback, onUsersLoaded]);
+  }, [onFeedback, onUsersLoaded, page]);
 
   useEffect(() => {
     void loadUsersAndRoles();
@@ -223,8 +245,8 @@ export const AdminUsersDirectoryTab: React.FC<AdminUsersDirectoryTabProps> = ({
               gap: "12px",
               padding: "12px 14px",
               borderRadius: "var(--vm-radius-md)",
-              backgroundColor: "var(--vm-bg-elevated)",
-              border: "1px solid var(--vm-border-emerald)",
+              backgroundColor: "var(--vm-bg-primary)",
+              border: "1px solid var(--vm-border-subtle)",
             }}
           >
             <div>
@@ -291,6 +313,16 @@ export const AdminUsersDirectoryTab: React.FC<AdminUsersDirectoryTabProps> = ({
             </button>
           ))}
         </div>
+
+        {pageInfo && (
+          <Pagination
+            page={pageInfo.page}
+            pages={pageInfo.pages}
+            count={pageInfo.count}
+            noun="cuentas"
+            onChange={setPage}
+          />
+        )}
 
         <div style={{ display: "grid", gap: "12px" }}>
           {filteredUsers.map((u) => {

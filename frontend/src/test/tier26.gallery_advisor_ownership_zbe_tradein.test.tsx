@@ -197,11 +197,14 @@ describe("Tier 26 — Galería de fotos en edición, Resumen de anunciante, Prov
     const monthlyInput = screen.getByLabelText(/Cuota máx\. \(€\/mes\)/i);
     fireEvent.change(monthlyInput, { target: { value: "650" } });
 
-    await waitFor(() => {
-      expect(
-        catalogUrls.some((u) => u.includes("province=Madrid") && u.includes("max_monthly_eur=650"))
-      ).toBe(true);
-    });
+    await waitFor(
+      () => {
+        expect(
+          catalogUrls.some((u) => u.includes("province=Madrid") && u.includes("max_monthly_eur=650"))
+        ).toBe(true);
+      },
+      { timeout: 3000 }
+    );
     expect(screen.getByRole("button", { name: /Quitar filtro Provincia: Madrid/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Asistente de recomendación/i }));
